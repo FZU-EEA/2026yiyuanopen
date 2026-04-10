@@ -1,0 +1,16 @@
+[Unit]
+Description=Realtek RTL8821CS Bluetooth Init
+After=bluetooth.service
+Requires=bluetooth.service
+
+[Service]
+Type=forking
+ExecStartPre=/sbin/rfkill unblock bluetooth
+ExecStartPre=/bin/sleep 1
+ExecStartPre=/sbin/modprobe hci_uart
+ExecStart=/usr/bin/rtk_hciattach -n -s 115200 /dev/ttyS1 rtk_h5
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
