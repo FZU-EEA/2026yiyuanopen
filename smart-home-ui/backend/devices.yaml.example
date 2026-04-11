@@ -1,0 +1,181 @@
+# devices.yaml — real-device bindings for smart_home_backend
+# ===========================================================
+#
+# Copy this file to one of:
+#   - $SMART_HOME_CONFIG       (env var, any path)
+#   - ./devices.yaml           (cwd — handy for development)
+#   - /etc/smart-home-backend/devices.yaml
+#
+# Without this file the backend runs in Phase A mode: every device
+# is driven by the in-memory simulator and every RoomTelemetry field
+# drifts on its own.
+#
+# Anything you DON'T list here keeps simulating. So you can ship a
+# partial file with just one real light and let the rest continue
+# to mock — unlisted devices stay in-memory and unlisted sensor
+# fields keep drifting.
+#
+# Environment variables are expanded for any "${VAR}" string, so
+# you can keep secrets out of the file:
+#   token: ${HASS_TOKEN}
+#
+# ---------------------------------------------------------------------------
+# MQTT broker — required only if any device uses driver=mqtt or you
+# have any sensors section.
+# ---------------------------------------------------------------------------
+mqtt:
+  host: 192.168.6.1
+  port: 1883
+  username: smart_home          # optional; delete both if broker is anonymous
+  password: ${MQTT_PASSWORD}
+  topic_prefix: smart-home       # only a default; individual devices override below
+  client_id: smart-home-backend
+
+# ---------------------------------------------------------------------------
+# Home Assistant REST — required only if any device uses driver=hass.
+# Create the token at: HA → Profile → Long-Lived Access Tokens.
+# ---------------------------------------------------------------------------
+home_assistant:
+  base_url: http://192.168.6.10:8123
+  token: ${HASS_TOKEN}
+
+# ---------------------------------------------------------------------------
+# Devices — one entry per physical device you want to control.
+# `id` MUST match a device id defined in seed.py. Devices not listed
+# here stay on InMemoryDriver and behave exactly like before.
+# ---------------------------------------------------------------------------
+devices:
+  # Example 1 — Zigbee2MQTT light. Z2M expects JSON on the set topic
+  # and publishes JSON back on the friendly-name topic.
+  - id: living.main_light
+    driver: mqtt
+    protocol: z2m
+    set_topic: zigbee2mqtt/living_main/set
+    state_topic: zigbee2mqtt/living_main
+
+  # Example 2 — Zigbee2MQTT curtain (cover device)
+  - id: living.curtain
+    driver: mqtt
+    protocol: z2m
+    set_topic: zigbee2mqtt/living_curtain/set
+    state_topic: zigbee2mqtt/living_curtain
+
+  # Example 3 — Tasmota power switch. Tasmota's default command topic
+  # is cmnd/<host>/POWER and it replies on stat/<host>/POWER with
+  # bare "ON"/"OFF" strings.
+  - id: kitchen.hood
+    driver: mqtt
+    protocol: tasmota
+    set_topic: cmnd/tasmota_kitchen_hood/POWER
+    state_topic: stat/tasmota_kitchen_hood/POWER
+
+  # Example 4 — Home Assistant entity. Any domain HA knows about
+  # (light, switch, climate, cover, fan, media_player) works.
+  - id: living.ac
+    driver: hass
+    entity: climate.living_room_ac
+
+  - id: bedroom.bedside
+    driver: hass
+    entity: light.bedroom_bedside
+
+  # Example 5 — explicitly keep this device on the simulator. Same
+  # as omitting it, but documents intent.
+  - id: study.speaker
+    driver: memory
+
+# ---------------------------------------------------------------------------
+# Sensors — replace one RoomTelemetry field per entry with live MQTT
+# data. Unspecified fields keep drifting, so a partial wire-up is fine.
+#
+# Valid `metric` values:
+#   temperature | humidity | power_w | daily_kwh | pm25 | co2 | voc
+#
+# If `json_path` is set, the payload is parsed as JSON and walked
+# dot-by-dot. Leave it empty to treat the entire payload as a float.
+# Optional `scale` and `offset` apply a linear transform: `scale * raw + offset`.
+# ---------------------------------------------------------------------------
+sensors:
+  # Zigbee2MQTT temperature/humidity sensor publishes
+  # {"temperature":24.5,"humidity":55.2} on its friendly-name topic.
+  # Split it across two entries so both fields land in living-room telemetry.
+  - room: living
+    metric: temperature
+    topic: zigbee2mqtt/living_sensor
+    json_path: temperature
+  - room: living
+    metric: humidity
+    topic: zigbee2mqtt/living_sensor
+    json_path: humidity
+
+  # An air-quality monitor publishing a bare float on a dedicated topic.
+  - room: living
+    metric: pm25
+    topic: air_monitor/living/pm25
+
+  # Multi-field JSON payload — two entries share the same topic but
+  # pick different fields.
+  - room: kitchen
+    metric: co2
+    topic: air_monitor/kitchen/state
+    json_path: co2_ppm
+  - room: kitchen
+    metric: voc
+    topic: air_monitor/kitchen/state
+    json_path: tvoc
+
+  # A smart plug meters watts on a Tasmota-style ENERGY topic. Use
+  # scale=1.0 to keep it in watts (Tasmota reports watts directly).
+  - room: study
+    metric: power_w
+    topic: stat/smart_plug_study/ENERGY
+    json_path: ENERGY.Power
+
+# ---------------------------------------------------------------------------
+# Extra rooms — add whole new rooms that don't exist in seed.py. The
+# UI will pick them up automatically from the next snapshot.
+# ---------------------------------------------------------------------------
+extra_rooms:
+  - id: balcony
+    name: 阳台
+  - id: bathroom
+    name: 主卫
+
+# ---------------------------------------------------------------------------
+# Extra devices — add brand-new devices without touching seed.py.
+# Field semantics match the seed Device object:
+#   type:        light | ac | tv | curtain | robot | humi | fan | water | speaker
+#   min/max:     numeric range shown on slider (set both to 0 for on/off-only)
+#   unit:        '%', '°C', or ''
+#   value_label: Chinese label shown in the UI
+#
+# After declaring an extra device you can bind it to a real driver by
+# adding a matching entry in the `devices:` section above.
+# ---------------------------------------------------------------------------
+extra_devices:
+  - id: balcony.light
+    name: 阳台灯
+    room: balcony
+    type: light
+    min: 0
+    max: 100
+    unit: "%"
+    value_label: 亮度
+
+  - id: bathroom.heater
+    name: 浴霸
+    room: bathroom
+    type: fan
+    min: 0
+    max: 0
+    unit: ""
+    value_label: ""
+
+  - id: balcony.fan
+    name: 阳台排风
+    room: balcony
+    type: fan
+    min: 0
+    max: 3
+    unit: 档
+    value_label: 风力

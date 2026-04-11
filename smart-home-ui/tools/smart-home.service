@@ -1,0 +1,24 @@
+[Unit]
+Description=Smart Home Flutter UI (flutter-pi)
+# Start after the display + input subsystems are ready
+After=systemd-user-sessions.service gt911-touch.service
+Wants=gt911-touch.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/smart_home
+# DO NOT unbind kernel Goodix-TS here. An earlier iteration did, but
+# the kernel driver leaks GPIO 42 (RESET pin) on unbind, wedging the
+# chip until reboot. Touch isolation is now handled by gt911-touch.service
+# which uses EVIOCGRAB on /dev/input/event1 so flutter-pi only sees the
+# relay's portrait uinput device.
+# card0 is display, card1 is NPU — explicitly pin to card0
+ExecStart=/bin/bash -c '/opt/smart_home/flutter-pi --release --drm-fd 3 -o landscape_left /opt/smart_home/ 3</dev/dri/card0'
+Restart=on-failure
+RestartSec=2
+StandardOutput=append:/var/log/smart-home.log
+StandardError=append:/var/log/smart-home.log
+
+[Install]
+WantedBy=multi-user.target
