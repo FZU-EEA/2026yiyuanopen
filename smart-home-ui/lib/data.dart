@@ -118,6 +118,7 @@ class Device extends ChangeNotifier {
 
   String valueText([double? rawValue]) {
     final current = rawValue ?? _value;
+    if (type == 'lock') return current < 0.5 ? '已上锁' : '已解锁';
     if (!hasRange) return isOn ? '开启' : '关闭';
     if (unit.isEmpty) return current.round().toString();
     return '${current.round()}$unit';
@@ -125,6 +126,7 @@ class Device extends ChangeNotifier {
 
   /// Text shown on the card under the device name. Small and glanceable.
   String statusText() {
+    if (type == 'lock') return _value < 0.5 ? '上锁' : '解锁';
     if (!_on) return '关闭';
     switch (type) {
       case 'light':
@@ -171,6 +173,9 @@ class RoomTelemetry {
     required this.pm25,
     required this.co2,
     required this.voc,
+    required this.noiseDb,
+    required this.lux,
+    required this.comfortScore,
   });
   final String roomId;
   double temperature;
@@ -180,6 +185,9 @@ class RoomTelemetry {
   double pm25;  // µg/m³
   double co2;   // ppm
   double voc;   // TVOC index 0..500
+  double noiseDb;
+  double lux;
+  int comfortScore;  // 0..100
 
   factory RoomTelemetry.fromWire(RoomTelemetryWire w) => RoomTelemetry(
         roomId: w.roomId,
@@ -190,6 +198,9 @@ class RoomTelemetry {
         pm25: w.pm25,
         co2: w.co2,
         voc: w.voc,
+        noiseDb: w.noiseDb,
+        lux: w.lux,
+        comfortScore: w.comfortScore,
       );
 
   void applyWire(RoomTelemetryWire w) {
@@ -200,6 +211,9 @@ class RoomTelemetry {
     pm25 = w.pm25;
     co2 = w.co2;
     voc = w.voc;
+    noiseDb = w.noiseDb;
+    lux = w.lux;
+    comfortScore = w.comfortScore;
   }
 
   /// Human-readable label based on the worst of pm25/co2/voc.
@@ -424,6 +438,200 @@ class WeatherDay {
       );
 }
 
+/// One point on a 24h rolling chart.
+class TimePoint {
+  const TimePoint(this.t, this.v);
+  final double t;  // unix seconds
+  final double v;
+
+  factory TimePoint.fromWire(TimeSeriesPointWire w) => TimePoint(w.t, w.v);
+}
+
+/// 24h history for a single room, stored as two parallel metric lists.
+/// Oldest-first. The simulator appends one point per metric per 5-s
+/// tick (throttled to one slot per 10 min on the server side).
+class RoomHistory {
+  RoomHistory({
+    required this.roomId,
+    required this.powerW,
+    required this.pm25,
+  });
+  final String roomId;
+  List<TimePoint> powerW;
+  List<TimePoint> pm25;
+
+  factory RoomHistory.fromWire(RoomTimeSeriesWire w) => RoomHistory(
+        roomId: w.roomId,
+        powerW: w.powerW.map(TimePoint.fromWire).toList(),
+        pm25: w.pm25.map(TimePoint.fromWire).toList(),
+      );
+
+  /// Append one point, replacing the last entry if its timestamp
+  /// matches (simulator slot overwrite) or dropping the oldest if
+  /// we exceed 144 samples.
+  void appendPoint({required double t, required double power, required double pm}) {
+    _appendInto(powerW, t, power);
+    _appendInto(pm25, t, pm);
+  }
+
+  static void _appendInto(List<TimePoint> list, double t, double v) {
+    if (list.isNotEmpty && (t - list.last.t).abs() < 600) {
+      list[list.length - 1] = TimePoint(t, v);
+      return;
+    }
+    list.add(TimePoint(t, v));
+    while (list.length > 144) {
+      list.removeAt(0);
+    }
+  }
+}
+
+class CostSummary {
+  CostSummary({
+    required this.todayKwh,
+    required this.todayYuan,
+    required this.rateYuanPerKwh,
+    required this.co2Kg,
+  });
+  double todayKwh;
+  double todayYuan;
+  double rateYuanPerKwh;
+  double co2Kg;
+
+  factory CostSummary.fromWire(CostSummaryWire w) => CostSummary(
+        todayKwh: w.todayKwh,
+        todayYuan: w.todayYuan,
+        rateYuanPerKwh: w.rateYuanPerKwh,
+        co2Kg: w.co2Kg,
+      );
+
+  void applyWire(CostSummaryWire w) {
+    todayKwh = w.todayKwh;
+    todayYuan = w.todayYuan;
+    rateYuanPerKwh = w.rateYuanPerKwh;
+    co2Kg = w.co2Kg;
+  }
+}
+
+class DeviceUsageInfo {
+  const DeviceUsageInfo({required this.deviceId, required this.onSecondsToday});
+  final String deviceId;
+  final double onSecondsToday;
+
+  factory DeviceUsageInfo.fromWire(DeviceUsageWire w) =>
+      DeviceUsageInfo(deviceId: w.deviceId, onSecondsToday: w.onSecondsToday);
+
+  /// Human-readable label like '3h 12m' or '42m' or '—'.
+  String get label {
+    if (onSecondsToday < 60) return '—';
+    final h = onSecondsToday ~/ 3600;
+    final m = (onSecondsToday % 3600) ~/ 60;
+    if (h == 0) return '${m}分';
+    return '${h}时${m}分';
+  }
+}
+
+class DeviceTimer {
+  DeviceTimer({
+    required this.id,
+    required this.deviceId,
+    required this.action,
+    required this.scheduledAt,
+    required this.createdAt,
+    required this.label,
+  });
+  final String id;
+  final String deviceId;
+  final String action;  // 'on' | 'off'
+  final DateTime scheduledAt;
+  final DateTime createdAt;
+  final String label;
+
+  factory DeviceTimer.fromWire(TimerWire w) => DeviceTimer(
+        id: w.id,
+        deviceId: w.deviceId,
+        action: w.action,
+        scheduledAt:
+            DateTime.fromMillisecondsSinceEpoch((w.scheduledAt * 1000).round()),
+        createdAt:
+            DateTime.fromMillisecondsSinceEpoch((w.createdAt * 1000).round()),
+        label: w.label,
+      );
+
+  Duration remaining(DateTime now) => scheduledAt.difference(now);
+}
+
+class FamilyMemberInfo {
+  FamilyMemberInfo({
+    required this.id,
+    required this.name,
+    required this.avatarColor,
+    required this.present,
+    required this.role,
+  });
+  final String id;
+  final String name;
+  final int avatarColor;
+  bool present;
+  final String role;
+
+  factory FamilyMemberInfo.fromWire(FamilyMemberWire w) => FamilyMemberInfo(
+        id: w.id,
+        name: w.name,
+        avatarColor: w.avatarColor,
+        present: w.present,
+        role: w.role,
+      );
+}
+
+class TodoItem {
+  TodoItem({
+    required this.id,
+    required this.text,
+    required this.done,
+    required this.createdAt,
+  });
+  final int id;
+  final String text;
+  bool done;
+  final DateTime createdAt;
+
+  factory TodoItem.fromWire(TodoWire w) => TodoItem(
+        id: w.id,
+        text: w.text,
+        done: w.done,
+        createdAt:
+            DateTime.fromMillisecondsSinceEpoch((w.createdAt * 1000).round()),
+      );
+}
+
+class MotionEventInfo {
+  const MotionEventInfo({
+    required this.id,
+    required this.timestamp,
+    required this.room,
+    required this.zone,
+    required this.kind,
+    required this.previewSeed,
+  });
+  final int id;
+  final DateTime timestamp;
+  final String room;
+  final String zone;
+  final String kind;  // 'motion' | 'doorbell' | 'door_open'
+  final int previewSeed;
+
+  factory MotionEventInfo.fromWire(MotionEventWire w) => MotionEventInfo(
+        id: w.id,
+        timestamp:
+            DateTime.fromMillisecondsSinceEpoch((w.timestamp * 1000).round()),
+        room: w.room,
+        zone: w.zone,
+        kind: w.kind,
+        previewSeed: w.previewSeed,
+      );
+}
+
 /// Live outdoor weather shown on the sidebar.
 class Weather {
   Weather({
@@ -489,6 +697,21 @@ class HomeRepository extends ChangeNotifier {
   // whole list.
   final StreamController<ActivityEntry> _activityStream =
       StreamController<ActivityEntry>.broadcast();
+  // ---- Phase D additions ----
+  final Map<String, RoomHistory> _roomHistory = {};
+  CostSummary? _cost;
+  final Map<String, DeviceUsageInfo> _deviceUsage = {};
+  List<DeviceTimer> _timers = const [];
+  String _securityMode = 'disarm';
+  List<FamilyMemberInfo> _family = const [];
+  List<TodoItem> _todos = const [];
+  final List<MotionEventInfo> _recentMotion = [];
+  final StreamController<MotionEventInfo> _motionStream =
+      StreamController<MotionEventInfo>.broadcast();
+  // Fires whenever a scene is activated, so the Siri-orb widget on
+  // Home / lock screen can pulse.
+  final StreamController<String> _sceneActivatedStream =
+      StreamController<String>.broadcast();
 
   List<Room> get rooms => _rooms;
   List<Scene> get scenes => _scenes;
@@ -501,6 +724,19 @@ class HomeRepository extends ChangeNotifier {
   NowPlaying? get nowPlaying => _nowPlaying;
   List<ActivityEntry> get activity => List.unmodifiable(_activity);
   Stream<ActivityEntry> get activityStream => _activityStream.stream;
+  // Phase D getters
+  CostSummary? get cost => _cost;
+  RoomHistory? historyFor(String roomId) => _roomHistory[roomId];
+  DeviceUsageInfo? usageFor(String deviceId) => _deviceUsage[deviceId];
+  List<DeviceTimer> get timers => _timers;
+  List<DeviceTimer> timersFor(String deviceId) =>
+      _timers.where((t) => t.deviceId == deviceId).toList();
+  String get securityMode => _securityMode;
+  List<FamilyMemberInfo> get family => _family;
+  List<TodoItem> get todos => _todos;
+  List<MotionEventInfo> get recentMotion => List.unmodifiable(_recentMotion);
+  Stream<MotionEventInfo> get motionStream => _motionStream.stream;
+  Stream<String> get sceneActivatedStream => _sceneActivatedStream.stream;
 
   /// Live weather. Null until the first snapshot arrives.
   Weather? get weather => _weather;
@@ -519,6 +755,9 @@ class HomeRepository extends ChangeNotifier {
         pm25: 0,
         co2: 0,
         voc: 0,
+        noiseDb: 0,
+        lux: 0,
+        comfortScore: 0,
       );
 
   /// Fetch the initial snapshot and start the WebSocket subscription.
@@ -594,6 +833,28 @@ class HomeRepository extends ChangeNotifier {
     _activity
       ..clear()
       ..addAll(snap.recentActivity.map(ActivityEntry.fromWire));
+    // ---- Phase D ----
+    _roomHistory.clear();
+    for (final ts in snap.timeSeries) {
+      _roomHistory[ts.roomId] = RoomHistory.fromWire(ts);
+    }
+    if (_cost == null) {
+      _cost = CostSummary.fromWire(snap.cost);
+    } else {
+      _cost!.applyWire(snap.cost);
+    }
+    _deviceUsage
+      ..clear()
+      ..addEntries(snap.deviceUsage.map(
+        (u) => MapEntry(u.deviceId, DeviceUsageInfo.fromWire(u)),
+      ));
+    _timers = snap.timers.map(DeviceTimer.fromWire).toList();
+    _securityMode = snap.securityMode;
+    _family = snap.family.map(FamilyMemberInfo.fromWire).toList();
+    _todos = snap.todos.map(TodoItem.fromWire).toList();
+    _recentMotion
+      ..clear()
+      ..addAll(snap.recentMotion.map(MotionEventInfo.fromWire));
   }
 
   void _applyTelemetry(TelemetryWire t) {
@@ -644,12 +905,23 @@ class HomeRepository extends ChangeNotifier {
         // listeners so widgets that watch room.onCount refresh.
         notifyListeners();
         break;
-      case SceneActivatedEvent(:final revision):
+      case SceneActivatedEvent(:final revision, :final sceneId):
         _revision = revision;
+        _sceneActivatedStream.add(sceneId);
         notifyListeners();
         break;
       case TelemetryUpdateEvent(:final telemetry):
         _applyTelemetry(telemetry);
+        // Derive one time-series point per room from this
+        // telemetry snapshot. Phase D originally received separate
+        // `time_series_point` frames — those were dropped for
+        // perf reasons because they duplicated data already
+        // present in telemetry_update.
+        final nowSec = DateTime.now().millisecondsSinceEpoch / 1000.0;
+        for (final rt in telemetry.rooms) {
+          final h = _roomHistory[rt.roomId];
+          h?.appendPoint(t: nowSec, power: rt.powerW, pm: rt.pm25);
+        }
         notifyListeners();
         break;
       case AutomationUpdateEvent(:final revision, :final automation):
@@ -678,6 +950,59 @@ class HomeRepository extends ChangeNotifier {
         }
         notifyListeners();
         break;
+      case TimeSeriesPointEvent(
+          :final roomId,
+          :final t,
+          :final powerW,
+          :final pm25,
+        ):
+        final history = _roomHistory[roomId];
+        if (history != null) {
+          history.appendPoint(t: t, power: powerW, pm: pm25);
+          notifyListeners();
+        }
+        break;
+      case CostUpdateEvent(:final cost):
+        if (_cost == null) {
+          _cost = CostSummary.fromWire(cost);
+        } else {
+          _cost!.applyWire(cost);
+        }
+        notifyListeners();
+        break;
+      case DeviceUsageUpdateEvent(:final usage):
+        _deviceUsage
+          ..clear()
+          ..addEntries(usage.map(
+            (u) => MapEntry(u.deviceId, DeviceUsageInfo.fromWire(u)),
+          ));
+        notifyListeners();
+        break;
+      case SecurityModeChangedEvent(:final mode):
+        _securityMode = mode;
+        notifyListeners();
+        break;
+      case TimerUpdateEvent(:final timers):
+        _timers = timers.map(DeviceTimer.fromWire).toList();
+        notifyListeners();
+        break;
+      case MotionEventPush(:final event):
+        final info = MotionEventInfo.fromWire(event);
+        _recentMotion.insert(0, info);
+        if (_recentMotion.length > 20) {
+          _recentMotion.removeRange(20, _recentMotion.length);
+        }
+        _motionStream.add(info);
+        notifyListeners();
+        break;
+      case TodoUpdateEvent(:final todos):
+        _todos = todos.map(TodoItem.fromWire).toList();
+        notifyListeners();
+        break;
+      case FamilyUpdateEvent(:final family):
+        _family = family.map(FamilyMemberInfo.fromWire).toList();
+        notifyListeners();
+        break;
     }
   }
 
@@ -688,6 +1013,93 @@ class HomeRepository extends ChangeNotifier {
       await _api.musicCommand(command);
     } catch (e) {
       debugPrint('[repo] musicCommand $command failed: $e');
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // Phase D mutators
+  // -------------------------------------------------------------------
+
+  Future<void> setSecurityMode(String mode) async {
+    _securityMode = mode;  // optimistic
+    notifyListeners();
+    try {
+      await _api.setSecurityMode(mode);
+    } catch (e) {
+      debugPrint('[repo] setSecurityMode failed: $e');
+    }
+  }
+
+  Future<void> createTimer({
+    required String deviceId,
+    required String action,
+    required Duration duration,
+    String label = '',
+  }) async {
+    try {
+      await _api.createTimer(
+        deviceId: deviceId,
+        action: action,
+        secondsFromNow: duration.inSeconds.toDouble(),
+        label: label,
+      );
+    } catch (e) {
+      debugPrint('[repo] createTimer failed: $e');
+    }
+  }
+
+  Future<void> cancelTimer(String timerId) async {
+    try {
+      await _api.cancelTimer(timerId);
+    } catch (e) {
+      debugPrint('[repo] cancelTimer failed: $e');
+    }
+  }
+
+  Future<void> addTodo(String text) async {
+    try {
+      await _api.addTodo(text);
+    } catch (e) {
+      debugPrint('[repo] addTodo failed: $e');
+    }
+  }
+
+  Future<void> toggleTodoDone(int id, bool done) async {
+    final found = _todos.firstWhere((t) => t.id == id, orElse: () => TodoItem(
+      id: -1, text: '', done: false, createdAt: DateTime.now(),
+    ));
+    if (found.id == -1) return;
+    found.done = done;  // optimistic
+    notifyListeners();
+    try {
+      await _api.setTodoDone(id, done);
+    } catch (e) {
+      debugPrint('[repo] toggleTodoDone failed: $e');
+      found.done = !done;
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteTodo(int id) async {
+    try {
+      await _api.deleteTodo(id);
+    } catch (e) {
+      debugPrint('[repo] deleteTodo failed: $e');
+    }
+  }
+
+  Future<void> toggleFamilyPresence(String memberId) async {
+    final idx = _family.indexWhere((m) => m.id == memberId);
+    if (idx == -1) return;
+    final next = !_family[idx].present;
+    _family[idx].present = next;  // optimistic
+    notifyListeners();
+    try {
+      await _api.setFamilyPresence(memberId, next);
+    } catch (e) {
+      debugPrint('[repo] toggleFamilyPresence failed: $e');
+      _family[idx].present = !next;
+      notifyListeners();
     }
   }
 
@@ -721,6 +1133,8 @@ class HomeRepository extends ChangeNotifier {
   void dispose() {
     _wsSub?.cancel();
     _activityStream.close();
+    _motionStream.close();
+    _sceneActivatedStream.close();
     _api.close();
     super.dispose();
   }

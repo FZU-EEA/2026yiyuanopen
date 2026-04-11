@@ -19,12 +19,20 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .models import (
     ActivityEvent,
+    CreateTimerRequest,
+    CreateTodoRequest,
+    FamilyMember,
     MusicCommandRequest,
     NowPlaying,
     SetAutomationEnabledRequest,
+    SetFamilyPresenceRequest,
+    SetSecurityModeRequest,
+    SetTodoDoneRequest,
     SetValueRequest,
     Snapshot,
     Telemetry,
+    Timer,
+    Todo,
 )
 from .state import StateStore
 
@@ -153,6 +161,70 @@ async def music_command(body: MusicCommandRequest) -> NowPlaying:
         return await store.music_command(body.command)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+# ---------------------------------------------------------------------------
+# Phase D: security mode, timers, todos, family presence
+# ---------------------------------------------------------------------------
+
+@app.put("/api/security/mode")
+async def set_security_mode(body: SetSecurityModeRequest):
+    mode = await store.set_security_mode(body.mode)
+    return {"mode": mode}
+
+
+@app.post("/api/timers", response_model=Timer)
+async def create_timer(body: CreateTimerRequest) -> Timer:
+    try:
+        return await store.create_timer(
+            body.device_id,
+            body.action,
+            body.seconds_from_now,
+            body.label,
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"unknown device {body.device_id}")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/timers/{timer_id}")
+async def cancel_timer(timer_id: str):
+    try:
+        await store.cancel_timer(timer_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"unknown timer {timer_id}")
+    return {"ok": True}
+
+
+@app.post("/api/todos", response_model=Todo)
+async def add_todo(body: CreateTodoRequest) -> Todo:
+    return await store.add_todo(body.text)
+
+
+@app.put("/api/todos/{todo_id}/done", response_model=Todo)
+async def set_todo_done(todo_id: int, body: SetTodoDoneRequest) -> Todo:
+    try:
+        return await store.set_todo_done(todo_id, body.done)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"unknown todo {todo_id}")
+
+
+@app.delete("/api/todos/{todo_id}")
+async def delete_todo(todo_id: int):
+    try:
+        await store.delete_todo(todo_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"unknown todo {todo_id}")
+    return {"ok": True}
+
+
+@app.put("/api/family/{member_id}/presence", response_model=FamilyMember)
+async def set_family_presence(member_id: str, body: SetFamilyPresenceRequest) -> FamilyMember:
+    try:
+        return await store.set_family_presence(member_id, body.present)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"unknown member {member_id}")
 
 
 @app.get("/api/health")

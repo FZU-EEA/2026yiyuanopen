@@ -52,6 +52,9 @@ class RoomTelemetry(BaseModel):
     pm25: float  # µg/m³
     co2: float  # ppm
     voc: float  # TVOC index 0..500
+    noise_db: float = Field(alias="noiseDb", default=35.0)  # dB SPL
+    lux: float = 300.0  # ambient light, lux
+    comfort_score: int = Field(alias="comfortScore", default=85)  # 0..100
     updated_at: float = Field(alias="updatedAt")  # unix seconds
 
     model_config = {"populate_by_name": True}
@@ -146,6 +149,94 @@ class Favorite(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class TimeSeriesPoint(BaseModel):
+    """One (t, value) pair. Used for 24h rolling charts."""
+    t: float  # unix seconds (start of the 10-minute slot)
+    v: float
+
+
+class RoomTimeSeries(BaseModel):
+    """24h rolling history for one room. 144 slots of 10 min each.
+
+    Oldest-first. Points older than 24h are dropped so clients can
+    blit the list straight into a chart widget without filtering.
+    """
+    room_id: str = Field(alias="roomId")
+    power_w: List[TimeSeriesPoint] = Field(alias="powerW", default_factory=list)
+    pm25: List[TimeSeriesPoint] = Field(default_factory=list)
+
+    model_config = {"populate_by_name": True}
+
+
+class CostSummary(BaseModel):
+    """Today's electricity cost + carbon estimate. Recomputed on demand."""
+    today_kwh: float = Field(alias="todayKwh")
+    today_yuan: float = Field(alias="todayYuan")
+    rate_yuan_per_kwh: float = Field(alias="rateYuanPerKwh")
+    # China national grid factor (2022 figures): 0.5366 kg CO2 / kWh.
+    co2_kg: float = Field(alias="co2Kg")
+
+    model_config = {"populate_by_name": True}
+
+
+class DeviceUsage(BaseModel):
+    """How long a device has been on today. Reset at local midnight."""
+    device_id: str = Field(alias="deviceId")
+    on_seconds_today: float = Field(alias="onSecondsToday")
+
+    model_config = {"populate_by_name": True}
+
+
+class Timer(BaseModel):
+    """A scheduled auto-off / auto-on timer for a device."""
+    id: str
+    device_id: str = Field(alias="deviceId")
+    action: Literal["off", "on"]
+    scheduled_at: float = Field(alias="scheduledAt")  # unix seconds
+    created_at: float = Field(alias="createdAt")
+    label: str = ""
+
+    model_config = {"populate_by_name": True}
+
+
+SecurityMode = Literal["disarm", "home", "away", "sleep"]
+
+
+class FamilyMember(BaseModel):
+    """Mock presence / profile info. In a real deploy this comes from
+    geofencing (Life360) or a mmWave radar at the front door."""
+    id: str
+    name: str
+    avatar_color: int = Field(alias="avatarColor")  # 0xAARRGGBB
+    present: bool
+    role: str = ""  # e.g. "家长" / "学生" / "老人" — free text
+
+    model_config = {"populate_by_name": True}
+
+
+class Todo(BaseModel):
+    id: int
+    text: str
+    done: bool
+    created_at: float = Field(alias="createdAt")
+
+    model_config = {"populate_by_name": True}
+
+
+class MotionEvent(BaseModel):
+    """Fake motion/doorbell event fed into the security page + activity log."""
+    id: int
+    timestamp: float
+    room: str  # room id (may be 'front_door' for doorbell events)
+    zone: str  # free text: '客厅沙发区' / '门口' / ...
+    kind: Literal["motion", "doorbell", "door_open"]
+    # Deterministic 'thumbnail' seed so the client can draw a fake
+    # preview. A real deploy would send a URL to an actual JPEG.
+    preview_seed: int = Field(alias="previewSeed")
+
+    model_config = {"populate_by_name": True}
+
+
 class Snapshot(BaseModel):
     """Full system state. Returned by GET /api/state."""
     rooms: List[Room]
@@ -155,6 +246,15 @@ class Snapshot(BaseModel):
     favorites: List[Favorite]
     now_playing: NowPlaying = Field(alias="nowPlaying")
     recent_activity: List[ActivityEvent] = Field(alias="recentActivity")
+    # ---- Phase D additions ----
+    time_series: List[RoomTimeSeries] = Field(alias="timeSeries", default_factory=list)
+    cost: CostSummary
+    device_usage: List[DeviceUsage] = Field(alias="deviceUsage", default_factory=list)
+    timers: List[Timer] = Field(default_factory=list)
+    security_mode: SecurityMode = Field(alias="securityMode", default="disarm")
+    family: List[FamilyMember] = Field(default_factory=list)
+    todos: List[Todo] = Field(default_factory=list)
+    recent_motion: List[MotionEvent] = Field(alias="recentMotion", default_factory=list)
     revision: int  # bumps on every change so clients can detect drift
 
     model_config = {"populate_by_name": True}
@@ -175,6 +275,29 @@ class SetAutomationEnabledRequest(BaseModel):
 
 class MusicCommandRequest(BaseModel):
     command: Literal["play", "pause", "toggle", "next", "prev"]
+
+
+class CreateTimerRequest(BaseModel):
+    device_id: str
+    action: Literal["off", "on"]
+    seconds_from_now: float  # must be positive; >0 schedules in the future
+    label: str = ""
+
+
+class SetSecurityModeRequest(BaseModel):
+    mode: SecurityMode
+
+
+class CreateTodoRequest(BaseModel):
+    text: str
+
+
+class SetTodoDoneRequest(BaseModel):
+    done: bool
+
+
+class SetFamilyPresenceRequest(BaseModel):
+    present: bool
 
 
 # ---------------------------------------------------------------------------
@@ -228,6 +351,58 @@ class WsMusicUpdate(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class WsTimeSeriesPoint(BaseModel):
+    """One slot update for the 24h rolling chart. Sent every simulator
+    tick per room so clients can append without re-downloading the full
+    history."""
+    kind: Literal["time_series_point"] = "time_series_point"
+    room_id: str = Field(alias="roomId")
+    t: float
+    power_w: float = Field(alias="powerW")
+    pm25: float
+
+    model_config = {"populate_by_name": True}
+
+
+class WsCostUpdate(BaseModel):
+    """Fresh cost/carbon summary. Rate-limited to once per minute."""
+    kind: Literal["cost_update"] = "cost_update"
+    cost: CostSummary
+
+
+class WsDeviceUsageUpdate(BaseModel):
+    """Periodic replay of per-device on-time counters (every ~30 s)."""
+    kind: Literal["device_usage_update"] = "device_usage_update"
+    usage: List[DeviceUsage]
+
+
+class WsSecurityModeChanged(BaseModel):
+    kind: Literal["security_mode_changed"] = "security_mode_changed"
+    mode: SecurityMode
+
+
+class WsTimerUpdate(BaseModel):
+    """Full timer list replay on every create/cancel/fire. Simpler than
+    shipping individual create/delete frames."""
+    kind: Literal["timer_update"] = "timer_update"
+    timers: List[Timer]
+
+
+class WsMotionEvent(BaseModel):
+    kind: Literal["motion_event"] = "motion_event"
+    event: MotionEvent
+
+
+class WsTodoUpdate(BaseModel):
+    kind: Literal["todo_update"] = "todo_update"
+    todos: List[Todo]
+
+
+class WsFamilyUpdate(BaseModel):
+    kind: Literal["family_update"] = "family_update"
+    family: List[FamilyMember]
+
+
 # Discriminated union helper for parsing inbound frames if we add any
 WsFrame = (
     WsHello
@@ -237,4 +412,12 @@ WsFrame = (
     | WsAutomationUpdate
     | WsActivityAppend
     | WsMusicUpdate
+    | WsTimeSeriesPoint
+    | WsCostUpdate
+    | WsDeviceUsageUpdate
+    | WsSecurityModeChanged
+    | WsTimerUpdate
+    | WsMotionEvent
+    | WsTodoUpdate
+    | WsFamilyUpdate
 )

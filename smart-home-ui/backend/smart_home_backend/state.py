@@ -22,28 +22,86 @@ from .drivers import Driver, HassDriver, InMemoryDriver, MqttDriver
 from .models import (
     ActivityEvent,
     Automation,
+    CostSummary,
     DeviceState,
+    DeviceUsage,
+    FamilyMember,
     Favorite,
+    MotionEvent,
     NowPlaying,
     Room,
     RoomTelemetry,
+    RoomTimeSeries,
     Scene,
+    SecurityMode,
     Snapshot,
     Telemetry,
+    TimeSeriesPoint,
+    Timer,
+    Todo,
     Weather,
     WsActivityAppend,
     WsAutomationUpdate,
+    WsCostUpdate,
     WsDeviceUpdate,
+    WsDeviceUsageUpdate,
+    WsFamilyUpdate,
     WsHello,
+    WsMotionEvent,
     WsMusicUpdate,
     WsSceneActivated,
+    WsSecurityModeChanged,
     WsTelemetryUpdate,
+    WsTimerUpdate,
+    WsTodoUpdate,
 )
 from . import seed
 
 
 # A Subscriber callback receives a JSON-serialised string ready to send.
 Subscriber = Callable[[str], Awaitable[None]]
+
+
+# ---------------------------------------------------------------------------
+# Time-series ring buffer
+# ---------------------------------------------------------------------------
+
+class _TimeSeriesBuffer:
+    """Fixed-size wall-clock-indexed ring buffer.
+
+    Every `slot_seconds` window gets exactly one slot. `append()` at
+    time `t` overwrites the slot for window `int(t / slot_seconds) %
+    slots`, so a steady stream of appends naturally rolls forward
+    without any compaction logic.
+
+    Default configuration: 144 slots × 600 s = 24 hours at 10-minute
+    resolution. That's plenty for a smooth chart and keeps the JSON
+    payload small.
+    """
+
+    def __init__(self, slots: int = 144, slot_seconds: float = 600.0):
+        self.slots = slots
+        self.slot_seconds = slot_seconds
+        self.points: list[Optional[tuple[float, float]]] = [None] * slots
+
+    def append(self, t: float, v: float) -> None:
+        idx = int(t // self.slot_seconds) % self.slots
+        # Quantize t to the slot start so the chart x-axis aligns.
+        slot_start = (int(t // self.slot_seconds)) * self.slot_seconds
+        self.points[idx] = (slot_start, v)
+
+    def chronological(self) -> list[TimeSeriesPoint]:
+        """Return points ordered oldest-first, stripping Nones and any
+        entry older than `slots * slot_seconds` seconds."""
+        now = time.time()
+        cutoff = now - self.slots * self.slot_seconds
+        out = [
+            TimeSeriesPoint(t=p[0], v=p[1])
+            for p in self.points
+            if p is not None and p[0] >= cutoff
+        ]
+        out.sort(key=lambda pt: pt.t)
+        return out
 
 
 class StateStore:
@@ -87,6 +145,40 @@ class StateStore:
         self._real_metrics: dict[str, set[str]] = {}
         self._sensor_bindings: list[SensorBinding] = []
         self._mqtt_inbound_started: bool = False
+        # ---- Phase D state ----
+        # 24h rolling history per room, one buffer per (room, metric).
+        self._power_history: dict[str, _TimeSeriesBuffer] = {}
+        self._pm25_history: dict[str, _TimeSeriesBuffer] = {}
+        # Per-device on-time accounting: device_id → seconds accumulated
+        # since midnight. `_device_on_since` tracks when each currently-on
+        # device went on, so we can flush partial segments into the
+        # accumulator.
+        self._device_on_seconds: dict[str, float] = {}
+        self._device_on_since: dict[str, float] = {}
+        # Electricity tariff rate (¥ / kWh). Flat rate for now; tiered
+        # / TOU would go here too.
+        self._rate_yuan_per_kwh: float = 0.56
+        # Security arm/disarm mode.
+        self._security_mode: SecurityMode = "disarm"
+        # Active auto-off/auto-on timers.
+        self._timers: dict[str, Timer] = {}
+        self._next_timer_id: int = 1
+        self._timer_task: asyncio.Task | None = None
+        # Family presence (seeded from seed.default_family()).
+        self._family: list[FamilyMember] = []
+        # TODO list.
+        self._todos: list[Todo] = []
+        self._next_todo_id: int = 1
+        # Motion / doorbell event ring buffer (bounded).
+        self._recent_motion: deque[MotionEvent] = deque(maxlen=20)
+        self._next_motion_id: int = 1
+        # Midnight rollover: stored YYYYMMDD of the last rollover so
+        # we only reset daily counters once per local day.
+        self._last_midnight_day: int = 0
+        # Track the last cost-update broadcast so we can rate-limit
+        # to ~1 frame/minute.
+        self._last_cost_broadcast: float = 0.0
+        self._last_usage_broadcast: float = 0.0
 
     # -----------------------------------------------------------------
     # Lifecycle
@@ -116,6 +208,21 @@ class StateStore:
 
         self._reindex()
         self._scene_actions = seed.scene_actions()
+        # Phase D — per-room time-series buffers, one per tracked metric.
+        for r in self._rooms:
+            self._power_history[r.id] = _TimeSeriesBuffer()
+            self._pm25_history[r.id] = _TimeSeriesBuffer()
+        # Phase D — family presence + TODO list seeds.
+        self._family = seed.default_family()
+        self._todos = seed.default_todos()
+        self._next_todo_id = max((t.id for t in self._todos), default=0) + 1
+        # Phase D — start on-time tracking for devices that are already on.
+        now = time.time()
+        for dev_id, (_room, dev) in self._device_index.items():
+            self._device_on_seconds[dev_id] = 0.0
+            if dev.on:
+                self._device_on_since[dev_id] = now
+        self._last_midnight_day = time.localtime(now).tm_yday
         # Favorites are hard-coded seed for now (no UI to edit them yet).
         # They reference device ids that must exist in _device_index;
         # unknown ones are silently dropped to stay robust across
@@ -334,8 +441,61 @@ class StateStore:
             favorites=self._favorites,
             nowPlaying=self._now_playing,
             recentActivity=list(self._activity),
+            timeSeries=self._build_time_series(),
+            cost=self._compute_cost(),
+            deviceUsage=self._compute_device_usage(),
+            timers=list(self._timers.values()),
+            securityMode=self._security_mode,
+            family=list(self._family),
+            todos=list(self._todos),
+            recentMotion=list(self._recent_motion),
             revision=self._revision,
         )
+
+    # -----------------------------------------------------------------
+    # Phase D read helpers
+    # -----------------------------------------------------------------
+    def _build_time_series(self) -> list[RoomTimeSeries]:
+        out: list[RoomTimeSeries] = []
+        for r in self._rooms:
+            out.append(RoomTimeSeries(
+                roomId=r.id,
+                powerW=self._power_history[r.id].chronological()
+                    if r.id in self._power_history else [],
+                pm25=self._pm25_history[r.id].chronological()
+                    if r.id in self._pm25_history else [],
+            ))
+        return out
+
+    def _compute_cost(self) -> CostSummary:
+        total_kwh = sum(rt.daily_kwh for rt in self._telemetry.rooms)
+        yuan = total_kwh * self._rate_yuan_per_kwh
+        # 0.5366 kg CO₂/kWh — 2022 China national grid emission factor.
+        co2 = total_kwh * 0.5366
+        return CostSummary(
+            todayKwh=round(total_kwh, 3),
+            todayYuan=round(yuan, 2),
+            rateYuanPerKwh=self._rate_yuan_per_kwh,
+            co2Kg=round(co2, 3),
+        )
+
+    def _compute_device_usage(self) -> list[DeviceUsage]:
+        """Snapshot-time read: for currently-on devices, add the
+        partial segment since they last went on so the numbers
+        reflect live on-time without waiting for the next toggle.
+        """
+        now = time.time()
+        out: list[DeviceUsage] = []
+        for dev_id, secs in self._device_on_seconds.items():
+            live = secs
+            start = self._device_on_since.get(dev_id)
+            if start is not None:
+                live += max(0.0, now - start)
+            out.append(DeviceUsage(
+                deviceId=dev_id,
+                onSecondsToday=round(live, 1),
+            ))
+        return out
 
     def telemetry(self) -> Telemetry:
         return self._telemetry
@@ -398,14 +558,246 @@ class StateStore:
         )
 
     # -----------------------------------------------------------------
+    # Phase D: per-device on-time accounting
+    # -----------------------------------------------------------------
+    def _account_on_time_transition(
+        self, device_id: str, prev_on: bool, new_on: bool,
+    ) -> None:
+        """Flush a partial on-segment when a device toggles.
+
+        Called inside the StateStore lock by every mutation path that
+        can change a device's power state (`toggle_device`,
+        `set_value` with `turn_on_if_needed`, `activate_scene`, and
+        the Phase B MQTT state-topic listener).
+
+        The accounting model is simple:
+          * when a device goes off, compute `now - on_since` and add
+            to `_device_on_seconds`.
+          * when a device goes on, stamp `on_since = now`.
+          * when prev and new agree, do nothing (no-op path).
+        """
+        if prev_on == new_on:
+            return
+        now = time.time()
+        if prev_on and not new_on:
+            start = self._device_on_since.pop(device_id, None)
+            if start is not None:
+                self._device_on_seconds[device_id] = \
+                    self._device_on_seconds.get(device_id, 0.0) + max(0.0, now - start)
+        elif new_on and not prev_on:
+            self._device_on_since[device_id] = now
+
+    # -----------------------------------------------------------------
+    # Phase D: security mode
+    # -----------------------------------------------------------------
+    async def set_security_mode(self, mode: SecurityMode) -> SecurityMode:
+        async with self._lock:
+            if self._security_mode == mode:
+                return mode
+            self._security_mode = mode
+            await self._broadcast(
+                WsSecurityModeChanged(mode=mode).model_dump_json(by_alias=True)
+            )
+            ev = self._append_activity(
+                category="system",
+                title=f"安防模式：{_SECURITY_MODE_LABEL.get(mode, mode)}",
+                subtitle="已全局生效",
+                icon="shield",
+            )
+            await self._broadcast_activity(ev)
+            return mode
+
+    # -----------------------------------------------------------------
+    # Phase D: timers
+    # -----------------------------------------------------------------
+    async def create_timer(
+        self,
+        device_id: str,
+        action: str,
+        seconds_from_now: float,
+        label: str = "",
+    ) -> Timer:
+        if device_id not in self._device_index:
+            raise KeyError(device_id)
+        if action not in ("on", "off"):
+            raise ValueError(f"bad action: {action}")
+        if seconds_from_now <= 0:
+            raise ValueError("seconds_from_now must be > 0")
+        async with self._lock:
+            now = time.time()
+            tid = f"t{self._next_timer_id}"
+            self._next_timer_id += 1
+            timer = Timer(
+                id=tid,
+                deviceId=device_id,
+                action=action,  # type: ignore[arg-type]
+                scheduledAt=now + seconds_from_now,
+                createdAt=now,
+                label=label,
+            )
+            self._timers[tid] = timer
+            await self._broadcast(
+                WsTimerUpdate(timers=list(self._timers.values()))
+                .model_dump_json(by_alias=True)
+            )
+            _room, dev = self._device_index[device_id]
+            ev = self._append_activity(
+                category="system",
+                title=f"定时 {action}：{dev.name}",
+                subtitle=f"{int(seconds_from_now)} 秒后生效",
+                icon="timer",
+            )
+            await self._broadcast_activity(ev)
+            self._ensure_timer_task()
+            return timer
+
+    async def cancel_timer(self, timer_id: str) -> None:
+        async with self._lock:
+            if timer_id not in self._timers:
+                raise KeyError(timer_id)
+            self._timers.pop(timer_id)
+            await self._broadcast(
+                WsTimerUpdate(timers=list(self._timers.values()))
+                .model_dump_json(by_alias=True)
+            )
+
+    def _ensure_timer_task(self) -> None:
+        if self._timer_task is None or self._timer_task.done():
+            self._timer_task = asyncio.create_task(self._timer_loop())
+
+    async def _timer_loop(self) -> None:
+        """Wake every second and fire any timer whose scheduled_at has
+        passed. Uses toggle_device / set_value indirectly by calling
+        apply_on directly on the driver.
+        """
+        while True:
+            try:
+                await asyncio.sleep(1.0)
+                now = time.time()
+                fired: list[Timer] = []
+                for tid, timer in list(self._timers.items()):
+                    if timer.scheduled_at <= now:
+                        fired.append(timer)
+                for timer in fired:
+                    try:
+                        await self._fire_timer(timer)
+                    except Exception as e:  # noqa: BLE001
+                        print(f"[timer] {timer.id} fire error: {e}")
+                    finally:
+                        async with self._lock:
+                            self._timers.pop(timer.id, None)
+                if fired:
+                    await self._broadcast(
+                        WsTimerUpdate(timers=list(self._timers.values()))
+                        .model_dump_json(by_alias=True)
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                print(f"[timer] loop error: {e}")
+
+    async def _fire_timer(self, timer: Timer) -> None:
+        """Apply a timer's action and record an activity event."""
+        if timer.device_id not in self._device_index:
+            return
+        room, dev = self._device_index[timer.device_id]
+        driver = self._drivers[timer.device_id]
+        target_on = timer.action == "on"
+        async with self._lock:
+            prev_on = dev.on
+            if prev_on != target_on:
+                dev.on = await driver.apply_on(dev, target_on)
+                self._account_on_time_transition(timer.device_id, prev_on, dev.on)
+                self._revision += 1
+                await self._broadcast_device(room, dev)
+            ev = self._append_activity(
+                category="automation",
+                title=f"定时触发：{dev.name} {'开启' if target_on else '关闭'}",
+                subtitle=f"{room.name}",
+                icon="timer",
+            )
+            await self._broadcast_activity(ev)
+
+    # -----------------------------------------------------------------
+    # Phase D: todos
+    # -----------------------------------------------------------------
+    async def add_todo(self, text: str) -> Todo:
+        async with self._lock:
+            now = time.time()
+            todo = Todo(
+                id=self._next_todo_id,
+                text=text,
+                done=False,
+                createdAt=now,
+            )
+            self._next_todo_id += 1
+            self._todos.append(todo)
+            await self._broadcast(
+                WsTodoUpdate(todos=list(self._todos))
+                .model_dump_json(by_alias=True)
+            )
+            return todo
+
+    async def set_todo_done(self, todo_id: int, done: bool) -> Todo:
+        async with self._lock:
+            for i, t in enumerate(self._todos):
+                if t.id == todo_id:
+                    new_t = t.model_copy(update={"done": done})
+                    self._todos[i] = new_t
+                    await self._broadcast(
+                        WsTodoUpdate(todos=list(self._todos))
+                        .model_dump_json(by_alias=True)
+                    )
+                    return new_t
+            raise KeyError(todo_id)
+
+    async def delete_todo(self, todo_id: int) -> None:
+        async with self._lock:
+            new_list = [t for t in self._todos if t.id != todo_id]
+            if len(new_list) == len(self._todos):
+                raise KeyError(todo_id)
+            self._todos = new_list
+            await self._broadcast(
+                WsTodoUpdate(todos=list(self._todos))
+                .model_dump_json(by_alias=True)
+            )
+
+    # -----------------------------------------------------------------
+    # Phase D: family presence
+    # -----------------------------------------------------------------
+    async def set_family_presence(
+        self, member_id: str, present: bool,
+    ) -> FamilyMember:
+        async with self._lock:
+            for i, m in enumerate(self._family):
+                if m.id == member_id:
+                    new_m = m.model_copy(update={"present": present})
+                    self._family[i] = new_m
+                    await self._broadcast(
+                        WsFamilyUpdate(family=list(self._family))
+                        .model_dump_json(by_alias=True)
+                    )
+                    ev = self._append_activity(
+                        category="system",
+                        title=f"{m.name} {'已回家' if present else '已离开'}",
+                        subtitle=m.role or "家人",
+                        icon="person",
+                    )
+                    await self._broadcast_activity(ev)
+                    return new_m
+            raise KeyError(member_id)
+
+    # -----------------------------------------------------------------
     # Mutations
     # -----------------------------------------------------------------
     async def toggle_device(self, device_id: str) -> DeviceState:
         async with self._lock:
             room, dev = self.find_device(device_id)
             driver = self._drivers[device_id]
+            prev_on = dev.on
             new_on = await driver.apply_on(dev, not dev.on)
             dev.on = new_on
+            self._account_on_time_transition(device_id, prev_on, new_on)
             self._revision += 1
             self._persist()
             await self._broadcast_device(room, dev)
@@ -430,7 +822,9 @@ class StateStore:
             new_value = await driver.apply_value(dev, value)
             dev.value = new_value
             if turn_on_if_needed and not dev.on:
+                prev_on = dev.on
                 dev.on = await driver.apply_on(dev, True)
+                self._account_on_time_transition(device_id, prev_on, dev.on)
             self._revision += 1
             self._persist()
             await self._broadcast_device(room, dev)
@@ -494,8 +888,10 @@ class StateStore:
                     new_value = await driver.apply_value(dev, float(action["value"]))
                     dev.value = new_value
                 if "on" in action:
+                    prev_on = dev.on
                     new_on = await driver.apply_on(dev, bool(action["on"]))
                     dev.on = new_on
+                    self._account_on_time_transition(device_id, prev_on, new_on)
 
                 self._revision += 1
                 await self._broadcast_device(room, dev)
@@ -566,24 +962,162 @@ class StateStore:
     # off by not calling start_simulator().
     # -----------------------------------------------------------------
     async def _simulator_loop(self) -> None:
-        """Tick room sensors every 5 s, outdoor weather every 30 s."""
+        """Tick room sensors every 5 s, outdoor weather every 30 s.
+
+        Phase D additions:
+          * append latest (power, pm25) reading to each room's 24h
+            time-series buffer, broadcast a per-room `time_series_point`
+            frame.
+          * every ~30 s, broadcast the current per-device usage totals.
+          * every ~60 s, broadcast a cost_update frame.
+          * check for local-midnight rollover and reset daily_kwh +
+            device on-time counters.
+          * with a low probability per tick, synthesize a fake motion
+            or doorbell event.
+        """
         weather_tick = 0
+        usage_tick = 0
+        cost_tick = 0
+        motion_tick = 0
         while True:
             try:
                 await asyncio.sleep(5.0)
+                self._check_midnight_rollover()
                 self._tick_rooms()
+                self._tick_time_series()
                 weather_tick += 1
+                usage_tick += 1
+                cost_tick += 1
+                motion_tick += 1
                 if weather_tick >= 6:
                     self._tick_weather()
                     weather_tick = 0
+                # One telemetry_update per 5 s carries all the data
+                # the client needs — including enough info to append
+                # one time-series point per room. Phase D used to
+                # additionally emit 4× WsTimeSeriesPoint frames per
+                # tick, but that was 45 % extra frames of pure
+                # duplication. Clients now derive time-series points
+                # from telemetry_update in data.dart.
                 await self._broadcast(
                     WsTelemetryUpdate(telemetry=self._telemetry)
                     .model_dump_json(by_alias=True)
                 )
+                # Usage totals every ~30 s.
+                if usage_tick >= 6:
+                    usage_tick = 0
+                    await self._broadcast(
+                        WsDeviceUsageUpdate(usage=self._compute_device_usage())
+                        .model_dump_json(by_alias=True)
+                    )
+                # Cost every ~60 s.
+                if cost_tick >= 12:
+                    cost_tick = 0
+                    await self._broadcast(
+                        WsCostUpdate(cost=self._compute_cost())
+                        .model_dump_json(by_alias=True)
+                    )
+                # Motion event: ~5% chance per 5-s tick.
+                if motion_tick >= 2 and random.random() < 0.08:
+                    motion_tick = 0
+                    await self._maybe_fire_motion_event()
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001
                 print(f"[simulator] tick error: {e}")
+
+    def _tick_time_series(self) -> None:
+        """Append the current power + pm25 reading to each room's
+        rolling 24h buffer."""
+        now = time.time()
+        for rt in self._telemetry.rooms:
+            buf_power = self._power_history.get(rt.room_id)
+            if buf_power is not None:
+                buf_power.append(now, rt.power_w)
+            buf_pm25 = self._pm25_history.get(rt.room_id)
+            if buf_pm25 is not None:
+                buf_pm25.append(now, rt.pm25)
+
+    def _check_midnight_rollover(self) -> None:
+        """Reset daily_kwh + device on-time if we crossed local midnight.
+
+        Flush currently-on devices' partial segments first so nothing
+        is lost across the boundary — the next accounting window
+        starts at `now`.
+        """
+        now = time.time()
+        today = time.localtime(now).tm_yday
+        if today == self._last_midnight_day:
+            return
+        self._last_midnight_day = today
+        # Reset per-room daily kWh to 0.
+        self._telemetry = Telemetry(
+            rooms=[
+                rt.model_copy(update={"daily_kwh": 0.0})
+                for rt in self._telemetry.rooms
+            ],
+            weather=self._telemetry.weather,
+        )
+        # Flush partial segments into yesterday (discarded), then
+        # restart today's counters.
+        for dev_id, start in list(self._device_on_since.items()):
+            # Give credit for any seconds between start and midnight
+            # would be nice but is fiddly to compute; we just zero out.
+            self._device_on_since[dev_id] = now
+        self._device_on_seconds = {k: 0.0 for k in self._device_on_seconds}
+        print(f"[state] midnight rollover complete, day={today}")
+
+    async def _maybe_fire_motion_event(self) -> None:
+        """Pick a random room + zone and broadcast a fake motion event.
+
+        If the security mode is 'away' or 'sleep', also append a
+        high-priority activity-log entry so the UI flashes a banner.
+        """
+        if not self._rooms:
+            return
+        # Doorbell ~20% of the time; otherwise generic motion.
+        kind = "doorbell" if random.random() < 0.2 else "motion"
+        if kind == "doorbell":
+            room_id = "living"
+            zone = "入户门"
+            icon = "doorbell"
+            title = "门铃响起"
+        else:
+            room = random.choice(self._rooms)
+            room_id = room.id
+            zone_pool = {
+                "living": ["沙发区", "玄关", "阳台门"],
+                "bedroom": ["床头", "衣柜前"],
+                "kitchen": ["操作台", "冰箱前"],
+                "study": ["书桌", "门口"],
+            }
+            zone = random.choice(zone_pool.get(room_id, ["主区"]))
+            icon = "motion"
+            room_name = next((r.name for r in self._rooms if r.id == room_id), room_id)
+            title = f"检测到移动：{room_name}"
+
+        ev_id = self._next_motion_id
+        self._next_motion_id += 1
+        mev = MotionEvent(
+            id=ev_id,
+            timestamp=time.time(),
+            room=room_id,
+            zone=zone,
+            kind=kind,  # type: ignore[arg-type]
+            previewSeed=random.randint(0, 10_000),
+        )
+        self._recent_motion.appendleft(mev)
+        await self._broadcast(
+            WsMotionEvent(event=mev).model_dump_json(by_alias=True)
+        )
+        # Also append a row to the activity timeline.
+        activity = self._append_activity(
+            category="system",
+            title=title,
+            subtitle=zone,
+            icon=icon,
+        )
+        await self._broadcast_activity(activity)
 
     def _tick_rooms(self) -> None:
         """Drift each room's temperature/humidity/power slightly and
@@ -662,6 +1196,51 @@ class StateStore:
                 voc = rt.voc + random.gauss(0, 3.0) + (voc_target - rt.voc) * 0.04
                 voc = max(10.0, min(500.0, voc))
 
+            # --- noise_db ---
+            if "noise_db" in real:
+                noise = rt.noise_db
+            else:
+                # Scale with active device count (people around → more noise)
+                n_on = sum(1 for d in (room_obj.devices if room_obj else []) if d.on)
+                noise_target = 32.0 + n_on * 2.5
+                noise = rt.noise_db + random.gauss(0, 0.8) + (noise_target - rt.noise_db) * 0.05
+                noise = max(20.0, min(95.0, noise))
+
+            # --- lux ---
+            if "lux" in real:
+                lux = rt.lux
+            else:
+                # Scale with brightness of the brightest light in the
+                # room — if every light is off we approach 0.
+                max_bright = 0.0
+                if room_obj is not None:
+                    for dev in room_obj.devices:
+                        if dev.type == "light" and dev.on and dev.max > 0:
+                            frac = dev.value / dev.max
+                            if frac > max_bright:
+                                max_bright = frac
+                lux_target = 50.0 + max_bright * 700.0
+                lux = rt.lux + random.gauss(0, 8.0) + (lux_target - rt.lux) * 0.15
+                lux = max(0.0, min(1500.0, lux))
+
+            # --- comfort score ---
+            # Simple model: penalize extremes of each metric, take 100
+            # minus the worst penalty.
+            score = 100
+            if temp < 20 or temp > 27:
+                score -= int(abs(temp - 23.5) * 4)
+            if hum < 35 or hum > 70:
+                score -= int(abs(hum - 52) / 2)
+            if pm25 > 35:
+                score -= int(min(40, (pm25 - 35) * 1.2))
+            if co2 > 1000:
+                score -= int(min(40, (co2 - 1000) / 20))
+            if voc > 200:
+                score -= int(min(20, (voc - 200) / 15))
+            if noise > 55:
+                score -= int(min(15, (noise - 55)))
+            score = max(0, min(100, score))
+
             new_rooms.append(RoomTelemetry(
                 roomId=rt.room_id,
                 temperature=round(temp, 2),
@@ -671,6 +1250,9 @@ class StateStore:
                 pm25=round(pm25, 1),
                 co2=round(co2, 0),
                 voc=round(voc, 0),
+                noiseDb=round(noise, 1),
+                lux=round(lux, 0),
+                comfortScore=score,
                 updatedAt=now,
             ))
         self._telemetry = Telemetry(rooms=new_rooms, weather=self._telemetry.weather)
@@ -717,6 +1299,9 @@ class StateStore:
         if self._simulator_task is None or self._simulator_task.done():
             self._simulator_task = asyncio.create_task(self._simulator_loop())
             print("[state] telemetry simulator started")
+        # Phase D: ensure the timer task is running so any timers
+        # created later actually fire.
+        self._ensure_timer_task()
         # Phase B: also start the MQTT inbound subscribers once the
         # event loop is running. `_start_mqtt_inbound` is a no-op if
         # there's no bus configured, so Phase A is unaffected.
@@ -735,6 +1320,12 @@ class StateStore:
             self._music_task.cancel()
             try:
                 await self._music_task
+            except asyncio.CancelledError:
+                pass
+        if self._timer_task is not None and not self._timer_task.done():
+            self._timer_task.cancel()
+            try:
+                await self._timer_task
             except asyncio.CancelledError:
                 pass
         # Close the shared MQTT bus (if any) and any per-device HTTP
@@ -955,6 +1546,15 @@ _WATTS = {
     "fan":     45.0,
     "water":   15.0,
     "speaker": 22.0,
+}
+
+# Chinese labels for the four security modes — used by the activity
+# log title when set_security_mode is called.
+_SECURITY_MODE_LABEL = {
+    "disarm": "撤防",
+    "home":   "在家",
+    "away":   "离家",
+    "sleep":  "睡眠",
 }
 
 # Material-icon hints used by the frontend for activity-log rows.

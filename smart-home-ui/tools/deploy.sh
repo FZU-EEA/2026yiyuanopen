@@ -135,7 +135,7 @@ cd /opt/smart_home
 if [ ! -x ./flutter-pi ] && [ -x /usr/local/bin/flutter-pi ]; then
   ln -sf /usr/local/bin/flutter-pi ./flutter-pi
 fi
-nohup ./flutter-pi --release --drm-fd 3 -o landscape_left /opt/smart_home/ 3</dev/dri/card0 >/tmp/fpi.log 2>&1 &
+nohup ./flutter-pi --release --pixelformat RGB565 --drm-fd 3 -o landscape_left /opt/smart_home/ 3</dev/dri/card0 >/tmp/fpi.log 2>&1 &
 PID=$!
 echo "   flutter-pi PID=$PID"
 sleep 2
