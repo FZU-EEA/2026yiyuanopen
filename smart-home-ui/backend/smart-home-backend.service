@@ -1,0 +1,19 @@
+[Unit]
+Description=Smart Home Backend (FastAPI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=huye
+Group=huye
+WorkingDirectory=/opt/smart-home-backend
+Environment=SMART_HOME_STATE=/var/lib/smart-home-backend/state.json
+ExecStart=/opt/smart-home-backend/venv/bin/uvicorn smart_home_backend.main:app --host 0.0.0.0 --port 8765
+Restart=on-failure
+RestartSec=3
+StandardOutput=append:/var/log/smart-home-backend.log
+StandardError=append:/var/log/smart-home-backend.log
+
+[Install]
+WantedBy=multi-user.target
