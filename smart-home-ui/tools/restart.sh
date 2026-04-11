@@ -11,6 +11,6 @@ systemctl restart gt911-touch 2>/dev/null || systemctl start gt911-touch 2>/dev/
 pkill -9 flutter-pi 2>/dev/null || true
 sleep 1
 cd /opt/smart_home
-nohup ./flutter-pi --release --drm-fd 3 -o landscape_left /opt/smart_home/ 3</dev/dri/card0 >/tmp/fpi.log 2>&1 &
+nohup ./flutter-pi --release --pixelformat RGB565 --drm-fd 3 -o landscape_left /opt/smart_home/ 3</dev/dri/card0 >/tmp/fpi.log 2>&1 &
 echo "flutter-pi PID=$!"
 REMOTE

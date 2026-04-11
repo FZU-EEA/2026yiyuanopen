@@ -1,0 +1,25 @@
+[Unit]
+Description=RK3568 CSI camera → MJPEG HTTP server
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+ExecStart=/opt/cam-stream/cam-mjpeg-server.py
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+# Camera + MJPEG defaults — tweak via /etc/default/cam-mjpeg if needed.
+Environment=CAM_DEVICE=/dev/video0
+Environment=CAM_WIDTH=320
+Environment=CAM_HEIGHT=240
+Environment=CAM_FPS=5
+Environment=CAM_JPEG_Q=65
+Environment=CAM_PORT=8090
+Environment=CAM_SENSOR_W=3264
+Environment=CAM_SENSOR_H=2448
+Environment=CAM_BAYER=grbg
+
+[Install]
+WantedBy=multi-user.target

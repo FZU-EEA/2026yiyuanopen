@@ -1,0 +1,11 @@
+[Unit]
+Description=Pin GPU + CPU to performance governor (Flutter UI)
+After=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for c in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo performance > $c 2>/dev/null; done; for d in /sys/class/devfreq/fde60000.gpu /sys/class/devfreq/fde40000.npu; do [ -e $d/governor ] && echo performance > $d/governor 2>/dev/null; done; true'
+
+[Install]
+WantedBy=multi-user.target

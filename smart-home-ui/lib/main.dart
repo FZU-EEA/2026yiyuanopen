@@ -1,11 +1,23 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 
 import 'data.dart';
 import 'theme.dart';
+
+/// MJPEG-over-HTTP endpoint for the real CSI camera. Default points
+/// at the local `cam-mjpeg.service` that runs on the display board
+/// itself (UI + camera share the same device). Override at build
+/// time for dev machines:
+///   flutter run --dart-define=CAM_URL=http://192.168.6.195:8090/stream
+const String _camUrl = String.fromEnvironment(
+  'CAM_URL',
+  defaultValue: 'http://127.0.0.1:8090/stream',
+);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -69,14 +81,19 @@ class _SmartHomePageState extends State<SmartHomePage> {
   ActivityEntry? _banner;
   Timer? _bannerTimer;
   StreamSubscription<ActivityEntry>? _activitySub;
+  // Doorbell full-screen overlay — shown when a motion event with
+  // kind=='doorbell' arrives.
+  MotionEventInfo? _doorbell;
+  Timer? _doorbellTimer;
+  StreamSubscription<MotionEventInfo>? _motionSub;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addTimingsCallback(_handleFrameTimings);
-    _repo.addListener(_onRepoChanged);
     _repo.init();
     _activitySub = _repo.activityStream.listen(_onNewActivity);
+    _motionSub = _repo.motionStream.listen(_onMotionEvent);
     _restartIdleTimer();
   }
 
@@ -85,10 +102,29 @@ class _SmartHomePageState extends State<SmartHomePage> {
     WidgetsBinding.instance.removeTimingsCallback(_handleFrameTimings);
     _idleTimer?.cancel();
     _bannerTimer?.cancel();
+    _doorbellTimer?.cancel();
     _activitySub?.cancel();
-    _repo.removeListener(_onRepoChanged);
+    _motionSub?.cancel();
     _repo.dispose();
     super.dispose();
+  }
+
+  void _onMotionEvent(MotionEventInfo ev) {
+    if (!mounted) return;
+    // Only doorbells raise the full-screen overlay. Regular motion
+    // events already get a notification banner via activity_append.
+    if (ev.kind != 'doorbell') return;
+    setState(() => _doorbell = ev);
+    _doorbellTimer?.cancel();
+    _doorbellTimer = Timer(const Duration(seconds: 15), () {
+      if (!mounted) return;
+      setState(() => _doorbell = null);
+    });
+  }
+
+  void _dismissDoorbell() {
+    _doorbellTimer?.cancel();
+    setState(() => _doorbell = null);
   }
 
   void _onNewActivity(ActivityEntry entry) {
@@ -112,13 +148,15 @@ class _SmartHomePageState extends State<SmartHomePage> {
     setState(() => _banner = null);
   }
 
-  void _onRepoChanged() {
-    if (!mounted) return;
-    // Clamp current room index in case the room list shrank.
+  /// Clamp _currentRoom if the rooms list shrank. Called inside the
+  /// ListenableBuilder for the IndexedStack so we don't need a
+  /// dedicated repo listener + global setState that would rebuild
+  /// the entire Scaffold on every telemetry tick (main perf issue
+  /// pre-Phase-E).
+  void _clampCurrentRoom() {
     if (_repo.rooms.isNotEmpty && _currentRoom >= _repo.rooms.length) {
       _currentRoom = 0;
     }
-    setState(() {});
   }
 
   // -------------------------------------------------------------------
@@ -176,10 +214,6 @@ class _SmartHomePageState extends State<SmartHomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final rooms = _repo.rooms;
-    final scenes = _repo.scenes;
-    final ready = _repo.isReady && rooms.isNotEmpty;
-
     return Scaffold(
       body: Listener(
         behavior: HitTestBehavior.translucent,
@@ -188,78 +222,151 @@ class _SmartHomePageState extends State<SmartHomePage> {
         child: Stack(
           fit: StackFit.expand,
           children: [
+            // Animated background — never rebuilds after the first
+            // frame (const).
             const RepaintBoundary(child: _AppBackground()),
-            if (!ready)
-              _LoadingOverlay(error: _repo.lastError)
-            else
-              Padding(
-                padding: const EdgeInsets.only(bottom: 84),
-                child: IndexedStack(
-                  index: _currentTab,
-                  children: [
-                    _HomePage(
-                      repo: _repo,
-                      rooms: rooms,
-                      scenes: scenes,
-                      currentRoom: _currentRoom,
-                      activeScene: _activeScene,
-                      onRoomTap: (i) => setState(() => _currentRoom = i),
-                      onSceneTap: (i) {
-                        setState(() => _activeScene = i);
-                        _repo.activateScene(scenes[i].id);
-                      },
-                      onSceneLongPress: (i) => _showSceneDetail(scenes[i]),
-                      onActivityTap: _showActivityTimeline,
-                      onDeviceTap: _showDeviceDialog,
-                      onMusicCommand: (cmd) => _repo.musicCommand(cmd),
-                    ),
-                    _EnergyPage(repo: _repo),
-                    _AutomationsPage(repo: _repo),
-                    _SecurityPage(repo: _repo),
-                    _SettingsPage(
-                      repo: _repo,
-                      screenSaverSeconds: _screenSaverTimeoutSeconds,
-                      onChangeScreenSaver: _setScreenSaverTimeout,
-                    ),
-                  ],
-                ),
-              ),
-            if (ready)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
+            // Main content rebuilds only when the repo notifies OR
+            // when our own local state (_currentTab, _currentRoom,
+            // _activeScene) changes. The Scaffold, Stack, background,
+            // screen saver, and notification banner are outside this
+            // builder and stay stable on every telemetry tick.
+            ListenableBuilder(
+              listenable: _repo,
+              builder: (context, _) {
+                final rooms = _repo.rooms;
+                final scenes = _repo.scenes;
+                final ready = _repo.isReady && rooms.isNotEmpty;
+                if (!ready) {
+                  return _LoadingOverlay(error: _repo.lastError);
+                }
+                _clampCurrentRoom();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 84),
+                  child: IndexedStack(
+                    index: _currentTab,
+                    children: [
+                      // Every tab is wrapped in TickerMode so
+                      // AnimationControllers in inactive tabs pause
+                      // instead of driving needless repaints.
+                      _PerfTab(
+                        active: _currentTab == 0,
+                        child: _HomePage(
+                          repo: _repo,
+                          rooms: rooms,
+                          scenes: scenes,
+                          currentRoom: _currentRoom,
+                          activeScene: _activeScene,
+                          onRoomTap: (i) => setState(() => _currentRoom = i),
+                          onSceneTap: (i) {
+                            setState(() => _activeScene = i);
+                            _repo.activateScene(scenes[i].id);
+                          },
+                          onSceneLongPress: (i) => _showSceneDetail(scenes[i]),
+                          onActivityTap: _showActivityTimeline,
+                          onDeviceTap: _showDeviceDialog,
+                          onMusicCommand: (cmd) => _repo.musicCommand(cmd),
+                        ),
+                      ),
+                      _PerfTab(
+                        active: _currentTab == 1,
+                        child: _EnergyPage(repo: _repo),
+                      ),
+                      _PerfTab(
+                        active: _currentTab == 2,
+                        child: _AutomationsPage(repo: _repo),
+                      ),
+                      _PerfTab(
+                        active: _currentTab == 3,
+                        child: _SecurityPage(
+                          repo: _repo, onDeviceTap: _showDeviceDialog),
+                      ),
+                      _PerfTab(
+                        active: _currentTab == 4,
+                        child: _SettingsPage(
+                          repo: _repo,
+                          screenSaverSeconds: _screenSaverTimeoutSeconds,
+                          onChangeScreenSaver: _setScreenSaverTimeout,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            // Bottom nav is always visible — the initial loading
+            // state is brief and the nav is cheap. Wrapping it in
+            // ListenableBuilder would make its repaint area grow
+            // on every repo notification for no benefit.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: RepaintBoundary(
                 child: _BottomNavBar(
                   currentIndex: _currentTab,
                   onTap: (i) => setState(() => _currentTab = i),
                 ),
               ),
+            ),
             // Notification banner — slides down from top whenever a
             // new activity event arrives. Sits under the screen saver.
             // Left offset skips the fixed sidebar so the banner only
             // covers the content area, never the rooms/scenes column.
-            if (ready)
-              Positioned(
-                top: 0,
-                left: AppMetrics.sidebarWidth,
-                right: 0,
+            // Safe to always render because `_banner` is only set
+            // by the activityStream listener, which fires after
+            // the repo is ready.
+            Positioned(
+              top: 0,
+              left: AppMetrics.sidebarWidth,
+              right: 0,
+              child: RepaintBoundary(
                 child: _NotificationBanner(
                   entry: _banner,
                   onTap: _dismissBanner,
                 ),
               ),
+            ),
+            // Doorbell full-screen overlay — blocking modal. Sits
+            // above the banner but below the screen saver.
+            if (_doorbell != null)
+              _DoorbellOverlay(
+                event: _doorbell!,
+                onDismiss: _dismissDoorbell,
+                onUnlock: () {
+                  // Find the door lock device and set its value to 1.
+                  for (final r in _repo.rooms) {
+                    for (final d in r.devices) {
+                      if (d.type == 'lock') {
+                        d.setValue(1, turnOnIfNeeded: true);
+                        break;
+                      }
+                    }
+                  }
+                  _dismissDoorbell();
+                },
+              ),
             // Screen saver overlay, above everything.
+            //
+            // TickerMode(enabled: _screenSaverActive) pauses the
+            // screen saver's 4 AnimationControllers (breath, colon,
+            // hint, orb pulse) when the saver is not on screen.
+            // Without this the controllers keep ticking at ~60fps
+            // even behind opacity=0, burning GPU for nothing.
             IgnorePointer(
               ignoring: !_screenSaverActive,
               child: AnimatedOpacity(
                 duration: const Duration(milliseconds: 400),
                 curve: Curves.easeOut,
                 opacity: _screenSaverActive ? 1.0 : 0.0,
-                child: _ScreenSaver(
-                  weather: _repo.weather,
-                  rooms: rooms,
-                  roomTelemetryOf: _repo.telemetryFor,
-                  nowPlaying: _repo.nowPlaying,
+                child: TickerMode(
+                  enabled: _screenSaverActive,
+                  child: _ScreenSaver(
+                    weather: _repo.weather,
+                    rooms: _repo.rooms,
+                    roomTelemetryOf: _repo.telemetryFor,
+                    nowPlaying: _repo.nowPlaying,
+                    repo: _repo,
+                  ),
                 ),
               ),
             ),
@@ -340,7 +447,73 @@ class _SmartHomePageState extends State<SmartHomePage> {
     );
   }
 
+  Future<void> _showAdvancedDevicePanel(Device device) async {
+    // Routes to a device-type-specific full-screen dialog. Only TV
+    // and AC have one right now; everything else just re-opens the
+    // detail dialog.
+    if (device.type == 'tv') {
+      await showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: 'tv-remote',
+        barrierColor: AppColors.overlayDark.withOpacity(0.5),
+        transitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (_, __, ___) => Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            child: Center(child: _TvRemoteDialog(device: device)),
+          ),
+        ),
+        transitionBuilder: _dialogTransition,
+      );
+    } else if (device.type == 'ac') {
+      await showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: 'ac-panel',
+        barrierColor: AppColors.overlayDark.withOpacity(0.5),
+        transitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (_, __, ___) => Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            child: Center(child: _AcPanelDialog(device: device)),
+          ),
+        ),
+        transitionBuilder: _dialogTransition,
+      );
+    } else {
+      await _showDeviceDialog(device);
+    }
+  }
+
+  Widget _dialogTransition(
+    BuildContext _, Animation<double> animation, Animation<double> __, Widget child,
+  ) {
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    return FadeTransition(
+      opacity: curved,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.94, end: 1).animate(curved),
+        child: child,
+      ),
+    );
+  }
+
   Future<void> _showDeviceDialog(Device device) async {
+    // Walk all rooms to find the device's own room name (it may be in
+    // a non-current tab, e.g. the Security lock card opens it from
+    // the Security page).
+    String foundRoomName = _repo.rooms[_currentRoom].name;
+    for (final r in _repo.rooms) {
+      if (r.devices.contains(device)) {
+        foundRoomName = r.name;
+        break;
+      }
+    }
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -348,19 +521,18 @@ class _SmartHomePageState extends State<SmartHomePage> {
       barrierColor: AppColors.overlayDark.withOpacity(0.36),
       transitionDuration: const Duration(milliseconds: 220),
       pageBuilder: (_, __, ___) {
-        // showGeneralDialog's pageBuilder builds inside the navigator
-        // overlay, which has NO Material ancestor and therefore no
-        // DefaultTextStyle from ThemeData. Without this, Text widgets
-        // fall back to the engine default font which lacks CJK glyphs
-        // and renders Chinese as "?". A transparent Material restores
-        // the inherited theme text style.
         return Material(
           type: MaterialType.transparency,
           child: SafeArea(
             child: Center(
               child: _DeviceDetailDialog(
                 device: device,
-                roomName: _repo.rooms[_currentRoom].name,
+                roomName: foundRoomName,
+                repo: _repo,
+                onOpenAdvanced: (dev) {
+                  Navigator.of(context).pop();
+                  _showAdvancedDevicePanel(dev);
+                },
               ),
             ),
           ),
@@ -380,6 +552,27 @@ class _SmartHomePageState extends State<SmartHomePage> {
           ),
         );
       },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _PerfTab — thin wrapper used around every IndexedStack child. Pairs
+// `TickerMode` (pauses AnimationControllers in inactive tabs) with a
+// `RepaintBoundary` (isolates each tab's repaint region so a
+// high-frequency repaint in one tab doesn't drag the others).
+// ---------------------------------------------------------------------------
+
+class _PerfTab extends StatelessWidget {
+  const _PerfTab({required this.active, required this.child});
+  final bool active;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TickerMode(
+      enabled: active,
+      child: RepaintBoundary(child: child),
     );
   }
 }
@@ -507,6 +700,8 @@ class _Sidebar extends StatelessWidget {
     this.weather,
     this.nowPlaying,
     this.onMusicCommand,
+    this.family = const [],
+    this.onFamilyTap,
   });
 
   final List<Room> rooms;
@@ -521,6 +716,8 @@ class _Sidebar extends StatelessWidget {
   final ValueChanged<int> onSceneLongPress;
   final VoidCallback onActivityTap;
   final ValueChanged<String>? onMusicCommand;
+  final List<FamilyMemberInfo> family;
+  final ValueChanged<String>? onFamilyTap;
 
   @override
   Widget build(BuildContext context) {
@@ -586,9 +783,16 @@ class _Sidebar extends StatelessWidget {
                   ),
                 ),
               ),
-              // Fixed bottom block: music widget, connection indicator,
-              // weather line. These have deterministic height so the
-              // sidebar never overflows.
+              // Fixed bottom block: family presence + music widget +
+              // connection indicator + weather line. These have
+              // deterministic height so the sidebar never overflows.
+              if (family.isNotEmpty) ...[
+                const Divider(height: 16, color: AppColors.separator),
+                _FamilyStrip(
+                  members: family,
+                  onTap: onFamilyTap ?? (_) {},
+                ),
+              ],
               if (nowPlaying != null) ...[
                 const Divider(height: 16, color: AppColors.separator),
                 _MusicMiniWidget(
@@ -846,7 +1050,7 @@ class _SidebarSceneTile extends StatelessWidget {
                     boxShadow: [
                       BoxShadow(
                         color: color.withOpacity(active ? 0.35 : 0.16),
-                        blurRadius: 8,
+                        blurRadius: 0,
                       ),
                     ],
                   ),
@@ -1020,19 +1224,11 @@ class _DeviceCardState extends State<_DeviceCard> {
               AppColors.glassStroke,
           shadowColor: AppColors.cardShadowStrong,
           padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
-          overlay: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  AppColors.glassHighlight.withOpacity(on ? 0.42 : 0.34),
-                  Colors.white.withOpacity(0.05),
-                ],
-              ),
-            ),
-          ),
+          // Overlay gradient removed for perf — each gradient here
+          // caused a Skia shader bind per card per frame, multiplied
+          // by 6+ visible cards on Home = 30-60 extra draw-commands
+          // per frame and a proportional raster-thread CPU hit.
+          // The card tint already provides enough visual separation.
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1096,10 +1292,17 @@ class _DeviceDetailDialog extends StatelessWidget {
   const _DeviceDetailDialog({
     required this.device,
     required this.roomName,
+    required this.repo,
+    required this.onOpenAdvanced,
   });
 
   final Device device;
   final String roomName;
+  final HomeRepository repo;
+  /// Called when the user taps '打开遥控器' (tv) or '高级面板' (ac).
+  /// Receives the device so `_SmartHomePageState` can route to the
+  /// right full-screen dialog.
+  final ValueChanged<Device> onOpenAdvanced;
 
   @override
   Widget build(BuildContext context) {
@@ -1190,42 +1393,57 @@ class _DeviceDetailDialog extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 20),
-                  Row(
-                    children: [
+                  // Smart lock is a special case: on/off/slider concepts
+                  // don't apply. It gets a single giant lock/unlock
+                  // button instead of the generic power row + slider.
+                  if (device.type == 'lock') ...[
+                    _LockBigButton(device: device),
+                    const SizedBox(height: 18),
+                  ] else ...[
+                    Row(
+                      children: [
+                        _DialogMetricChip(
+                          label: '开关',
+                          value: device.isOn ? '开启' : '关闭',
+                          accent: accent,
+                          active: device.isOn,
+                        ),
+                        const SizedBox(width: 12),
+                        if (device.hasRange)
+                          _DialogMetricChip(
+                            label: device.valueLabel,
+                            value: device.valueText(),
+                            accent: accent,
+                            active: true,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 22),
+                    _DialogPowerRow(
+                      device: device,
+                      accent: accent,
+                    ),
+                    const SizedBox(height: 18),
+                    if (device.hasRange)
+                      _DeviceValueSlider(
+                        device: device,
+                        accent: accent,
+                      )
+                    else
                       _DialogMetricChip(
                         label: '开关',
                         value: device.isOn ? '开启' : '关闭',
                         accent: accent,
                         active: device.isOn,
                       ),
-                      const SizedBox(width: 12),
-                      if (device.hasRange)
-                        _DialogMetricChip(
-                          label: device.valueLabel,
-                          value: device.valueText(),
-                          accent: accent,
-                          active: true,
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 22),
-                  _DialogPowerRow(
+                    const SizedBox(height: 18),
+                  ],
+                  _DeviceActionRow(
                     device: device,
+                    repo: repo,
                     accent: accent,
+                    onOpenAdvanced: onOpenAdvanced,
                   ),
-                  const SizedBox(height: 18),
-                  if (device.hasRange)
-                    _DeviceValueSlider(
-                      device: device,
-                      accent: accent,
-                    )
-                  else
-                    _DialogMetricChip(
-                      label: '开关',
-                      value: device.isOn ? '开启' : '关闭',
-                      accent: accent,
-                      active: device.isOn,
-                    ),
                 ],
               ),
             ),
@@ -1346,7 +1564,7 @@ class _DialogGlassBlock extends StatelessWidget {
         shadows: [
           BoxShadow(
             color: Colors.white.withOpacity(0.08),
-            blurRadius: 1,
+            blurRadius: 0,
             offset: const Offset(0, 1),
           ),
         ],
@@ -1650,7 +1868,7 @@ class _FrostedPanel extends StatelessWidget {
         shadows: [
           BoxShadow(
             color: shadowColor.withOpacity(0.24),
-            blurRadius: 18,
+            blurRadius: 0,
             offset: const Offset(0, 8),
           ),
         ],
@@ -1705,7 +1923,7 @@ class _MiniToggle extends StatelessWidget {
             boxShadow: [
               BoxShadow(
                 color: Color(0x33000000),
-                blurRadius: 3,
+                blurRadius: 0,
                 offset: Offset(0, 1),
               ),
             ],
@@ -1762,11 +1980,13 @@ class _HomePage extends StatelessWidget {
             connected: repo.isConnected,
             weather: repo.weather,
             nowPlaying: repo.nowPlaying,
+            family: repo.family,
             onRoomTap: onRoomTap,
             onSceneTap: onSceneTap,
             onSceneLongPress: onSceneLongPress,
             onActivityTap: onActivityTap,
             onMusicCommand: onMusicCommand,
+            onFamilyTap: (id) => repo.toggleFamilyPresence(id),
           ),
         ),
         Expanded(
@@ -1813,7 +2033,7 @@ class _BottomNavBar extends StatelessWidget {
           boxShadow: [
             BoxShadow(
               color: AppColors.cardShadow.withOpacity(0.35),
-              blurRadius: 16,
+              blurRadius: 0,
               offset: const Offset(0, 6),
             ),
           ],
@@ -1887,84 +2107,184 @@ class _EnergyPage extends StatelessWidget {
         .map((r) => (room: r, t: repo.telemetryFor(r.id)))
         .toList();
     final totalW = readings.fold<double>(0, (a, b) => a + b.t.powerW);
-    final totalKwh = readings.fold<double>(0, (a, b) => a + b.t.dailyKwh);
     final maxW = readings
         .fold<double>(1.0, (a, b) => b.t.powerW > a ? b.t.powerW : a);
+    final cost = repo.cost;
+
+    // Aggregate 24h power curve across all rooms: at each time slot,
+    // sum the per-room values. Slot alignment is guaranteed by the
+    // backend because every room shares the same wall-clock index.
+    final allHistory = rooms
+        .map((r) => repo.historyFor(r.id))
+        .whereType<RoomHistory>()
+        .toList();
+    final totalCurve = _aggregateCurves(allHistory.map((h) => h.powerW).toList());
+
+    // Top-5 devices by on-time today
+    final usageRows = <(Device, DeviceUsageInfo)>[];
+    for (final room in rooms) {
+      for (final dev in room.devices) {
+        final u = repo.usageFor(dev.id);
+        if (u != null && u.onSecondsToday > 0) {
+          usageRows.add((dev, u));
+        }
+      }
+    }
+    usageRows.sort((a, b) => b.$2.onSecondsToday.compareTo(a.$2.onSecondsToday));
+    final topUsage = usageRows.take(5).toList();
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(40, 30, 40, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            '能耗概览',
-            style: TextStyle(
-              fontSize: 38,
-              fontWeight: FontWeight.w800,
-              color: AppColors.text1,
+      padding: const EdgeInsets.fromLTRB(40, 28, 40, 10),
+      child: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '能耗概览',
+              style: TextStyle(
+                fontSize: 34,
+                fontWeight: FontWeight.w800,
+                color: AppColors.text1,
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            '实时功耗与今日累计用电',
-            style: TextStyle(fontSize: 15, color: AppColors.text3),
-          ),
-          const SizedBox(height: 22),
-          // Two big summary cards
-          Row(
-            children: [
-              Expanded(
-                child: _BigMetricCard(
-                  icon: Icons.bolt_outlined,
-                  label: '全屋实时功耗',
-                  value: '${totalW.toStringAsFixed(0)} W',
-                  accent: AppColors.purple,
-                  subtitle: '${rooms.length} 个房间 · 实时',
+            const SizedBox(height: 4),
+            const Text(
+              '实时功耗 · 24 小时趋势 · 电费与碳排',
+              style: TextStyle(fontSize: 14, color: AppColors.text3),
+            ),
+            const SizedBox(height: 18),
+            // Hero metric row — 3 cards
+            Row(
+              children: [
+                Expanded(
+                  child: _BigMetricCard(
+                    icon: Icons.bolt_outlined,
+                    label: '全屋实时功耗',
+                    value: '${totalW.toStringAsFixed(0)} W',
+                    accent: AppColors.purple,
+                    subtitle: '${rooms.length} 个房间 · 实时',
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: _BigMetricCard(
+                    icon: Icons.payments_outlined,
+                    label: '今日电费',
+                    value: cost == null
+                        ? '—'
+                        : '¥${cost.todayYuan.toStringAsFixed(2)}',
+                    accent: AppColors.warm,
+                    subtitle: cost == null
+                        ? ''
+                        : '${cost.todayKwh.toStringAsFixed(2)} kWh · '
+                            '¥${cost.rateYuanPerKwh.toStringAsFixed(2)}/kWh',
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: _BigMetricCard(
+                    icon: Icons.eco_outlined,
+                    label: '碳排放估算',
+                    value: cost == null
+                        ? '—'
+                        : '${cost.co2Kg.toStringAsFixed(2)} kg',
+                    accent: AppColors.green,
+                    subtitle: '按电网系数 0.5366 kg/kWh',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            // 24h power trend chart — wrapped in RB so the live
+            // time-series repaint inside the chart stays local and
+            // doesn't invalidate the hero card row above it.
+            RepaintBoundary(
+              child: _ChartCard(
+                title: '24 小时功耗趋势',
+                subtitle: '10 分钟采样 · 全屋合计',
+                height: 180,
+                child: _TimeSeriesChart(
+                  points: totalCurve,
+                  lineColor: AppColors.purple,
+                  fillGradient: const [
+                    Color(0x55AF52DE),
+                    Color(0x00AF52DE),
+                  ],
+                  yAxisFormatter: (v) => '${v.toStringAsFixed(0)}W',
+                  showPointDot: true,
                 ),
               ),
-              const SizedBox(width: 18),
-              Expanded(
-                child: _BigMetricCard(
-                  icon: Icons.stacked_line_chart_outlined,
-                  label: '今日累计用电',
-                  value: '${totalKwh.toStringAsFixed(2)} kWh',
-                  accent: AppColors.green,
-                  subtitle: '约 ¥${(totalKwh * 0.6).toStringAsFixed(2)} '
-                      '(按 0.6 元/kWh)',
+            ),
+            const SizedBox(height: 14),
+            // Per-room breakdown
+            const Padding(
+              padding: EdgeInsets.only(left: 4, bottom: 10),
+              child: Text(
+                '各房间功耗',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.text2,
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          const Text(
-            '各房间功耗',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: AppColors.text2,
             ),
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: ListView.separated(
-              padding: EdgeInsets.zero,
-              itemCount: readings.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (_, i) {
-                final r = readings[i];
-                return _EnergyRow(
+            for (final r in readings) ...[
+              RepaintBoundary(
+                child: _EnergyRow(
                   roomName: r.room.name,
                   powerW: r.t.powerW,
                   dailyKwh: r.t.dailyKwh,
-                  ratio: (r.t.powerW / (maxW == 0 ? 1 : maxW))
-                      .clamp(0.02, 1.0),
-                );
-              },
-            ),
-          ),
-        ],
+                  ratio: (r.t.powerW / (maxW == 0 ? 1 : maxW)).clamp(0.02, 1.0),
+                  costYuan: cost == null
+                      ? null
+                      : r.t.dailyKwh * cost.rateYuanPerKwh,
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+            // Top device usage
+            if (topUsage.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const Padding(
+                padding: EdgeInsets.only(left: 4, bottom: 10),
+                child: Text(
+                  '今日使用时长 TOP 5',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.text2,
+                  ),
+                ),
+              ),
+              for (final (dev, usage) in topUsage) ...[
+                RepaintBoundary(
+                  child: _DeviceUsageRow(device: dev, usage: usage),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ],
+            const SizedBox(height: 20),
+          ],
+        ),
       ),
     );
+  }
+
+  /// Sum parallel time-series lists slot by slot. Assumes each list
+  /// is sorted ascending by t and that slots align across rooms
+  /// (which the backend guarantees — every room shares the same
+  /// 10-min wall-clock index).
+  static List<TimePoint> _aggregateCurves(List<List<TimePoint>> curves) {
+    if (curves.isEmpty) return const [];
+    final byT = <double, double>{};
+    for (final curve in curves) {
+      for (final p in curve) {
+        byT[p.t] = (byT[p.t] ?? 0) + p.v;
+      }
+    }
+    final keys = byT.keys.toList()..sort();
+    return [for (final k in keys) TimePoint(k, byT[k]!)];
   }
 }
 
@@ -1984,71 +2304,73 @@ class _BigMetricCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 140,
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: AppColors.glassCard,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: AppColors.sidebarBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cardShadow.withOpacity(0.3),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 60,
-            height: 60,
-            decoration: BoxDecoration(
-              color: accent.withOpacity(0.18),
-              borderRadius: BorderRadius.circular(18),
+    return RepaintBoundary(
+      child: Container(
+        height: 140,
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          color: AppColors.glassCard,
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(color: AppColors.sidebarBorder, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.cardShadow.withOpacity(0.3),
+              blurRadius: 0,
+              offset: const Offset(0, 6),
             ),
-            child: Icon(icon, size: 32, color: accent),
-          ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.text3,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  child: Text(
-                    value,
-                    key: ValueKey(value),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                color: accent.withOpacity(0.18),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Icon(icon, size: 32, color: accent),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
                     style: const TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.text1,
-                      fontFeatures: [ui.FontFeature.tabularFigures()],
+                      fontSize: 13,
+                      color: AppColors.text3,
                     ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.text4,
+                  const SizedBox(height: 4),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: Text(
+                      value,
+                      key: ValueKey(value),
+                      style: const TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.text1,
+                        fontFeatures: [ui.FontFeature.tabularFigures()],
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.text4,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -2060,16 +2382,18 @@ class _EnergyRow extends StatelessWidget {
     required this.powerW,
     required this.dailyKwh,
     required this.ratio,
+    this.costYuan,
   });
   final String roomName;
   final double powerW;
   final double dailyKwh;
   final double ratio;
+  final double? costYuan;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       decoration: BoxDecoration(
         color: AppColors.glassCard,
         borderRadius: BorderRadius.circular(16),
@@ -2084,28 +2408,30 @@ class _EnergyRow extends StatelessWidget {
                 child: Text(
                   roomName,
                   style: const TextStyle(
-                    fontSize: 17,
+                    fontSize: 16,
                     fontWeight: FontWeight.w600,
                     color: AppColors.text1,
                   ),
                 ),
               ),
               Text(
-                '${powerW.toStringAsFixed(0)} W  ·  ${dailyKwh.toStringAsFixed(2)} kWh',
+                '${powerW.toStringAsFixed(0)} W · '
+                '${dailyKwh.toStringAsFixed(2)} kWh'
+                '${costYuan == null ? '' : ' · ¥${costYuan!.toStringAsFixed(2)}'}',
                 style: const TextStyle(
-                  fontSize: 14,
+                  fontSize: 13,
                   color: AppColors.text3,
                   fontFeatures: [ui.FontFeature.tabularFigures()],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
               value: ratio,
-              minHeight: 8,
+              minHeight: 7,
               backgroundColor: AppColors.separator,
               valueColor: AlwaysStoppedAnimation<Color>(AppColors.purple),
             ),
@@ -2114,6 +2440,324 @@ class _EnergyRow extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DeviceUsageRow extends StatelessWidget {
+  const _DeviceUsageRow({required this.device, required this.usage});
+  final Device device;
+  final DeviceUsageInfo usage;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.glassCard,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.sidebarBorder, width: 1),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: AppColors.teal.withOpacity(0.15),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              _NotificationBanner._iconFor(
+                _FavoriteTile._iconFor(device.type),
+              ),
+              size: 18,
+              color: AppColors.teal,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              device.name,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.text1,
+              ),
+            ),
+          ),
+          Text(
+            usage.label,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.accent,
+              fontFeatures: [ui.FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _ChartCard — titled wrapper around any chart widget. Keeps the
+// Energy/Lockscreen/Home chart styling consistent.
+// ---------------------------------------------------------------------------
+
+class _ChartCard extends StatelessWidget {
+  const _ChartCard({
+    required this.title,
+    required this.subtitle,
+    required this.child,
+    required this.height,
+  });
+  final String title;
+  final String subtitle;
+  final Widget child;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+      decoration: BoxDecoration(
+        color: AppColors.glassCard,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.sidebarBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.cardShadow.withOpacity(0.25),
+            blurRadius: 0,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.text1,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.text4,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(height: height, child: child),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _TimeSeriesChart — lightweight CustomPaint line chart for a 24h
+// sampled series. No external charting dep. Features:
+//
+//   * smooth cubic bezier line between consecutive points
+//   * gradient fill under the line
+//   * auto-scaled y-axis with 3 horizontal gridlines + labels
+//   * empty-state placeholder when the series has fewer than 2 points
+// ---------------------------------------------------------------------------
+
+class _TimeSeriesChart extends StatelessWidget {
+  const _TimeSeriesChart({
+    required this.points,
+    required this.lineColor,
+    required this.fillGradient,
+    required this.yAxisFormatter,
+    this.showPointDot = false,
+  });
+  final List<TimePoint> points;
+  final Color lineColor;
+  final List<Color> fillGradient;
+  final String Function(double) yAxisFormatter;
+  final bool showPointDot;
+
+  @override
+  Widget build(BuildContext context) {
+    if (points.length < 2) {
+      return const Center(
+        child: Text(
+          '采样中… 请等待数据积累',
+          style: TextStyle(fontSize: 12, color: AppColors.text4),
+        ),
+      );
+    }
+    return CustomPaint(
+      painter: _TimeSeriesPainter(
+        points: points,
+        lineColor: lineColor,
+        fillGradient: fillGradient,
+        yAxisFormatter: yAxisFormatter,
+        showPointDot: showPointDot,
+      ),
+      child: const SizedBox.expand(),
+    );
+  }
+}
+
+class _TimeSeriesPainter extends CustomPainter {
+  _TimeSeriesPainter({
+    required this.points,
+    required this.lineColor,
+    required this.fillGradient,
+    required this.yAxisFormatter,
+    required this.showPointDot,
+  });
+  final List<TimePoint> points;
+  final Color lineColor;
+  final List<Color> fillGradient;
+  final String Function(double) yAxisFormatter;
+  final bool showPointDot;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const leftPad = 40.0;
+    const rightPad = 8.0;
+    const topPad = 6.0;
+    const bottomPad = 20.0;
+    final chartRect = Rect.fromLTRB(
+      leftPad,
+      topPad,
+      size.width - rightPad,
+      size.height - bottomPad,
+    );
+
+    // Determine range
+    double minV = points.first.v;
+    double maxV = points.first.v;
+    for (final p in points) {
+      if (p.v < minV) minV = p.v;
+      if (p.v > maxV) maxV = p.v;
+    }
+    // Pad the range so lines don't touch the top/bottom.
+    final span = (maxV - minV).abs();
+    if (span < 1e-3) {
+      minV -= 1;
+      maxV += 1;
+    } else {
+      final padV = span * 0.15;
+      minV = (minV - padV).clamp(0, double.infinity);
+      maxV = maxV + padV;
+    }
+    final tMin = points.first.t;
+    final tMax = points.last.t;
+    final tSpan = (tMax - tMin).abs() < 1e-6 ? 1.0 : (tMax - tMin);
+
+    // Horizontal gridlines + labels (3 of them)
+    final gridPaint = Paint()
+      ..color = AppColors.separator.withOpacity(0.5)
+      ..strokeWidth = 1.0
+      ..style = PaintingStyle.stroke;
+    const labelStyle = TextStyle(fontSize: 10, color: AppColors.text4);
+    for (int i = 0; i <= 3; i++) {
+      final frac = i / 3;
+      final y = chartRect.bottom - chartRect.height * frac;
+      canvas.drawLine(
+        Offset(chartRect.left, y),
+        Offset(chartRect.right, y),
+        gridPaint,
+      );
+      final v = minV + (maxV - minV) * frac;
+      final tp = TextPainter(
+        text: TextSpan(text: yAxisFormatter(v), style: labelStyle),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(leftPad - tp.width - 6, y - tp.height / 2));
+    }
+
+    // Map each data point to a pixel position.
+    List<Offset> offsets = [];
+    for (final p in points) {
+      final x = chartRect.left +
+          chartRect.width * ((p.t - tMin) / tSpan);
+      final y = chartRect.bottom -
+          chartRect.height * ((p.v - minV) / (maxV - minV));
+      offsets.add(Offset(x, y));
+    }
+
+    // Build a smooth path using cubic bezier between consecutive points.
+    final linePath = Path()..moveTo(offsets.first.dx, offsets.first.dy);
+    for (int i = 1; i < offsets.length; i++) {
+      final p0 = offsets[i - 1];
+      final p1 = offsets[i];
+      final mid = Offset((p0.dx + p1.dx) / 2, (p0.dy + p1.dy) / 2);
+      linePath.quadraticBezierTo(p0.dx, p0.dy, mid.dx, mid.dy);
+      if (i == offsets.length - 1) {
+        linePath.lineTo(p1.dx, p1.dy);
+      }
+    }
+
+    // Fill under the curve
+    final fillPath = Path.from(linePath)
+      ..lineTo(offsets.last.dx, chartRect.bottom)
+      ..lineTo(offsets.first.dx, chartRect.bottom)
+      ..close();
+    final fillPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: fillGradient,
+      ).createShader(chartRect);
+    canvas.drawPath(fillPath, fillPaint);
+
+    // Stroke the line
+    final linePaint = Paint()
+      ..color = lineColor
+      ..strokeWidth = 2.4
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(linePath, linePaint);
+
+    // Latest-point marker
+    if (showPointDot) {
+      final dot = Paint()..color = lineColor;
+      canvas.drawCircle(offsets.last, 4, dot);
+      canvas.drawCircle(
+        offsets.last,
+        7,
+        Paint()..color = lineColor.withOpacity(0.25),
+      );
+    }
+
+    // X-axis time labels — 4 of them, evenly spaced.
+    for (int i = 0; i <= 3; i++) {
+      final frac = i / 3;
+      final t = tMin + (tMax - tMin) * frac;
+      final dt = DateTime.fromMillisecondsSinceEpoch((t * 1000).round());
+      final label = '${dt.hour.toString().padLeft(2, '0')}:'
+          '${dt.minute.toString().padLeft(2, '0')}';
+      final x = chartRect.left + chartRect.width * frac;
+      final tp = TextPainter(
+        text: TextSpan(text: label, style: labelStyle),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(x - tp.width / 2, chartRect.bottom + 4));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TimeSeriesPainter old) =>
+      old.points != points ||
+      old.lineColor != lineColor;
 }
 
 // ---------------------------------------------------------------------------
@@ -2215,7 +2859,7 @@ class _AutomationRowState extends State<_AutomationRow> {
         boxShadow: [
           BoxShadow(
             color: AppColors.cardShadow.withOpacity(0.25),
-            blurRadius: 10,
+            blurRadius: 0,
             offset: const Offset(0, 4),
           ),
         ],
@@ -2296,82 +2940,478 @@ class _AutomationRowState extends State<_AutomationRow> {
 // ---------------------------------------------------------------------------
 
 class _SecurityPage extends StatelessWidget {
-  const _SecurityPage({required this.repo});
+  const _SecurityPage({required this.repo, required this.onDeviceTap});
   final HomeRepository repo;
+  final ValueChanged<Device> onDeviceTap;
+
+  static const _modes = <({String id, String label, IconData icon, Color color})>[
+    (id: 'disarm', label: '撤防', icon: Icons.lock_open_outlined,   color: Color(0xFF8E8E93)),
+    (id: 'home',   label: '在家', icon: Icons.home_outlined,        color: Color(0xFF34C759)),
+    (id: 'away',   label: '离家', icon: Icons.directions_walk,      color: Color(0xFFFF9500)),
+    (id: 'sleep',  label: '睡眠', icon: Icons.nightlight_outlined,  color: Color(0xFFAF52DE)),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    // Fake security state derived from device state for a plausible look.
-    final allOff = repo.rooms.every(
-      (r) => r.devices.every((d) => !d.isOn || d.type == 'curtain'),
-    );
-    final status = allOff ? '已离家布防' : '在家模式';
+    final mode = repo.securityMode;
+    final motion = repo.recentMotion;
+    // Find the smart lock device if seed.py added one.
+    Device? lockDevice;
+    for (final r in repo.rooms) {
+      for (final d in r.devices) {
+        if (d.type == 'lock') {
+          lockDevice = d;
+          break;
+        }
+      }
+      if (lockDevice != null) break;
+    }
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(40, 30, 40, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            '安防中心',
-            style: TextStyle(
-              fontSize: 38,
-              fontWeight: FontWeight.w800,
-              color: AppColors.text1,
+      padding: const EdgeInsets.fromLTRB(40, 28, 40, 10),
+      child: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                const Text(
+                  '安防中心',
+                  style: TextStyle(
+                    fontSize: 34,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.text1,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    _modeDescriptionFor(mode),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppColors.text3,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '当前状态: $status',
-            style: const TextStyle(fontSize: 15, color: AppColors.text3),
-          ),
-          const SizedBox(height: 22),
-          Row(
-            children: [
-              Expanded(
-                child: _BigMetricCard(
-                  icon: Icons.door_front_door_outlined,
-                  label: '门窗传感器',
-                  value: '4 / 4',
-                  accent: AppColors.green,
-                  subtitle: '全部关闭',
+            const SizedBox(height: 18),
+            // Big mode selector — 4 huge pill cards. Each mode tile
+            // is RB-wrapped so tapping one and watching its active
+            // animation doesn't invalidate the neighbors.
+            Row(
+              children: [
+                for (int i = 0; i < _modes.length; i++) ...[
+                  Expanded(
+                    child: RepaintBoundary(
+                      child: _SecurityModeTile(
+                        label: _modes[i].label,
+                        icon: _modes[i].icon,
+                        color: _modes[i].color,
+                        active: mode == _modes[i].id,
+                        onTap: () => repo.setSecurityMode(_modes[i].id),
+                      ),
+                    ),
+                  ),
+                  if (i < _modes.length - 1) const SizedBox(width: 12),
+                ],
+              ],
+            ),
+            const SizedBox(height: 20),
+            // Lock + motion feed row
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Smart lock card (if seeded)
+                if (lockDevice != null)
+                  Expanded(
+                    flex: 2,
+                    child: RepaintBoundary(
+                      child: _SmartLockCard(
+                        device: lockDevice,
+                        onTap: () => onDeviceTap(lockDevice!),
+                      ),
+                    ),
+                  ),
+                if (lockDevice != null) const SizedBox(width: 14),
+                // Motion event live feed — frequently updates when
+                // new motion events arrive, so isolating its raster
+                // region stops the lock card next to it from
+                // re-rastering on every motion append.
+                Expanded(
+                  flex: 3,
+                  child: RepaintBoundary(
+                    child: _MotionFeedCard(events: motion),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            // Cameras grid
+            const Padding(
+              padding: EdgeInsets.only(left: 4, bottom: 10),
+              child: Text(
+                '摄像头',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.text2,
                 ),
               ),
-              const SizedBox(width: 18),
-              Expanded(
-                child: _BigMetricCard(
-                  icon: Icons.motion_photos_on_outlined,
-                  label: '人体感应',
-                  value: '2',
-                  accent: AppColors.warm,
-                  subtitle: '客厅 · 卧室',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          const Text(
-            '摄像头',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: AppColors.text2,
             ),
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: GridView.count(
+            GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
               crossAxisCount: 3,
-              mainAxisSpacing: 16,
-              crossAxisSpacing: 16,
-              childAspectRatio: 1.4,
+              mainAxisSpacing: 14,
+              crossAxisSpacing: 14,
+              childAspectRatio: 1.55,
               padding: EdgeInsets.zero,
               children: const [
-                _CameraTile(name: '客厅', online: true),
+                // 客厅 is the real CAM1 on the board — served via
+                // `cam-mjpeg.service` (see /opt/cam-stream on the
+                // qsm368). Override with:
+                //   flutter run --dart-define=CAM_URL=http://host:8090/stream
+                _CameraTile(
+                  name: '客厅',
+                  online: true,
+                  mjpegUrl: _camUrl,
+                ),
                 _CameraTile(name: '门口', online: true),
                 _CameraTile(name: '后院', online: false),
                 _CameraTile(name: '车库', online: true),
                 _CameraTile(name: '侧门', online: true),
                 _CameraTile(name: '阳台', online: false),
+              ],
+            ),
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _modeDescriptionFor(String mode) {
+    switch (mode) {
+      case 'disarm':
+        return '当前已撤防，所有传感器仅记录不报警';
+      case 'home':
+        return '在家模式 · 门窗触发即录像，内部移动忽略';
+      case 'away':
+        return '离家模式 · 任何移动都会触发报警';
+      case 'sleep':
+        return '睡眠模式 · 外围警戒，夜间起夜不触发';
+      default:
+        return mode;
+    }
+  }
+}
+
+class _SecurityModeTile extends StatelessWidget {
+  const _SecurityModeTile({
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.active,
+    required this.onTap,
+  });
+  final String label;
+  final IconData icon;
+  final Color color;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            color: active
+                ? color.withOpacity(0.18)
+                : AppColors.glassCard,
+            border: Border.all(
+              color: active
+                  ? color.withOpacity(0.55)
+                  : AppColors.sidebarBorder,
+              width: active ? 2 : 1,
+            ),
+            boxShadow: active
+                ? [
+                    BoxShadow(
+                      color: color.withOpacity(0.22),
+                      blurRadius: 0,
+                      offset: const Offset(0, 6),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: color.withOpacity(active ? 0.28 : 0.15),
+                ),
+                child: Icon(
+                  icon,
+                  size: 22,
+                  color: active ? color : AppColors.text3,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: active ? color : AppColors.text2,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SmartLockCard extends StatelessWidget {
+  const _SmartLockCard({required this.device, required this.onTap});
+  final Device device;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: device,
+      builder: (context, _) {
+        // `lock` device: value=0 locked, value=1 unlocked
+        final locked = device.value < 0.5;
+        final accent =
+            locked ? const Color(0xFF34C759) : const Color(0xFFFF3B30);
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(22),
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: AppColors.glassCard,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: AppColors.sidebarBorder, width: 1),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '入户门锁',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.text3,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: accent.withOpacity(0.18),
+                        ),
+                        child: Icon(
+                          locked ? Icons.lock_outline : Icons.lock_open_outlined,
+                          size: 30,
+                          color: accent,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              locked ? '已上锁' : '已解锁',
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.text1,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              locked ? '轻触解锁' : '轻触重新上锁',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.text4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _MotionFeedCard extends StatelessWidget {
+  const _MotionFeedCard({required this.events});
+  final List<MotionEventInfo> events;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+      decoration: BoxDecoration(
+        color: AppColors.glassCard,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.sidebarBorder, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.motion_photos_on_outlined,
+                size: 18,
+                color: AppColors.warm,
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                '近期事件',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.text1,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${events.length}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.text3,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (events.isEmpty)
+            const SizedBox(
+              height: 82,
+              child: Center(
+                child: Text(
+                  '暂无检测到的移动事件',
+                  style: TextStyle(fontSize: 12, color: AppColors.text4),
+                ),
+              ),
+            )
+          else
+            SizedBox(
+              height: 82,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: events.take(8).length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (context, i) => _MotionEventChip(event: events[i]),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MotionEventChip extends StatelessWidget {
+  const _MotionEventChip({required this.event});
+  final MotionEventInfo event;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDoorbell = event.kind == 'doorbell';
+    final color = isDoorbell
+        ? const Color(0xFF5B8DEF)
+        : const Color(0xFFFF9500);
+    final icon = isDoorbell ? Icons.doorbell_outlined : Icons.directions_run;
+    final now = DateTime.now();
+    final diff = now.difference(event.timestamp);
+    String rel;
+    if (diff.inSeconds < 30) {
+      rel = '刚刚';
+    } else if (diff.inMinutes < 1) {
+      rel = '${diff.inSeconds}s';
+    } else if (diff.inHours < 1) {
+      rel = '${diff.inMinutes}分钟前';
+    } else {
+      rel = '${diff.inHours}小时前';
+    }
+    return Container(
+      width: 150,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withOpacity(0.35), width: 1),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: color.withOpacity(0.22),
+            ),
+            child: Icon(icon, size: 16, color: color),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  isDoorbell ? '门铃' : event.zone,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.text1,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  rel,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: AppColors.text3,
+                  ),
+                ),
               ],
             ),
           ),
@@ -2382,75 +3422,568 @@ class _SecurityPage extends StatelessWidget {
 }
 
 class _CameraTile extends StatelessWidget {
-  const _CameraTile({required this.name, required this.online});
+  const _CameraTile({
+    required this.name,
+    required this.online,
+    this.mjpegUrl,
+  });
   final String name;
   final bool online;
+  /// Optional live stream URL. When set, the tile displays the live
+  /// feed via `_MjpegView` and tapping opens a full-screen dialog.
+  /// When null, the tile shows a placeholder icon (offline cameras).
+  final String? mjpegUrl;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: online ? const Color(0xFF1F2330) : AppColors.pillOff,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.sidebarBorder, width: 1),
-      ),
-      child: Stack(
-        children: [
-          Center(
-            child: Icon(
-              online ? Icons.videocam_outlined : Icons.videocam_off_outlined,
-              size: 42,
-              color: online
-                  ? Colors.white.withOpacity(0.75)
-                  : AppColors.text4,
-            ),
-          ),
-          Positioned(
-            left: 12,
-            top: 12,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: (online ? AppColors.green : AppColors.text4)
-                    .withOpacity(0.22),
-                borderRadius: BorderRadius.circular(6),
+    final hasLive = mjpegUrl != null && online;
+    final content = ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        decoration: BoxDecoration(
+          color: online ? const Color(0xFF1F2330) : AppColors.pillOff,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.sidebarBorder, width: 1),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Live feed or placeholder icon
+            if (hasLive)
+              _MjpegView(url: mjpegUrl!)
+            else
+              Center(
+                child: Icon(
+                  online
+                      ? Icons.videocam_outlined
+                      : Icons.videocam_off_outlined,
+                  size: 42,
+                  color: online
+                      ? Colors.white.withOpacity(0.75)
+                      : AppColors.text4,
+                ),
               ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
+            // Dark gradient at the bottom so the label + LIVE badge
+            // stay readable against any frame content.
+            if (hasLive)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 56,
+                child: IgnorePointer(
+                  child: DecoratedBox(
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: online ? AppColors.green : AppColors.text4,
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          Colors.black.withOpacity(0.55),
+                        ],
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  Text(
-                    online ? 'LIVE' : '离线',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: online ? Colors.white : AppColors.text4,
+                ),
+              ),
+            Positioned(
+              left: 12,
+              top: 12,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (online ? AppColors.green : AppColors.text4)
+                      .withOpacity(0.22),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: online ? AppColors.green : AppColors.text4,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      online ? 'LIVE' : '离线',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: online ? Colors.white : AppColors.text4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 12,
+              bottom: 10,
+              child: Text(
+                name,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: online ? Colors.white : AppColors.text3,
+                ),
+              ),
+            ),
+            // Full-screen hint icon — only when live.
+            if (hasLive)
+              Positioned(
+                right: 10,
+                bottom: 10,
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.35),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.open_in_full,
+                    size: 14,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!hasLive) return content;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => _showFullScreenCamera(context, name, mjpegUrl!),
+        child: content,
+      ),
+    );
+  }
+
+  static Future<void> _showFullScreenCamera(
+    BuildContext context, String name, String url,
+  ) async {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'cam-zoom',
+      barrierColor: Colors.black.withOpacity(0.92),
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (_, __, ___) => Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          child: _FullScreenCameraDialog(name: name, url: url),
+        ),
+      ),
+      transitionBuilder: (_, animation, __, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.92, end: 1).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _MjpegView — pure-Dart MJPEG-over-HTTP client.
+//
+// Opens a streaming GET to `url` and parses the multipart/x-mixed-replace
+// body by scanning for JPEG SOI/EOI markers (0xFFD8 / 0xFFD9). Each
+// complete frame is pushed to local state which re-renders via
+// Image.memory, so the widget effectively plays back the server's
+// MJPEG stream without any external video plugin.
+//
+// Auto-reconnects on error with a 2-second backoff. Disposes cleanly
+// by cancelling the stream subscription and closing the http client.
+// ---------------------------------------------------------------------------
+
+class _MjpegView extends StatefulWidget {
+  const _MjpegView({
+    required this.url,
+    this.fit = BoxFit.cover,
+  });
+  final String url;
+  final BoxFit fit;
+
+  @override
+  State<_MjpegView> createState() => _MjpegViewState();
+}
+
+class _MjpegViewState extends State<_MjpegView> {
+  // Decoded frame — ui.Image lives in Skia land and can be drawn
+  // via RawImage with zero per-frame CPU cost. Decoding happens
+  // off the main isolate via ui.instantiateImageCodec.
+  ui.Image? _image;
+  // Decode is single-flighted: if a frame arrives while we're
+  // still decoding the previous one, we drop it. This caps
+  // worst-case decode load at 1/frame-paint-interval and
+  // guarantees the UI never falls behind.
+  bool _decoding = false;
+  String? _error;
+  http.Client? _client;
+  StreamSubscription<List<int>>? _sub;
+  // Rolling byte accumulator for the HTTP stream. BytesBuilder
+  // is O(n) per append (not O(n²)) and lets us emit a single
+  // Uint8List per full frame without any intermediate copies.
+  BytesBuilder _buffer = BytesBuilder(copy: false);
+  bool _disposed = false;
+  bool _active = true;  // false when TickerMode says this subtree is muted
+  Timer? _reconnectTimer;
+
+  @override
+  void initState() {
+    super.initState();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // TickerMode gates the entire subtree's animations; we piggy-
+    // back on it to gate the MJPEG HTTP connection. When the
+    // Security tab is not the current IndexedStack child,
+    // TickerMode.of returns false and we tear down the stream.
+    // When it flips back to true we reconnect. Full-screen
+    // dialogs also flip this for the tile underneath (the dialog
+    // is in a different Overlay so its ticker stays active).
+    final wasActive = _active;
+    _active = TickerMode.of(context);
+    if (_active && !wasActive) {
+      _connect();
+    } else if (!_active && wasActive) {
+      _disconnect('ticker muted');
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _disconnect('dispose');
+    _image?.dispose();
+    super.dispose();
+  }
+
+  void _disconnect(String reason) {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _sub?.cancel();
+    _sub = null;
+    _client?.close();
+    _client = null;
+    _buffer = BytesBuilder(copy: false);
+  }
+
+  Future<void> _connect() async {
+    if (_disposed || !_active) return;
+    _client?.close();
+    _client = http.Client();
+    try {
+      final req = http.Request('GET', Uri.parse(widget.url));
+      req.headers['Accept'] = 'multipart/x-mixed-replace';
+      final resp = await _client!.send(req);
+      if (resp.statusCode != 200) {
+        throw Exception('stream returned ${resp.statusCode}');
+      }
+      if (mounted && _error != null) {
+        setState(() => _error = null);
+      }
+      _sub = resp.stream.listen(
+        _onBytes,
+        onDone: _onStreamClosed,
+        onError: _onError,
+        cancelOnError: true,
+      );
+    } catch (e) {
+      _onError(e);
+    }
+  }
+
+  void _onBytes(List<int> chunk) {
+    _buffer.add(chunk);
+    // Materialize the current accumulator once and scan for JPEG
+    // markers. `Uint8List.sublistView` gives us a zero-copy window
+    // into the underlying buffer, so extracting a frame does NOT
+    // allocate. After each successful parse we either keep scanning
+    // further in the same Uint8List or stash the tail back into a
+    // fresh BytesBuilder.
+    var bytes = _buffer.toBytes();
+    int cursor = 0;
+    while (true) {
+      final soi = _findMarker(bytes, cursor, 0xFF, 0xD8);
+      if (soi < 0) {
+        // No SOI found at all — keep only the last byte in case a
+        // lone 0xFF is sitting at the end.
+        _resetBufferTail(bytes, bytes.length - 1);
+        return;
+      }
+      final eoi = _findMarker(bytes, soi + 2, 0xFF, 0xD9);
+      if (eoi < 0) {
+        // Need more data. Save from SOI onwards (discard noise
+        // before it).
+        _resetBufferTail(bytes, soi);
+        return;
+      }
+      // Frame bytes are [soi .. eoi+2). Zero-copy view.
+      final frame = Uint8List.sublistView(bytes, soi, eoi + 2);
+      if (!_decoding) {
+        _decoding = true;
+        _decodeFrame(frame);
+      }
+      // Skip past this frame and keep scanning for more. There
+      // are usually 1-2 full frames per chunk.
+      cursor = eoi + 2;
+      if (cursor >= bytes.length) {
+        _buffer = BytesBuilder(copy: false);
+        return;
+      }
+    }
+  }
+
+  /// Reset the accumulator to just `bytes[keepFrom..]` — a cheap
+  /// tail-preserving reset that avoids the O(n²) trap from the
+  /// old List<int> + removeRange scheme.
+  void _resetBufferTail(Uint8List bytes, int keepFrom) {
+    keepFrom = keepFrom.clamp(0, bytes.length);
+    final tail = Uint8List.sublistView(bytes, keepFrom);
+    _buffer = BytesBuilder(copy: false);
+    _buffer.add(tail);
+  }
+
+  static int _findMarker(Uint8List data, int from, int a, int b) {
+    for (int i = from; i < data.length - 1; i++) {
+      if (data[i] == a && data[i + 1] == b) return i;
+    }
+    return -1;
+  }
+
+  Future<void> _decodeFrame(Uint8List bytes) async {
+    // Copy the bytes off the underlying buffer since BytesBuilder
+    // may reuse the storage for the next chunk. This is a single
+    // O(n) memcpy, much cheaper than the old scheme.
+    final frameCopy = Uint8List.fromList(bytes);
+    try {
+      // instantiateImageCodec runs the actual JPEG decode on the
+      // Flutter engine's IO thread, NOT the dart main isolate.
+      // So the UI thread only pays the cost of awaiting + one
+      // setState per successful decode.
+      final codec = await ui.instantiateImageCodec(frameCopy);
+      final info = await codec.getNextFrame();
+      codec.dispose();
+      if (_disposed) {
+        info.image.dispose();
+        return;
+      }
+      final old = _image;
+      if (mounted) {
+        setState(() => _image = info.image);
+      } else {
+        info.image.dispose();
+      }
+      old?.dispose();
+    } catch (e) {
+      debugPrint('[mjpeg] decode error: $e');
+    } finally {
+      _decoding = false;
+    }
+  }
+
+  void _onStreamClosed() {
+    if (_disposed) return;
+    _scheduleReconnect('stream closed');
+  }
+
+  void _onError(Object e) {
+    if (_disposed) return;
+    _scheduleReconnect(e.toString());
+  }
+
+  void _scheduleReconnect(String reason) {
+    if (!mounted || _disposed) return;
+    debugPrint('[mjpeg] reconnect in 2s: $reason');
+    setState(() => _error = reason);
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(const Duration(seconds: 2), _connect);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_image != null) {
+      // Single widget, RawImage handles fit internally and pushes
+      // the decoded ui.Image to Skia without extra layout passes.
+      // Wrapping in RepaintBoundary isolates the per-frame raster
+      // region to the camera tile — updates don't invalidate the
+      // surrounding cards.
+      return RepaintBoundary(
+        child: RawImage(
+          image: _image,
+          fit: widget.fit,
+          filterQuality: FilterQuality.low,
+        ),
+      );
+    }
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        const SizedBox.expand(),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 32,
+              height: 32,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                valueColor: AlwaysStoppedAnimation(Colors.white54),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              const Text(
+                '正在连接摄像头…',
+                style: TextStyle(fontSize: 12, color: Colors.white70),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _FullScreenCameraDialog — tap-to-zoom modal showing a single camera
+// at maximum viewport size. Reuses `_MjpegView` internally.
+// ---------------------------------------------------------------------------
+
+class _FullScreenCameraDialog extends StatelessWidget {
+  const _FullScreenCameraDialog({required this.name, required this.url});
+  final String name;
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Center(
+        child: AspectRatio(
+          aspectRatio: 4 / 3,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _MjpegView(url: url, fit: BoxFit.contain),
+                // Dark gradient header
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    child: Container(
+                      height: 72,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withOpacity(0.55),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                ],
-              ),
+                ),
+                Positioned(
+                  left: 20,
+                  top: 16,
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF34C759).withOpacity(0.22),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF34C759),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const Text(
+                              'LIVE',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                                letterSpacing: 1.0,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        name,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  right: 16,
+                  top: 12,
+                  child: Material(
+                    color: Colors.transparent,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => Navigator.of(context).pop(),
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withOpacity(0.45),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.close,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          Positioned(
-            left: 12,
-            bottom: 10,
-            child: Text(
-              name,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: online ? Colors.white : AppColors.text3,
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -2533,6 +4066,11 @@ class _SettingsPage extends StatelessWidget {
           ),
           const SizedBox(height: 18),
           _SettingsSection(
+            title: '待办事项',
+            child: _TodoList(repo: repo),
+          ),
+          const SizedBox(height: 18),
+          _SettingsSection(
             title: '后端连接',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2587,34 +4125,36 @@ class _SettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
-      decoration: BoxDecoration(
-        color: AppColors.glassCard,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.sidebarBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cardShadow.withOpacity(0.25),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: AppColors.text1,
+    return RepaintBoundary(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
+        decoration: BoxDecoration(
+          color: AppColors.glassCard,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.sidebarBorder, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.cardShadow.withOpacity(0.25),
+              blurRadius: 0,
+              offset: const Offset(0, 4),
             ),
-          ),
-          const SizedBox(height: 12),
-          child,
-        ],
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: AppColors.text1,
+              ),
+            ),
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
       ),
     );
   }
@@ -2689,12 +4229,14 @@ class _ScreenSaver extends StatefulWidget {
     required this.rooms,
     required this.roomTelemetryOf,
     required this.nowPlaying,
+    required this.repo,
   });
 
   final Weather? weather;
   final List<Room> rooms;
   final RoomTelemetry Function(String roomId) roomTelemetryOf;
   final NowPlaying? nowPlaying;
+  final HomeRepository repo;
 
   @override
   State<_ScreenSaver> createState() => _ScreenSaverState();
@@ -2706,6 +4248,10 @@ class _ScreenSaverState extends State<_ScreenSaver>
   late final AnimationController _breathCtrl;
   late final AnimationController _colonCtrl;
   late final AnimationController _hintCtrl;
+  // Siri-orb pulse: runs a one-shot animation whenever a scene is
+  // activated, then rests at idle.
+  late final AnimationController _orbPulseCtrl;
+  StreamSubscription<String>? _sceneSub;
 
   @override
   void initState() {
@@ -2726,6 +4272,15 @@ class _ScreenSaverState extends State<_ScreenSaver>
       vsync: this,
       duration: const Duration(milliseconds: 1400),
     )..repeat(reverse: true);
+    _orbPulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+      value: 1.0,  // start at resting end so orb is visible
+    );
+    _sceneSub = widget.repo.sceneActivatedStream.listen((_) {
+      if (!mounted) return;
+      _orbPulseCtrl.forward(from: 0.0);
+    });
   }
 
   @override
@@ -2734,6 +4289,8 @@ class _ScreenSaverState extends State<_ScreenSaver>
     _breathCtrl.dispose();
     _colonCtrl.dispose();
     _hintCtrl.dispose();
+    _orbPulseCtrl.dispose();
+    _sceneSub?.cancel();
     super.dispose();
   }
 
@@ -2782,6 +4339,16 @@ class _ScreenSaverState extends State<_ScreenSaver>
             child: const SizedBox.expand(),
           ),
         ),
+        // 1b. Siri-style pulsing orb in the top-right corner
+        Positioned(
+          top: 40,
+          right: 48,
+          child: _SiriOrb(
+            pulseCtrl: _orbPulseCtrl,
+            breathCtrl: _breathCtrl,
+            palette: palette,
+          ),
+        ),
         // 2. Foreground content
         SafeArea(
           child: Padding(
@@ -2793,6 +4360,13 @@ class _ScreenSaverState extends State<_ScreenSaver>
                   date: now,
                   weekdayLabel: '星期${_weekdayCn[now.weekday - 1]}',
                   greeting: _greeting(hour),
+                ),
+                const SizedBox(height: 10),
+                _BriefingCard(
+                  weather: w,
+                  avgTemp: avgTemp,
+                  hour: hour,
+                  rooms: widget.rooms,
                 ),
                 const SizedBox(height: 14),
                 // Big split clock with blinking colon
@@ -3018,6 +4592,41 @@ class _ScreenSaverPalette {
   }
 }
 
+/// Cached star record — x/y are fractions of canvas size, so one
+/// list works for any screen resolution. `phase` seeds a twinkle
+/// offset so stars don't all pulse together.
+class _StarRec {
+  const _StarRec(this.xFrac, this.yFrac, this.radius, this.phase);
+  final double xFrac;
+  final double yFrac;
+  final double radius;
+  final double phase;
+}
+
+/// Lazy class-level cache. The 90-star LCG used to run on every
+/// paint() call (60 fps during active screen saver). Now it runs
+/// exactly once per process.
+List<_StarRec>? _starsCache;
+
+List<_StarRec> _buildStars() {
+  int seed = 1337;
+  int next() {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed;
+  }
+
+  final out = <_StarRec>[];
+  for (int i = 0; i < 90; i++) {
+    out.add(_StarRec(
+      (next() % 10000) / 10000.0,
+      (next() % 10000) / 10000.0 * 0.85,
+      0.6 + (next() % 18) / 10.0,
+      (next() % 100) / 100.0,
+    ));
+  }
+  return out;
+}
+
 class _ScreenSaverBackgroundPainter extends CustomPainter {
   _ScreenSaverBackgroundPainter({
     required this.palette,
@@ -3077,26 +4686,24 @@ class _ScreenSaverBackgroundPainter extends CustomPainter {
       glow2,
     );
 
-    // Star field at night — deterministic positions so they don't
-    // twinkle chaotically on every frame. Slight breathing opacity
-    // makes them feel alive without being distracting.
+    // Star field at night — deterministic positions cached once
+    // per process. Each frame just multiplies the fractional
+    // coords by the current canvas size and sets an opacity from
+    // phase + breath, so per-frame cost is ~90 drawCircles with
+    // no allocations.
     if (stars) {
-      final starPaint = Paint()..color = Colors.white.withOpacity(0.72);
-      // Simple LCG for deterministic positions
-      int seed = 1337;
-      int next() {
-        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-        return seed;
-      }
-
-      for (int i = 0; i < 90; i++) {
-        final x = (next() % 10000) / 10000 * size.width;
-        final y = (next() % 10000) / 10000 * size.height * 0.85;
-        final r = 0.6 + (next() % 18) / 10;
-        final twinkle = ((next() % 100) / 100 + breath) % 1.0;
+      final starPaint = Paint();
+      final starList = _starsCache ??= _buildStars();
+      for (int i = 0; i < starList.length; i++) {
+        final s = starList[i];
+        final twinkle = (s.phase + breath) % 1.0;
         starPaint.color =
             Colors.white.withOpacity(0.25 + twinkle * 0.55);
-        canvas.drawCircle(Offset(x, y), r, starPaint);
+        canvas.drawCircle(
+          Offset(s.xFrac * size.width, s.yFrac * size.height),
+          s.radius,
+          starPaint,
+        );
       }
     }
   }
@@ -3109,6 +4716,198 @@ class _ScreenSaverBackgroundPainter extends CustomPainter {
 }
 
 // ---- Foreground widgets ---------------------------------------------------
+
+class _BriefingCard extends StatelessWidget {
+  const _BriefingCard({
+    required this.weather,
+    required this.avgTemp,
+    required this.hour,
+    required this.rooms,
+  });
+  final Weather? weather;
+  final double avgTemp;
+  final int hour;
+  final List<Room> rooms;
+
+  @override
+  Widget build(BuildContext context) {
+    final highlights = <String>[];
+    if (weather != null) {
+      highlights.add(
+        '${weather!.condition} ${weather!.temperature.toStringAsFixed(0)}°C',
+      );
+      // Rain-chance hint from the forecast
+      for (final day in weather!.forecast) {
+        if (day.label == '今天' && day.pop >= 50) {
+          highlights.add('今日有雨 ${day.pop}%');
+          break;
+        }
+      }
+      highlights.add('室内 ${avgTemp.toStringAsFixed(0)}°C');
+      highlights.add(_aqLabel(weather!.aqi));
+    }
+    final period = _periodLabel(hour);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: Colors.white.withOpacity(0.14),
+          width: 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withOpacity(0.14),
+            ),
+            child: const Icon(
+              Icons.auto_awesome_outlined,
+              size: 18,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '$period · 今日简报',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.white.withOpacity(0.6),
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  highlights.isEmpty
+                      ? '正在加载今日信息…'
+                      : highlights.join('  ·  '),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _periodLabel(int hour) {
+    if (hour < 5) return '凌晨';
+    if (hour < 9) return '清晨';
+    if (hour < 12) return '上午';
+    if (hour < 14) return '正午';
+    if (hour < 18) return '下午';
+    if (hour < 22) return '傍晚';
+    return '深夜';
+  }
+
+  static String _aqLabel(int aqi) {
+    if (aqi <= 50) return '空气优';
+    if (aqi <= 100) return '空气良';
+    if (aqi <= 150) return '轻度污染';
+    if (aqi <= 200) return '中度污染';
+    return '重度污染';
+  }
+}
+
+class _SiriOrb extends StatelessWidget {
+  const _SiriOrb({
+    required this.pulseCtrl,
+    required this.breathCtrl,
+    required this.palette,
+  });
+  final AnimationController pulseCtrl;
+  final AnimationController breathCtrl;
+  final _ScreenSaverPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: Listenable.merge([pulseCtrl, breathCtrl]),
+      builder: (context, _) {
+        // Resting state: gentle breath-synced scale (0.95..1.05).
+        // Active state: when a scene fires, a one-shot pulse ramps
+        // the halo radius up fast then settles.
+        final breath = 0.95 + breathCtrl.value * 0.1;
+        final pulse = Curves.easeOutCubic.transform(
+          1.0 - pulseCtrl.value,
+        );
+        // pulse = 0 when at rest, 1 right after a scene fires.
+        final haloRadius = 36 + pulse * 36;
+        final haloOpacity = 0.25 + pulse * 0.45;
+        return SizedBox(
+          width: 120,
+          height: 120,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // Outer halo — grows on pulse
+              Container(
+                width: haloRadius * 2,
+                height: haloRadius * 2,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      palette.glowPrimary.withOpacity(haloOpacity),
+                      palette.glowPrimary.withOpacity(0),
+                    ],
+                  ),
+                ),
+              ),
+              // Inner orb — breath-scaled, with gradient shine
+              Transform.scale(
+                scale: breath,
+                child: Container(
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Colors.white.withOpacity(0.85),
+                        palette.glowPrimary.withOpacity(0.55),
+                      ],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: palette.glowPrimary.withOpacity(0.45),
+                        blurRadius: 0,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              // Mic glyph
+              Icon(
+                Icons.mic_none,
+                size: 22,
+                color: Colors.white.withOpacity(0.8),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
 
 class _ScreenSaverHeaderRow extends StatelessWidget {
   const _ScreenSaverHeaderRow({
@@ -3185,7 +4984,7 @@ class _ScreenSaverBigClock extends StatelessWidget {
       letterSpacing: -6,
       fontFeatures: [ui.FontFeature.tabularFigures()],
       shadows: [
-        Shadow(color: Color(0x40000000), blurRadius: 30, offset: Offset(0, 8)),
+        Shadow(color: Color(0x40000000), blurRadius: 0, offset: Offset(0, 8)),
       ],
     );
     return Row(
@@ -3524,7 +5323,7 @@ class _NowPlayingOverlay extends StatelessWidget {
               boxShadow: [
                 BoxShadow(
                   color: coverColor.withOpacity(0.55),
-                  blurRadius: 14,
+                  blurRadius: 0,
                   offset: const Offset(0, 4),
                 ),
               ],
@@ -3706,67 +5505,74 @@ class _SensorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 84,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-      decoration: BoxDecoration(
-        color: AppColors.glassCard,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.sidebarBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cardShadow.withOpacity(0.25),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: accent.withOpacity(0.15),
-              borderRadius: BorderRadius.circular(12),
+    // RepaintBoundary isolates this card's raster so when the
+    // `AnimatedSwitcher` flips the number it doesn't invalidate
+    // any neighboring card, and scrolling the page containing
+    // this strip can blit cached bitmaps instead of re-rastering
+    // every card's shadow+border each frame.
+    return RepaintBoundary(
+      child: Container(
+        height: 84,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        decoration: BoxDecoration(
+          color: AppColors.glassCard,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.sidebarBorder, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.cardShadow.withOpacity(0.25),
+              blurRadius: 0,
+              offset: const Offset(0, 4),
             ),
-            child: Icon(icon, size: 22, color: accent),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.text3,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  transitionBuilder: (child, anim) => FadeTransition(
-                    opacity: anim,
-                    child: child,
-                  ),
-                  child: Text(
-                    value,
-                    key: ValueKey(value),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: accent.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, size: 22, color: accent),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
                     style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.text1,
-                      fontFeatures: [ui.FontFeature.tabularFigures()],
+                      fontSize: 12,
+                      color: AppColors.text3,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 2),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    transitionBuilder: (child, anim) => FadeTransition(
+                      opacity: anim,
+                      child: child,
+                    ),
+                    child: Text(
+                      value,
+                      key: ValueKey(value),
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.text1,
+                        fontFeatures: [ui.FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -4085,7 +5891,7 @@ class _NotificationBanner extends StatelessWidget {
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.cardShadow.withOpacity(0.3),
-                      blurRadius: 18,
+                      blurRadius: 0,
                       offset: const Offset(0, 6),
                     ),
                   ],
@@ -4244,7 +6050,7 @@ class _MusicMiniWidget extends StatelessWidget {
                     boxShadow: [
                       BoxShadow(
                         color: coverColor.withOpacity(0.35),
-                        blurRadius: 10,
+                        blurRadius: 0,
                         offset: const Offset(0, 3),
                       ),
                     ],
@@ -4477,7 +6283,7 @@ class _FavoriteTile extends StatelessWidget {
                 ? [
                     BoxShadow(
                       color: AppColors.accent.withOpacity(0.18),
-                      blurRadius: 14,
+                      blurRadius: 0,
                       offset: const Offset(0, 4),
                     ),
                   ]
@@ -4583,7 +6389,7 @@ class _SceneDetailDialog extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: AppColors.cardShadow.withOpacity(0.5),
-            blurRadius: 30,
+            blurRadius: 0,
             offset: const Offset(0, 10),
           ),
         ],
@@ -4850,7 +6656,7 @@ class _ActivityTimelineDialogState extends State<_ActivityTimelineDialog> {
         boxShadow: [
           BoxShadow(
             color: AppColors.cardShadow.withOpacity(0.5),
-            blurRadius: 30,
+            blurRadius: 0,
             offset: const Offset(0, 10),
           ),
         ],
@@ -4973,6 +6779,1958 @@ class _FilterChip extends StatelessWidget {
               fontSize: 12,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               color: selected ? AppColors.accent : AppColors.text3,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _TodoList — stateful widget embedded in the Settings page. Shows
+// the current todos, lets the user toggle done, add new ones, and
+// swipe to delete.
+// ---------------------------------------------------------------------------
+
+class _TodoList extends StatefulWidget {
+  const _TodoList({required this.repo});
+  final HomeRepository repo;
+
+  @override
+  State<_TodoList> createState() => _TodoListState();
+}
+
+class _TodoListState extends State<_TodoList> {
+  final _controller = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.repo.addListener(_onRepoChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.repo.removeListener(_onRepoChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onRepoChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _submit() {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    widget.repo.addTodo(text);
+    _controller.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final todos = widget.repo.todos;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Input row
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: AppColors.text1,
+                ),
+                decoration: InputDecoration(
+                  hintText: '添加新任务…',
+                  hintStyle: const TextStyle(
+                    fontSize: 14,
+                    color: AppColors.text4,
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  filled: true,
+                  fillColor: AppColors.pillOff,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                onSubmitted: (_) => _submit(),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Material(
+              color: AppColors.accent,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: _submit,
+                child: const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Icon(Icons.add, color: Colors.white, size: 20),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        // Items
+        if (todos.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              '还没有待办事项',
+              style: TextStyle(fontSize: 13, color: AppColors.text4),
+            ),
+          )
+        else
+          for (final todo in todos)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => widget.repo.toggleTodoDone(todo.id, !todo.done),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(6),
+                            color: todo.done
+                                ? AppColors.accent
+                                : Colors.transparent,
+                            border: Border.all(
+                              color: todo.done
+                                  ? AppColors.accent
+                                  : AppColors.sidebarBorder,
+                              width: 2,
+                            ),
+                          ),
+                          child: todo.done
+                              ? const Icon(
+                                  Icons.check,
+                                  size: 14,
+                                  color: Colors.white,
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      todo.text,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: todo.done ? AppColors.text4 : AppColors.text1,
+                        decoration: todo.done
+                            ? TextDecoration.lineThrough
+                            : null,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(
+                      Icons.close,
+                      size: 16,
+                      color: AppColors.text4,
+                    ),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 30, minHeight: 30,
+                    ),
+                    onPressed: () => widget.repo.deleteTodo(todo.id),
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _FamilyStrip — compact horizontal strip of family member avatars
+// shown at the bottom of the sidebar, above the music widget. Tap
+// a member to toggle their presence (mock for demo purposes — a
+// real deploy would wire this to geofencing).
+// ---------------------------------------------------------------------------
+
+class _FamilyStrip extends StatelessWidget {
+  const _FamilyStrip({required this.members, required this.onTap});
+  final List<FamilyMemberInfo> members;
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 2, bottom: 6),
+            child: Text(
+              '家人',
+              style: TextStyle(
+                fontSize: 11,
+                color: AppColors.text4,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              for (final m in members)
+                Expanded(
+                  child: _FamilyAvatar(member: m, onTap: () => onTap(m.id)),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FamilyAvatar extends StatelessWidget {
+  const _FamilyAvatar({required this.member, required this.onTap});
+  final FamilyMemberInfo member;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(member.avatarColor);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          color,
+                          Color.alphaBlend(
+                            Colors.white.withOpacity(0.3),
+                            color,
+                          ),
+                        ],
+                      ),
+                      border: Border.all(
+                        color: member.present
+                            ? AppColors.green
+                            : AppColors.text4.withOpacity(0.3),
+                        width: 2,
+                      ),
+                      boxShadow: member.present
+                          ? [
+                              BoxShadow(
+                                color: color.withOpacity(0.35),
+                                blurRadius: 0,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Center(
+                      child: Text(
+                        member.name.characters.first,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (!member.present)
+                    Positioned(
+                      right: -2,
+                      bottom: -2,
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppColors.text4,
+                          border: Border.all(
+                            color: AppColors.sidebarBg,
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Text(
+                member.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: member.present ? AppColors.text2 : AppColors.text4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _LockBigButton — single tap toggles the lock's `value` between 0
+// (locked) and 1 (unlocked). Used by _DeviceDetailDialog when the
+// device type is 'lock'; replaces the slider + power-row combo.
+// ---------------------------------------------------------------------------
+
+class _LockBigButton extends StatelessWidget {
+  const _LockBigButton({required this.device});
+  final Device device;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: device,
+      builder: (context, _) {
+        final locked = device.value < 0.5;
+        final accent = locked
+            ? const Color(0xFF34C759)
+            : const Color(0xFFFF3B30);
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                accent.withOpacity(0.18),
+                accent.withOpacity(0.04),
+              ],
+            ),
+            border: Border.all(
+              color: accent.withOpacity(0.35),
+              width: 1.5,
+            ),
+          ),
+          child: Row(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: accent.withOpacity(0.22),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withOpacity(0.3),
+                      blurRadius: 0,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Icon(
+                  locked ? Icons.lock_outline : Icons.lock_open_outlined,
+                  size: 36,
+                  color: accent,
+                ),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      locked ? '已上锁' : '已解锁',
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.text1,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      locked
+                          ? '门已锁定,室内外安全'
+                          : '警告:门未锁定',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: accent.withOpacity(0.9),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 110,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    elevation: 0,
+                  ),
+                  onPressed: () =>
+                      device.setValue(locked ? 1 : 0, turnOnIfNeeded: true),
+                  child: Text(
+                    locked ? '解锁' : '上锁',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _DeviceActionRow — shown at the bottom of the device detail dialog.
+// Three action buttons: 今日使用, 倒计时, 高级面板 (only for tv/ac).
+// ---------------------------------------------------------------------------
+
+class _DeviceActionRow extends StatelessWidget {
+  const _DeviceActionRow({
+    required this.device,
+    required this.repo,
+    required this.accent,
+    required this.onOpenAdvanced,
+  });
+  final Device device;
+  final HomeRepository repo;
+  final Color accent;
+  final ValueChanged<Device> onOpenAdvanced;
+
+  @override
+  Widget build(BuildContext context) {
+    final usage = repo.usageFor(device.id);
+    final timers = repo.timersFor(device.id);
+    final hasAdvanced = device.type == 'tv' || device.type == 'ac';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Usage summary strip
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: accent.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: accent.withOpacity(0.22), width: 1),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.schedule_outlined, size: 16, color: accent),
+              const SizedBox(width: 10),
+              Text(
+                '今日使用',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.text3,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                usage == null || usage.onSecondsToday < 60
+                    ? '—'
+                    : usage.label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                  fontFeatures: const [ui.FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+        // Active timer banner (if any)
+        if (timers.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _ActiveTimerStrip(
+            timer: timers.first,
+            onCancel: () => repo.cancelTimer(timers.first.id),
+          ),
+        ],
+        const SizedBox(height: 12),
+        // Action buttons
+        Row(
+          children: [
+            Expanded(
+              child: _DialogActionButton(
+                icon: Icons.timer_outlined,
+                label: '倒计时',
+                accent: accent,
+                onTap: () => _showTimerPicker(context),
+              ),
+            ),
+            if (hasAdvanced) ...[
+              const SizedBox(width: 10),
+              Expanded(
+                child: _DialogActionButton(
+                  icon: device.type == 'tv'
+                      ? Icons.settings_remote
+                      : Icons.ac_unit,
+                  label: device.type == 'tv' ? '遥控器' : '高级面板',
+                  accent: accent,
+                  onTap: () => onOpenAdvanced(device),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  void _showTimerPicker(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _TimerPickerSheet(
+        device: device,
+        accent: accent,
+        onPick: (action, duration, label) {
+          repo.createTimer(
+            deviceId: device.id,
+            action: action,
+            duration: duration,
+            label: label,
+          );
+          Navigator.of(ctx).pop();
+        },
+      ),
+    );
+  }
+}
+
+class _ActiveTimerStrip extends StatelessWidget {
+  const _ActiveTimerStrip({required this.timer, required this.onCancel});
+  final DeviceTimer timer;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final remaining = timer.remaining(DateTime.now());
+    final m = remaining.inMinutes;
+    final s = remaining.inSeconds % 60;
+    final label = remaining.inHours > 0
+        ? '${remaining.inHours}时${m % 60}分'
+        : '${m}分${s.toString().padLeft(2, '0')}秒';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.accent.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppColors.accent.withOpacity(0.32),
+          width: 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.hourglass_bottom_outlined,
+            size: 16,
+            color: AppColors.accent,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '$label 后自动${timer.action == "off" ? "关闭" : "开启"}',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.text1,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: onCancel,
+            style: TextButton.styleFrom(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text(
+              '取消',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.text3,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DialogActionButton extends StatelessWidget {
+  const _DialogActionButton({
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            color: accent.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: accent.withOpacity(0.32), width: 1),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 18, color: accent),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _TimerPickerSheet — bottom sheet with preset durations and a toggle
+// for "auto-off" vs "auto-on".
+// ---------------------------------------------------------------------------
+
+class _TimerPickerSheet extends StatefulWidget {
+  const _TimerPickerSheet({
+    required this.device,
+    required this.accent,
+    required this.onPick,
+  });
+  final Device device;
+  final Color accent;
+  final void Function(String action, Duration duration, String label) onPick;
+
+  @override
+  State<_TimerPickerSheet> createState() => _TimerPickerSheetState();
+}
+
+class _TimerPickerSheetState extends State<_TimerPickerSheet> {
+  String _action = 'off';
+  int _minutes = 30;
+  static const _presetMinutes = [5, 10, 15, 30, 60, 120];
+
+  @override
+  void initState() {
+    super.initState();
+    _action = widget.device.isOn ? 'off' : 'on';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
+      decoration: BoxDecoration(
+        color: AppColors.glassCard,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.sidebarBorder, width: 1),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '为 ${widget.device.name} 设置倒计时',
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.text1,
+            ),
+          ),
+          const SizedBox(height: 14),
+          // Action toggle
+          Row(
+            children: [
+              Expanded(
+                child: _TimerActionToggle(
+                  label: '自动关闭',
+                  selected: _action == 'off',
+                  accent: widget.accent,
+                  onTap: () => setState(() => _action = 'off'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _TimerActionToggle(
+                  label: '自动开启',
+                  selected: _action == 'on',
+                  accent: widget.accent,
+                  onTap: () => setState(() => _action = 'on'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            '持续时间',
+            style: TextStyle(
+              fontSize: 12,
+              color: AppColors.text3,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final m in _presetMinutes)
+                _DurationChip(
+                  minutes: m,
+                  selected: _minutes == m,
+                  accent: widget.accent,
+                  onTap: () => setState(() => _minutes = m),
+                ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: widget.accent,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                elevation: 0,
+              ),
+              onPressed: () => widget.onPick(
+                _action,
+                Duration(minutes: _minutes),
+                '$_minutes 分钟',
+              ),
+              child: Text(
+                '$_minutes 分钟后自动${_action == "off" ? "关闭" : "开启"}',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TimerActionToggle extends StatelessWidget {
+  const _TimerActionToggle({
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+  });
+  final String label;
+  final bool selected;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color: selected ? accent.withOpacity(0.18) : AppColors.pillOff,
+            border: Border.all(
+              color: selected ? accent.withOpacity(0.5) : AppColors.sidebarBorder,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: selected ? accent : AppColors.text3,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DurationChip extends StatelessWidget {
+  const _DurationChip({
+    required this.minutes,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+  });
+  final int minutes;
+  final bool selected;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = minutes < 60 ? '$minutes 分钟' : '${minutes ~/ 60} 小时';
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            color: selected ? accent.withOpacity(0.18) : AppColors.pillOff,
+            border: Border.all(
+              color: selected
+                  ? accent.withOpacity(0.5)
+                  : AppColors.sidebarBorder,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: selected ? accent : AppColors.text2,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _TvRemoteDialog — full-screen TV remote: power, volume, channel,
+// 5-way D-pad, menu, back, home, 4 app shortcuts, number pad.
+// Purely client-side visual; actions just flip the TV device's
+// on/value via standard setOn/setValue.
+// ---------------------------------------------------------------------------
+
+class _TvRemoteDialog extends StatelessWidget {
+  const _TvRemoteDialog({required this.device});
+  final Device device;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: device,
+      builder: (context, _) {
+        return Container(
+          width: 520,
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: AppColors.glassCard,
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: AppColors.sidebarBorder, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.cardShadow.withOpacity(0.45),
+                blurRadius: 0,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.accent.withOpacity(0.18),
+                    ),
+                    child: const Icon(
+                      Icons.tv_outlined,
+                      color: AppColors.accent,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          device.name,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.text1,
+                          ),
+                        ),
+                        Text(
+                          device.isOn
+                              ? '已开启 · 音量 ${device.value.toInt()}%'
+                              : '已关闭',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.text3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _DialogCloseButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 22),
+              // Power row
+              Row(
+                children: [
+                  Expanded(
+                    child: _RemoteBigButton(
+                      icon: Icons.power_settings_new,
+                      label: device.isOn ? '关机' : '开机',
+                      color: device.isOn ? const Color(0xFFFF3B30) : AppColors.accent,
+                      onTap: () => device.setOn(!device.isOn),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _RemoteBigButton(
+                      icon: Icons.home_outlined,
+                      label: '主页',
+                      color: AppColors.text3,
+                      onTap: () {},
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _RemoteBigButton(
+                      icon: Icons.arrow_back,
+                      label: '返回',
+                      color: AppColors.text3,
+                      onTap: () {},
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              // D-pad
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _RemoteDpad(
+                    onDirection: (_) {},
+                    onCenter: () {},
+                  ),
+                  const SizedBox(width: 20),
+                  // Volume + channel stacks
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _RemoteStackButton(
+                        topIcon: Icons.volume_up,
+                        bottomIcon: Icons.volume_down,
+                        label: '音量',
+                        onUp: () => device.setValue(
+                          (device.value + 5).clamp(device.min, device.max),
+                          turnOnIfNeeded: true,
+                        ),
+                        onDown: () => device.setValue(
+                          (device.value - 5).clamp(device.min, device.max),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _RemoteStackButton(
+                        topIcon: Icons.keyboard_arrow_up,
+                        bottomIcon: Icons.keyboard_arrow_down,
+                        label: '频道',
+                        onUp: () {},
+                        onDown: () {},
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              // Number pad
+              GridView.count(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisCount: 3,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 2.4,
+                children: [
+                  for (final n in [1, 2, 3, 4, 5, 6, 7, 8, 9])
+                    _RemoteNumberButton(digit: n, onTap: () {}),
+                  _RemoteNumberButton(digit: -1, label: '◀', onTap: () {}),
+                  _RemoteNumberButton(digit: 0, onTap: () {}),
+                  _RemoteNumberButton(digit: -1, label: '▶', onTap: () {}),
+                ],
+              ),
+              const SizedBox(height: 16),
+              // App shortcuts
+              Row(
+                children: [
+                  for (final s in const [
+                    ('爱奇艺', Color(0xFFFF5C38)),
+                    ('腾讯', Color(0xFF00A4FF)),
+                    ('Netflix', Color(0xFFE50914)),
+                    ('B 站', Color(0xFF00A1D6)),
+                  ])
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: _RemoteAppShortcut(
+                          label: s.$1,
+                          color: s.$2,
+                          onTap: () {},
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RemoteBigButton extends StatelessWidget {
+  const _RemoteBigButton({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.14),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: color.withOpacity(0.35), width: 1),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20, color: color),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RemoteDpad extends StatelessWidget {
+  const _RemoteDpad({required this.onDirection, required this.onCenter});
+  final ValueChanged<String> onDirection;
+  final VoidCallback onCenter;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 170,
+      height: 170,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.pillOff,
+              border: Border.all(color: AppColors.sidebarBorder, width: 1),
+            ),
+          ),
+          Positioned(top: 12, child: _DpadArrow(icon: Icons.keyboard_arrow_up, onTap: () => onDirection('up'))),
+          Positioned(bottom: 12, child: _DpadArrow(icon: Icons.keyboard_arrow_down, onTap: () => onDirection('down'))),
+          Positioned(left: 12, child: _DpadArrow(icon: Icons.keyboard_arrow_left, onTap: () => onDirection('left'))),
+          Positioned(right: 12, child: _DpadArrow(icon: Icons.keyboard_arrow_right, onTap: () => onDirection('right'))),
+          Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onCenter,
+              child: Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    colors: [
+                      AppColors.accent.withOpacity(0.85),
+                      AppColors.accent,
+                    ],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.accent.withOpacity(0.35),
+                      blurRadius: 0,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: const Center(
+                  child: Text(
+                    'OK',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DpadArrow extends StatelessWidget {
+  const _DpadArrow({required this.icon, required this.onTap});
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Icon(icon, size: 24, color: AppColors.text2),
+        ),
+      ),
+    );
+  }
+}
+
+class _RemoteStackButton extends StatelessWidget {
+  const _RemoteStackButton({
+    required this.topIcon,
+    required this.bottomIcon,
+    required this.label,
+    required this.onUp,
+    required this.onDown,
+  });
+  final IconData topIcon;
+  final IconData bottomIcon;
+  final String label;
+  final VoidCallback onUp;
+  final VoidCallback onDown;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 78,
+      decoration: BoxDecoration(
+        color: AppColors.pillOff,
+        borderRadius: BorderRadius.circular(40),
+        border: Border.all(color: AppColors.sidebarBorder, width: 1),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(40),
+              ),
+              onTap: onUp,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Icon(topIcon, color: AppColors.text2, size: 22),
+              ),
+            ),
+          ),
+          Container(
+            height: 1,
+            color: AppColors.sidebarBorder,
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.text4,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Container(
+            height: 1,
+            color: AppColors.sidebarBorder,
+          ),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: const BorderRadius.vertical(
+                bottom: Radius.circular(40),
+              ),
+              onTap: onDown,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Icon(bottomIcon, color: AppColors.text2, size: 22),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RemoteNumberButton extends StatelessWidget {
+  const _RemoteNumberButton({
+    required this.digit,
+    required this.onTap,
+    this.label,
+  });
+  final int digit;
+  final String? label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            color: AppColors.pillOff,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.sidebarBorder, width: 1),
+          ),
+          child: Center(
+            child: Text(
+              label ?? '$digit',
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.text1,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RemoteAppShortcut extends StatelessWidget {
+  const _RemoteAppShortcut({
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.18),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: color.withOpacity(0.4), width: 1),
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _AcPanelDialog — advanced AC controls: mode (cool/heat/auto/fan/dry),
+// fan speed (auto/1/2/3), target temp slider, swing toggle.
+// Just stores the selections in local state for the session; hooking
+// them up to a real AC would be a per-device MqttDriver payload tweak.
+// ---------------------------------------------------------------------------
+
+class _AcPanelDialog extends StatefulWidget {
+  const _AcPanelDialog({required this.device});
+  final Device device;
+
+  @override
+  State<_AcPanelDialog> createState() => _AcPanelDialogState();
+}
+
+class _AcPanelDialogState extends State<_AcPanelDialog> {
+  String _mode = 'cool';
+  int _fanSpeed = 0;  // 0 = auto
+  bool _swing = false;
+
+  static const _modes = <({String id, String label, IconData icon, Color color})>[
+    (id: 'cool', label: '制冷', icon: Icons.ac_unit,          color: Color(0xFF5B8DEF)),
+    (id: 'heat', label: '制热', icon: Icons.local_fire_department_outlined, color: Color(0xFFFF9500)),
+    (id: 'auto', label: '自动', icon: Icons.sync,              color: Color(0xFF34C759)),
+    (id: 'fan',  label: '送风', icon: Icons.toys_outlined,     color: Color(0xFF5AC8FA)),
+    (id: 'dry',  label: '除湿', icon: Icons.water_drop_outlined, color: Color(0xFFAF52DE)),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final device = widget.device;
+    return AnimatedBuilder(
+      animation: device,
+      builder: (context, _) {
+        return Container(
+          width: 520,
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: AppColors.glassCard,
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: AppColors.sidebarBorder, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.cardShadow.withOpacity(0.45),
+                blurRadius: 0,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Color(0xFF5B8DEF),
+                    ),
+                    child: const Icon(
+                      Icons.ac_unit,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          device.name,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.text1,
+                          ),
+                        ),
+                        Text(
+                          device.isOn
+                              ? '已开启 · ${device.value.toStringAsFixed(0)}°C'
+                              : '已关闭',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.text3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _DialogCloseButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 22),
+              // Giant target temp display + adjust
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      const Color(0xFF5B8DEF).withOpacity(0.18),
+                      const Color(0xFF5B8DEF).withOpacity(0.04),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: const Color(0xFF5B8DEF).withOpacity(0.3),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _TempStepButton(
+                      icon: Icons.remove,
+                      onTap: () => device.setValue(
+                        (device.value - 1).clamp(device.min, device.max),
+                        turnOnIfNeeded: true,
+                      ),
+                    ),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${device.value.toStringAsFixed(0)}°',
+                          style: const TextStyle(
+                            fontSize: 72,
+                            fontWeight: FontWeight.w200,
+                            height: 1.0,
+                            color: AppColors.text1,
+                            fontFeatures: [ui.FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '目标温度',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.text3.withOpacity(0.9),
+                          ),
+                        ),
+                      ],
+                    ),
+                    _TempStepButton(
+                      icon: Icons.add,
+                      onTap: () => device.setValue(
+                        (device.value + 1).clamp(device.min, device.max),
+                        turnOnIfNeeded: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                '模式',
+                style: TextStyle(fontSize: 12, color: AppColors.text3),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (int i = 0; i < _modes.length; i++) ...[
+                    Expanded(
+                      child: _AcModeChip(
+                        icon: _modes[i].icon,
+                        label: _modes[i].label,
+                        color: _modes[i].color,
+                        selected: _mode == _modes[i].id,
+                        onTap: () => setState(() => _mode = _modes[i].id),
+                      ),
+                    ),
+                    if (i < _modes.length - 1) const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                '风速',
+                style: TextStyle(fontSize: 12, color: AppColors.text3),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (int i = 0; i <= 3; i++) ...[
+                    Expanded(
+                      child: _AcFanChip(
+                        label: i == 0 ? '自动' : '$i 档',
+                        selected: _fanSpeed == i,
+                        onTap: () => setState(() => _fanSpeed = i),
+                      ),
+                    ),
+                    if (i < 3) const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  const Icon(Icons.swap_vert, size: 18, color: AppColors.text3),
+                  const SizedBox(width: 8),
+                  const Text(
+                    '扫风',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.text2,
+                    ),
+                  ),
+                  const Spacer(),
+                  Switch(
+                    value: _swing,
+                    activeColor: const Color(0xFF5B8DEF),
+                    onChanged: (v) => setState(() => _swing = v),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TempStepButton extends StatelessWidget {
+  const _TempStepButton({required this.icon, required this.onTap});
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white.withOpacity(0.18),
+            border: Border.all(
+              color: const Color(0xFF5B8DEF).withOpacity(0.45),
+              width: 1.5,
+            ),
+          ),
+          child: Icon(icon, size: 28, color: const Color(0xFF5B8DEF)),
+        ),
+      ),
+    );
+  }
+}
+
+class _AcModeChip extends StatelessWidget {
+  const _AcModeChip({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color: selected ? color.withOpacity(0.18) : AppColors.pillOff,
+            border: Border.all(
+              color: selected ? color : AppColors.sidebarBorder,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: selected ? color : AppColors.text3,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? color : AppColors.text3,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AcFanChip extends StatelessWidget {
+  const _AcFanChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color: selected
+                ? const Color(0xFF5B8DEF).withOpacity(0.18)
+                : AppColors.pillOff,
+            border: Border.all(
+              color: selected
+                  ? const Color(0xFF5B8DEF)
+                  : AppColors.sidebarBorder,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color:
+                    selected ? const Color(0xFF5B8DEF) : AppColors.text3,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _DoorbellOverlay — full-screen blocking modal shown when the backend
+// synthesizes a doorbell event. Auto-dismisses after 15 s (set in
+// _SmartHomePageState._onMotionEvent) but can be tapped away earlier.
+//
+// Uses a pulsing halo behind the doorbell icon to convey urgency,
+// plus two big action buttons: 接听 (dismiss) and 开门 (unlock).
+// ---------------------------------------------------------------------------
+
+class _DoorbellOverlay extends StatefulWidget {
+  const _DoorbellOverlay({
+    required this.event,
+    required this.onDismiss,
+    required this.onUnlock,
+  });
+  final MotionEventInfo event;
+  final VoidCallback onDismiss;
+  final VoidCallback onUnlock;
+
+  @override
+  State<_DoorbellOverlay> createState() => _DoorbellOverlayState();
+}
+
+class _DoorbellOverlayState extends State<_DoorbellOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned.fill(
+      child: Material(
+        color: Colors.black.withOpacity(0.72),
+        child: Center(
+          child: Container(
+            width: 520,
+            padding: const EdgeInsets.all(32),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF1C2540), Color(0xFF0F1629)],
+              ),
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(
+                color: const Color(0xFF5B8DEF).withOpacity(0.45),
+                width: 2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF5B8DEF).withOpacity(0.4),
+                  blurRadius: 0,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedBuilder(
+                  animation: _pulseCtrl,
+                  builder: (context, _) {
+                    final t = _pulseCtrl.value;
+                    return SizedBox(
+                      width: 160,
+                      height: 160,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Container(
+                            width: 140 + t * 28,
+                            height: 140 + t * 28,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: const Color(0xFF5B8DEF)
+                                  .withOpacity(0.18 - t * 0.12),
+                            ),
+                          ),
+                          Container(
+                            width: 108,
+                            height: 108,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Color(0xFF5B8DEF),
+                            ),
+                            child: const Icon(
+                              Icons.doorbell_outlined,
+                              size: 54,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 20),
+                const Text(
+                  '门铃响起',
+                  style: TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '有访客在 ${widget.event.zone} 按铃',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: Colors.white.withOpacity(0.7),
+                  ),
+                ),
+                const SizedBox(height: 28),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: widget.onDismiss,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.white.withOpacity(0.14),
+                          foregroundColor: Colors.white,
+                          padding:
+                              const EdgeInsets.symmetric(vertical: 18),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          elevation: 0,
+                        ),
+                        icon: const Icon(Icons.phone_in_talk_outlined),
+                        label: const Text(
+                          '接听',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: widget.onUnlock,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF34C759),
+                          foregroundColor: Colors.white,
+                          padding:
+                              const EdgeInsets.symmetric(vertical: 18),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          elevation: 0,
+                        ),
+                        icon: const Icon(Icons.lock_open_outlined),
+                        label: const Text(
+                          '开门',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: widget.onDismiss,
+                  child: Text(
+                    '忽略 (15 秒后自动关闭)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.white.withOpacity(0.5),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

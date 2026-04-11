@@ -111,6 +111,9 @@ class RoomTelemetryWire {
     required this.pm25,
     required this.co2,
     required this.voc,
+    required this.noiseDb,
+    required this.lux,
+    required this.comfortScore,
     required this.updatedAt,
   });
 
@@ -122,6 +125,9 @@ class RoomTelemetryWire {
   final double pm25;  // µg/m³
   final double co2;   // ppm
   final double voc;   // TVOC index 0..500
+  final double noiseDb;  // dB SPL
+  final double lux;      // ambient light
+  final int comfortScore; // 0..100
   final double updatedAt;
 
   factory RoomTelemetryWire.fromJson(Map<String, dynamic> j) =>
@@ -132,10 +138,13 @@ class RoomTelemetryWire {
         powerW: ((j['powerW'] ?? j['power_w']) as num).toDouble(),
         dailyKwh: ((j['dailyKwh'] ?? j['daily_kwh']) as num).toDouble(),
         // Fall back to 0 so the client stays forward-compatible if the
-        // backend is an older revision that didn't ship AQ yet.
+        // backend is an older revision that didn't ship these fields yet.
         pm25: ((j['pm25'] ?? 0) as num).toDouble(),
         co2: ((j['co2'] ?? 0) as num).toDouble(),
         voc: ((j['voc'] ?? 0) as num).toDouble(),
+        noiseDb: ((j['noiseDb'] ?? j['noise_db'] ?? 35) as num).toDouble(),
+        lux: ((j['lux'] ?? 300) as num).toDouble(),
+        comfortScore: ((j['comfortScore'] ?? j['comfort_score'] ?? 85) as num).toInt(),
         updatedAt: ((j['updatedAt'] ?? j['updated_at']) as num).toDouble(),
       );
 }
@@ -279,6 +288,168 @@ class NowPlayingWire {
       );
 }
 
+class TimeSeriesPointWire {
+  TimeSeriesPointWire({required this.t, required this.v});
+  final double t;
+  final double v;
+
+  factory TimeSeriesPointWire.fromJson(Map<String, dynamic> j) =>
+      TimeSeriesPointWire(
+        t: (j['t'] as num).toDouble(),
+        v: (j['v'] as num).toDouble(),
+      );
+}
+
+class RoomTimeSeriesWire {
+  RoomTimeSeriesWire({
+    required this.roomId,
+    required this.powerW,
+    required this.pm25,
+  });
+  final String roomId;
+  final List<TimeSeriesPointWire> powerW;
+  final List<TimeSeriesPointWire> pm25;
+
+  factory RoomTimeSeriesWire.fromJson(Map<String, dynamic> j) =>
+      RoomTimeSeriesWire(
+        roomId: (j['roomId'] ?? j['room_id']) as String,
+        powerW: (((j['powerW'] ?? j['power_w']) as List?) ?? const [])
+            .map((e) => TimeSeriesPointWire.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        pm25: ((j['pm25'] as List?) ?? const [])
+            .map((e) => TimeSeriesPointWire.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+class CostSummaryWire {
+  CostSummaryWire({
+    required this.todayKwh,
+    required this.todayYuan,
+    required this.rateYuanPerKwh,
+    required this.co2Kg,
+  });
+  final double todayKwh;
+  final double todayYuan;
+  final double rateYuanPerKwh;
+  final double co2Kg;
+
+  factory CostSummaryWire.fromJson(Map<String, dynamic> j) => CostSummaryWire(
+        todayKwh: ((j['todayKwh'] ?? j['today_kwh']) as num).toDouble(),
+        todayYuan: ((j['todayYuan'] ?? j['today_yuan']) as num).toDouble(),
+        rateYuanPerKwh:
+            ((j['rateYuanPerKwh'] ?? j['rate_yuan_per_kwh']) as num).toDouble(),
+        co2Kg: ((j['co2Kg'] ?? j['co2_kg']) as num).toDouble(),
+      );
+}
+
+class DeviceUsageWire {
+  DeviceUsageWire({required this.deviceId, required this.onSecondsToday});
+  final String deviceId;
+  final double onSecondsToday;
+
+  factory DeviceUsageWire.fromJson(Map<String, dynamic> j) => DeviceUsageWire(
+        deviceId: (j['deviceId'] ?? j['device_id']) as String,
+        onSecondsToday:
+            ((j['onSecondsToday'] ?? j['on_seconds_today']) as num).toDouble(),
+      );
+}
+
+class TimerWire {
+  TimerWire({
+    required this.id,
+    required this.deviceId,
+    required this.action,
+    required this.scheduledAt,
+    required this.createdAt,
+    required this.label,
+  });
+  final String id;
+  final String deviceId;
+  final String action;  // 'on' | 'off'
+  final double scheduledAt;
+  final double createdAt;
+  final String label;
+
+  factory TimerWire.fromJson(Map<String, dynamic> j) => TimerWire(
+        id: j['id'] as String,
+        deviceId: (j['deviceId'] ?? j['device_id']) as String,
+        action: j['action'] as String,
+        scheduledAt: ((j['scheduledAt'] ?? j['scheduled_at']) as num).toDouble(),
+        createdAt: ((j['createdAt'] ?? j['created_at']) as num).toDouble(),
+        label: (j['label'] ?? '') as String,
+      );
+}
+
+class FamilyMemberWire {
+  FamilyMemberWire({
+    required this.id,
+    required this.name,
+    required this.avatarColor,
+    required this.present,
+    required this.role,
+  });
+  final String id;
+  final String name;
+  final int avatarColor;
+  final bool present;
+  final String role;
+
+  factory FamilyMemberWire.fromJson(Map<String, dynamic> j) => FamilyMemberWire(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        avatarColor: ((j['avatarColor'] ?? j['avatar_color']) as num).toInt(),
+        present: j['present'] as bool,
+        role: (j['role'] ?? '') as String,
+      );
+}
+
+class TodoWire {
+  TodoWire({
+    required this.id,
+    required this.text,
+    required this.done,
+    required this.createdAt,
+  });
+  final int id;
+  final String text;
+  final bool done;
+  final double createdAt;
+
+  factory TodoWire.fromJson(Map<String, dynamic> j) => TodoWire(
+        id: (j['id'] as num).toInt(),
+        text: j['text'] as String,
+        done: j['done'] as bool,
+        createdAt: ((j['createdAt'] ?? j['created_at']) as num).toDouble(),
+      );
+}
+
+class MotionEventWire {
+  MotionEventWire({
+    required this.id,
+    required this.timestamp,
+    required this.room,
+    required this.zone,
+    required this.kind,
+    required this.previewSeed,
+  });
+  final int id;
+  final double timestamp;
+  final String room;
+  final String zone;
+  final String kind;  // 'motion' | 'doorbell' | 'door_open'
+  final int previewSeed;
+
+  factory MotionEventWire.fromJson(Map<String, dynamic> j) => MotionEventWire(
+        id: (j['id'] as num).toInt(),
+        timestamp: (j['timestamp'] as num).toDouble(),
+        room: j['room'] as String,
+        zone: j['zone'] as String,
+        kind: j['kind'] as String,
+        previewSeed: ((j['previewSeed'] ?? j['preview_seed']) as num).toInt(),
+      );
+}
+
 class ActivityEventWire {
   ActivityEventWire({
     required this.id,
@@ -315,6 +486,14 @@ class SnapshotWire {
     required this.favorites,
     required this.nowPlaying,
     required this.recentActivity,
+    required this.timeSeries,
+    required this.cost,
+    required this.deviceUsage,
+    required this.timers,
+    required this.securityMode,
+    required this.family,
+    required this.todos,
+    required this.recentMotion,
     required this.revision,
   });
   final List<RoomWire> rooms;
@@ -324,6 +503,14 @@ class SnapshotWire {
   final List<FavoriteWire> favorites;
   final NowPlayingWire nowPlaying;
   final List<ActivityEventWire> recentActivity;
+  final List<RoomTimeSeriesWire> timeSeries;
+  final CostSummaryWire cost;
+  final List<DeviceUsageWire> deviceUsage;
+  final List<TimerWire> timers;
+  final String securityMode;
+  final List<FamilyMemberWire> family;
+  final List<TodoWire> todos;
+  final List<MotionEventWire> recentMotion;
   final int revision;
 
   factory SnapshotWire.fromJson(Map<String, dynamic> j) => SnapshotWire(
@@ -362,6 +549,38 @@ class SnapshotWire {
                 const [])
             .map((e) => ActivityEventWire.fromJson(e as Map<String, dynamic>))
             .toList(),
+        timeSeries:
+            (((j['timeSeries'] ?? j['time_series']) as List?) ?? const [])
+                .map((e) =>
+                    RoomTimeSeriesWire.fromJson(e as Map<String, dynamic>))
+                .toList(),
+        cost: j['cost'] != null
+            ? CostSummaryWire.fromJson(j['cost'] as Map<String, dynamic>)
+            : CostSummaryWire(
+                todayKwh: 0,
+                todayYuan: 0,
+                rateYuanPerKwh: 0.56,
+                co2Kg: 0,
+              ),
+        deviceUsage:
+            (((j['deviceUsage'] ?? j['device_usage']) as List?) ?? const [])
+                .map((e) => DeviceUsageWire.fromJson(e as Map<String, dynamic>))
+                .toList(),
+        timers: ((j['timers'] as List?) ?? const [])
+            .map((e) => TimerWire.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        securityMode:
+            (j['securityMode'] ?? j['security_mode'] ?? 'disarm') as String,
+        family: ((j['family'] as List?) ?? const [])
+            .map((e) => FamilyMemberWire.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        todos: ((j['todos'] as List?) ?? const [])
+            .map((e) => TodoWire.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        recentMotion:
+            (((j['recentMotion'] ?? j['recent_motion']) as List?) ?? const [])
+                .map((e) => MotionEventWire.fromJson(e as Map<String, dynamic>))
+                .toList(),
         revision: (j['revision'] as num).toInt(),
       );
 }
@@ -420,6 +639,54 @@ class MusicUpdateEvent extends PushEvent {
   final NowPlayingWire nowPlaying;
 }
 
+class TimeSeriesPointEvent extends PushEvent {
+  const TimeSeriesPointEvent({
+    required this.roomId,
+    required this.t,
+    required this.powerW,
+    required this.pm25,
+  });
+  final String roomId;
+  final double t;
+  final double powerW;
+  final double pm25;
+}
+
+class CostUpdateEvent extends PushEvent {
+  const CostUpdateEvent(this.cost);
+  final CostSummaryWire cost;
+}
+
+class DeviceUsageUpdateEvent extends PushEvent {
+  const DeviceUsageUpdateEvent(this.usage);
+  final List<DeviceUsageWire> usage;
+}
+
+class SecurityModeChangedEvent extends PushEvent {
+  const SecurityModeChangedEvent(this.mode);
+  final String mode;
+}
+
+class TimerUpdateEvent extends PushEvent {
+  const TimerUpdateEvent(this.timers);
+  final List<TimerWire> timers;
+}
+
+class MotionEventPush extends PushEvent {
+  const MotionEventPush(this.event);
+  final MotionEventWire event;
+}
+
+class TodoUpdateEvent extends PushEvent {
+  const TodoUpdateEvent(this.todos);
+  final List<TodoWire> todos;
+}
+
+class FamilyUpdateEvent extends PushEvent {
+  const FamilyUpdateEvent(this.family);
+  final List<FamilyMemberWire> family;
+}
+
 class ConnectionEvent extends PushEvent {
   const ConnectionEvent(this.connected);
   final bool connected;
@@ -461,6 +728,47 @@ PushEvent _parseFrame(String text) {
         NowPlayingWire.fromJson(
           (j['nowPlaying'] ?? j['now_playing']) as Map<String, dynamic>,
         ),
+      );
+    case 'time_series_point':
+      return TimeSeriesPointEvent(
+        roomId: (j['roomId'] ?? j['room_id']) as String,
+        t: (j['t'] as num).toDouble(),
+        powerW: ((j['powerW'] ?? j['power_w']) as num).toDouble(),
+        pm25: (j['pm25'] as num).toDouble(),
+      );
+    case 'cost_update':
+      return CostUpdateEvent(
+        CostSummaryWire.fromJson(j['cost'] as Map<String, dynamic>),
+      );
+    case 'device_usage_update':
+      return DeviceUsageUpdateEvent(
+        ((j['usage'] as List?) ?? const [])
+            .map((e) => DeviceUsageWire.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+    case 'security_mode_changed':
+      return SecurityModeChangedEvent(j['mode'] as String);
+    case 'timer_update':
+      return TimerUpdateEvent(
+        ((j['timers'] as List?) ?? const [])
+            .map((e) => TimerWire.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+    case 'motion_event':
+      return MotionEventPush(
+        MotionEventWire.fromJson(j['event'] as Map<String, dynamic>),
+      );
+    case 'todo_update':
+      return TodoUpdateEvent(
+        ((j['todos'] as List?) ?? const [])
+            .map((e) => TodoWire.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+    case 'family_update':
+      return FamilyUpdateEvent(
+        ((j['family'] as List?) ?? const [])
+            .map((e) => FamilyMemberWire.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
     default:
       throw StateError('unknown ws frame kind: ${j['kind']}');
@@ -535,6 +843,89 @@ class ApiClient {
     }
     final j = jsonDecode(r.body) as Map<String, dynamic>;
     return AutomationWire.fromJson(j['automation'] as Map<String, dynamic>);
+  }
+
+  Future<void> setSecurityMode(String mode) async {
+    final r = await _http.put(
+      _u('/api/security/mode'),
+      headers: const {'content-type': 'application/json'},
+      body: jsonEncode({'mode': mode}),
+    );
+    if (r.statusCode != 200) {
+      throw HttpException('setSecurityMode failed: ${r.statusCode}');
+    }
+  }
+
+  Future<TimerWire> createTimer({
+    required String deviceId,
+    required String action,
+    required double secondsFromNow,
+    String label = '',
+  }) async {
+    final r = await _http.post(
+      _u('/api/timers'),
+      headers: const {'content-type': 'application/json'},
+      body: jsonEncode({
+        'device_id': deviceId,
+        'action': action,
+        'seconds_from_now': secondsFromNow,
+        'label': label,
+      }),
+    );
+    if (r.statusCode != 200) {
+      throw HttpException('createTimer failed: ${r.statusCode} ${r.body}');
+    }
+    return TimerWire.fromJson(jsonDecode(r.body) as Map<String, dynamic>);
+  }
+
+  Future<void> cancelTimer(String timerId) async {
+    final r = await _http.delete(_u('/api/timers/$timerId'));
+    if (r.statusCode != 200) {
+      throw HttpException('cancelTimer failed: ${r.statusCode}');
+    }
+  }
+
+  Future<TodoWire> addTodo(String text) async {
+    final r = await _http.post(
+      _u('/api/todos'),
+      headers: const {'content-type': 'application/json'},
+      body: jsonEncode({'text': text}),
+    );
+    if (r.statusCode != 200) {
+      throw HttpException('addTodo failed: ${r.statusCode}');
+    }
+    return TodoWire.fromJson(jsonDecode(r.body) as Map<String, dynamic>);
+  }
+
+  Future<TodoWire> setTodoDone(int todoId, bool done) async {
+    final r = await _http.put(
+      _u('/api/todos/$todoId/done'),
+      headers: const {'content-type': 'application/json'},
+      body: jsonEncode({'done': done}),
+    );
+    if (r.statusCode != 200) {
+      throw HttpException('setTodoDone failed: ${r.statusCode}');
+    }
+    return TodoWire.fromJson(jsonDecode(r.body) as Map<String, dynamic>);
+  }
+
+  Future<void> deleteTodo(int todoId) async {
+    final r = await _http.delete(_u('/api/todos/$todoId'));
+    if (r.statusCode != 200) {
+      throw HttpException('deleteTodo failed: ${r.statusCode}');
+    }
+  }
+
+  Future<FamilyMemberWire> setFamilyPresence(String memberId, bool present) async {
+    final r = await _http.put(
+      _u('/api/family/$memberId/presence'),
+      headers: const {'content-type': 'application/json'},
+      body: jsonEncode({'present': present}),
+    );
+    if (r.statusCode != 200) {
+      throw HttpException('setFamilyPresence failed: ${r.statusCode}');
+    }
+    return FamilyMemberWire.fromJson(jsonDecode(r.body) as Map<String, dynamic>);
   }
 
   /// Send a music command to the mock player.

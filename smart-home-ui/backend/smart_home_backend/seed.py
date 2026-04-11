@@ -12,12 +12,14 @@ from .models import (
     ActivityEvent,
     Automation,
     DeviceState,
+    FamilyMember,
     Favorite,
     NowPlaying,
     Room,
     RoomTelemetry,
     Scene,
     Telemetry,
+    Todo,
     Weather,
     WeatherDay,
 )
@@ -56,6 +58,10 @@ def default_rooms() -> list[Room]:
             _dev("living.tv",         "电视",   "tv",      True,  50, 0,  100, "%",  "音量"),
             _dev("living.curtain",    "窗帘",   "curtain", True,  70, 0,  100, "%",  "开度"),
             _dev("living.robot",      "扫地机", "robot",   False, 0,  0,  0,   "",   ""),
+            # New in Phase D — smart lock, shown on the Security page.
+            # Type 'lock': value=0 locked, value=1 unlocked. on=True
+            # means the lock has power (always true here).
+            _dev("living.door_lock",  "入户门锁", "lock", True, 0, 0, 1, "", "状态"),
         ]),
         Room(id="bedroom", name="卧室", devices=[
             _dev("bedroom.ceiling",   "吸顶灯", "light", False, 60, 0,  100, "%",  "亮度"),
@@ -79,12 +85,14 @@ def default_rooms() -> list[Room]:
 def default_telemetry() -> Telemetry:
     """Initial sensor readings before the simulator has run."""
     now = time.time()
+    # noiseDb / lux / comfortScore seeds — will start drifting as
+    # soon as the simulator begins ticking.
     return Telemetry(
         rooms=[
-            RoomTelemetry(roomId="living",  temperature=24.5, humidity=55.0, powerW=182.0, dailyKwh=1.84, pm25=18.0, co2=620.0, voc=85.0,  updatedAt=now),
-            RoomTelemetry(roomId="bedroom", temperature=22.8, humidity=58.0, powerW=68.0,  dailyKwh=1.12, pm25=12.0, co2=540.0, voc=60.0,  updatedAt=now),
-            RoomTelemetry(roomId="kitchen", temperature=25.1, humidity=52.0, powerW=44.0,  dailyKwh=0.41, pm25=28.0, co2=780.0, voc=155.0, updatedAt=now),
-            RoomTelemetry(roomId="study",   temperature=23.6, humidity=54.0, powerW=36.0,  dailyKwh=0.27, pm25=14.0, co2=580.0, voc=70.0,  updatedAt=now),
+            RoomTelemetry(roomId="living",  temperature=24.5, humidity=55.0, powerW=182.0, dailyKwh=1.84, pm25=18.0, co2=620.0, voc=85.0,  noiseDb=42.0, lux=420, comfortScore=88, updatedAt=now),
+            RoomTelemetry(roomId="bedroom", temperature=22.8, humidity=58.0, powerW=68.0,  dailyKwh=1.12, pm25=12.0, co2=540.0, voc=60.0,  noiseDb=32.0, lux=150, comfortScore=92, updatedAt=now),
+            RoomTelemetry(roomId="kitchen", temperature=25.1, humidity=52.0, powerW=44.0,  dailyKwh=0.41, pm25=28.0, co2=780.0, voc=155.0, noiseDb=48.0, lux=580, comfortScore=74, updatedAt=now),
+            RoomTelemetry(roomId="study",   temperature=23.6, humidity=54.0, powerW=36.0,  dailyKwh=0.27, pm25=14.0, co2=580.0, voc=70.0,  noiseDb=35.0, lux=480, comfortScore=90, updatedAt=now),
         ],
         weather=Weather(
             temperature=26.0,
@@ -134,7 +142,9 @@ def default_now_playing() -> NowPlaying:
     )
 
 
-# Fake catalog the next/prev buttons cycle through.
+# Fake catalog the next/prev buttons cycle through. Mix of pop tracks
+# and ambient sounds — ambient sounds have very long "duration" so
+# they effectively loop for an hour.
 def music_catalog() -> list[NowPlaying]:
     return [
         NowPlaying(title="夜空中最亮的星", artist="逃跑计划",  album="世界",          coverColor=0xFF5B8DEF, playing=False, positionS=0.0, durationS=252.0),
@@ -142,6 +152,34 @@ def music_catalog() -> list[NowPlaying]:
         NowPlaying(title="起风了",         artist="买辣椒也用券", album="起风了",        coverColor=0xFF34C759, playing=False, positionS=0.0, durationS=326.0),
         NowPlaying(title="平凡之路",       artist="朴树",      album="猎户星座",      coverColor=0xFFFF3B30, playing=False, positionS=0.0, durationS=297.0),
         NowPlaying(title="后来",           artist="刘若英",    album="我等你",        coverColor=0xFFAF52DE, playing=False, positionS=0.0, durationS=344.0),
+        # Ambient sounds — long duration so they "loop" in the UI.
+        NowPlaying(title="白噪音",         artist="助眠",      album="Ambient",      coverColor=0xFF8E8E93, playing=False, positionS=0.0, durationS=3600.0),
+        NowPlaying(title="雨声",           artist="自然",      album="Ambient",      coverColor=0xFF4C6EF5, playing=False, positionS=0.0, durationS=3600.0),
+        NowPlaying(title="篝火",           artist="自然",      album="Ambient",      coverColor=0xFFE67E22, playing=False, positionS=0.0, durationS=3600.0),
+        NowPlaying(title="咖啡馆氛围",     artist="环境声",    album="Ambient",      coverColor=0xFF8D6E63, playing=False, positionS=0.0, durationS=3600.0),
+    ]
+
+
+def default_family() -> list[FamilyMember]:
+    """Mock family presence data. In a real deploy this would come
+    from geofencing (Life360/Home Assistant zones) or a mmWave radar
+    at the front door.
+    """
+    return [
+        FamilyMember(id="dad",  name="爸爸",   avatarColor=0xFF4C6EF5, present=True,  role="家长"),
+        FamilyMember(id="mom",  name="妈妈",   avatarColor=0xFFE91E63, present=True,  role="家长"),
+        FamilyMember(id="kid",  name="小明",   avatarColor=0xFFFFB020, present=False, role="学生"),
+        FamilyMember(id="gran", name="奶奶",   avatarColor=0xFF34C759, present=True,  role="老人"),
+    ]
+
+
+def default_todos() -> list[Todo]:
+    """Seed entries so the TODO widget isn't empty on first boot."""
+    now = time.time()
+    return [
+        Todo(id=1, text="检查扫地机滤网", done=False, createdAt=now - 3600),
+        Todo(id=2, text="晚上 7 点给花浇水", done=False, createdAt=now - 1800),
+        Todo(id=3, text="买厨房纸巾", done=True, createdAt=now - 86400),
     ]
 
 
