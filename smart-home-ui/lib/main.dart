@@ -3604,6 +3604,10 @@ class _MjpegViewState extends State<_MjpegView> {
   @override
   void initState() {
     super.initState();
+    // Kick off the HTTP stream immediately if the widget starts in
+    // active mode (the common case). didChangeDependencies handles
+    // subsequent TickerMode changes (tab switch / dialog lifecycle).
+    if (_active) _connect();
   }
 
   @override
