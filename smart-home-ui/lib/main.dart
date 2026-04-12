@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'data.dart';
+import 'shadow_cache.dart';
 import 'theme.dart';
 
 /// MJPEG-over-HTTP endpoint for the real CSI camera. Default points
@@ -21,6 +22,10 @@ const String _camUrl = String.fromEnvironment(
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Pre-rasterize the commonly-used shadow textures once, so the
+  // first frame that tries to use one doesn't pay the
+  // Picture.toImageSync cost inline.
+  preloadCommonShadows();
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
     print(details.exceptionAsString());
@@ -1047,12 +1052,6 @@ class _SidebarSceneTile extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: color,
                     shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: color.withOpacity(active ? 0.35 : 0.16),
-                        blurRadius: 0,
-                      ),
-                    ],
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1561,13 +1560,6 @@ class _DialogGlassBlock extends StatelessWidget {
           borderRadius: BorderRadius.circular(radius),
           side: BorderSide(color: borderColor),
         ),
-        shadows: [
-          BoxShadow(
-            color: Colors.white.withOpacity(0.08),
-            blurRadius: 0,
-            offset: const Offset(0, 1),
-          ),
-        ],
       ),
       child: Padding(
         padding: padding,
@@ -1841,54 +1833,58 @@ class _FrostedPanel extends StatelessWidget {
             borderRadius: BorderRadius.circular(radius),
             side: BorderSide(color: borderColor),
           );
-    final content = Stack(
-      children: [
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: tint,
-              shape: shape,
+    // Fast path: when overlay is null AND blur + clip are both off
+    // (the common case for device cards on the home page), collapse
+    // Stack(Positioned(DecoratedBox) + Padding) into a single
+    // Container. Saves 4 RenderObjects per card × 8 visible cards
+    // = 32 fewer objects to traverse/composite each frame.
+    Widget body;
+    if (overlay == null && !blur && !clip) {
+      body = Container(
+        decoration: ShapeDecoration(color: tint, shape: shape),
+        padding: padding,
+        child: child,
+      );
+    } else {
+      final content = Stack(
+        children: [
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: ShapeDecoration(color: tint, shape: shape),
             ),
           ),
-        ),
-        if (overlay != null)
-          Positioned.fill(
-            child: IgnorePointer(child: overlay!),
-          ),
-        Padding(
-          padding: padding,
-          child: child,
-        ),
-      ],
-    );
-
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        shape: shape,
-        shadows: [
-          BoxShadow(
-            color: shadowColor.withOpacity(0.24),
-            blurRadius: 0,
-            offset: const Offset(0, 8),
-          ),
+          if (overlay != null)
+            Positioned.fill(
+              child: IgnorePointer(child: overlay!),
+            ),
+          Padding(padding: padding, child: child),
         ],
-      ),
-      child: clip
-          ? ClipPath(
-              clipper: ShapeBorderClipper(shape: shape),
-              child: blur
-                  ? BackdropFilter(
-                      filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                      child: content,
-                    )
-                  : content,
-            )
-          : (blur
+      );
+      if (clip) {
+        body = ClipPath(
+          clipper: ShapeBorderClipper(shape: shape),
+          child: blur
               ? BackdropFilter(
                   filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
                   child: content,
                 )
-              : content),
+              : content,
+        );
+      } else if (blur) {
+        body = BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          child: content,
+        );
+      } else {
+        body = content;
+      }
+    }
+    return ShadowedBox(
+      blurRadius: 20,
+      cornerRadius: radius,
+      color: shadowColor.withOpacity(0.28),
+      offset: const Offset(0, 8),
+      child: body,
     );
   }
 }
@@ -1920,13 +1916,6 @@ class _MiniToggle extends StatelessWidget {
           decoration: const BoxDecoration(
             color: Colors.white,
             shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: Color(0x33000000),
-                blurRadius: 0,
-                offset: Offset(0, 1),
-              ),
-            ],
           ),
         ),
       ),
@@ -2030,13 +2019,6 @@ class _BottomNavBar extends StatelessWidget {
           color: AppColors.glassCard,
           borderRadius: BorderRadius.circular(32),
           border: Border.all(color: AppColors.sidebarBorder, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.cardShadow.withOpacity(0.35),
-              blurRadius: 0,
-              offset: const Offset(0, 6),
-            ),
-          ],
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -2305,22 +2287,20 @@ class _BigMetricCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: Container(
-        height: 140,
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          color: AppColors.glassCard,
-          borderRadius: BorderRadius.circular(26),
-          border: Border.all(color: AppColors.sidebarBorder, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.cardShadow.withOpacity(0.3),
-              blurRadius: 0,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Row(
+      child: ShadowedBox(
+        blurRadius: 20,
+        cornerRadius: 26,
+        color: const Color(0x4D000000),
+        offset: const Offset(0, 6),
+        child: Container(
+          height: 140,
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: AppColors.glassCard,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: AppColors.sidebarBorder, width: 1),
+          ),
+          child: Row(
           children: [
             Container(
               width: 60,
@@ -2345,17 +2325,13 @@ class _BigMetricCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    child: Text(
-                      value,
-                      key: ValueKey(value),
-                      style: const TextStyle(
-                        fontSize: 32,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.text1,
-                        fontFeatures: [ui.FontFeature.tabularFigures()],
-                      ),
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.text1,
+                      fontFeatures: [ui.FontFeature.tabularFigures()],
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -2371,6 +2347,7 @@ class _BigMetricCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -2524,13 +2501,6 @@ class _ChartCard extends StatelessWidget {
         color: AppColors.glassCard,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.sidebarBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cardShadow.withOpacity(0.25),
-            blurRadius: 0,
-            offset: const Offset(0, 5),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2856,13 +2826,6 @@ class _AutomationRowState extends State<_AutomationRow> {
         color: AppColors.glassCard,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.sidebarBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cardShadow.withOpacity(0.25),
-            blurRadius: 0,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -3147,13 +3110,7 @@ class _SecurityModeTile extends StatelessWidget {
               width: active ? 2 : 1,
             ),
             boxShadow: active
-                ? [
-                    BoxShadow(
-                      color: color.withOpacity(0.22),
-                      blurRadius: 0,
-                      offset: const Offset(0, 6),
-                    ),
-                  ]
+                ? null
                 : null,
           ),
           child: Column(
@@ -4132,13 +4089,6 @@ class _SettingsSection extends StatelessWidget {
           color: AppColors.glassCard,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: AppColors.sidebarBorder, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.cardShadow.withOpacity(0.25),
-              blurRadius: 0,
-              offset: const Offset(0, 4),
-            ),
-          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -4885,13 +4835,6 @@ class _SiriOrb extends StatelessWidget {
                         palette.glowPrimary.withOpacity(0.55),
                       ],
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: palette.glowPrimary.withOpacity(0.45),
-                        blurRadius: 0,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
                   ),
                 ),
               ),
@@ -4983,9 +4926,6 @@ class _ScreenSaverBigClock extends StatelessWidget {
       color: Colors.white,
       letterSpacing: -6,
       fontFeatures: [ui.FontFeature.tabularFigures()],
-      shadows: [
-        Shadow(color: Color(0x40000000), blurRadius: 0, offset: Offset(0, 8)),
-      ],
     );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -5320,13 +5260,6 @@ class _NowPlayingOverlay extends StatelessWidget {
                 ],
               ),
               borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: coverColor.withOpacity(0.55),
-                  blurRadius: 0,
-                  offset: const Offset(0, 4),
-                ),
-              ],
             ),
             child: const Icon(
               Icons.music_note,
@@ -5395,86 +5328,46 @@ class _SensorStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    // Reduced from 8 cards (2 rows) to 4 cards (1 row) to cut
+    // ~32 RenderObjects from the Home page's hot path. The dropped
+    // metrics (PM2.5 / CO2 / VOC / kWh) are still visible on the
+    // Energy page and in the AQ advice bar above this strip.
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.thermostat,
-                label: '室温',
-                value: '${telemetry.temperature.toStringAsFixed(1)}°C',
-                accent: AppColors.warm,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.water_drop_outlined,
-                label: '湿度',
-                value: '${telemetry.humidity.toStringAsFixed(0)}%',
-                accent: AppColors.teal,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.bolt_outlined,
-                label: '实时功耗',
-                value: '${telemetry.powerW.toStringAsFixed(0)} W',
-                accent: AppColors.purple,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.stacked_line_chart_outlined,
-                label: '今日用电',
-                value: '${telemetry.dailyKwh.toStringAsFixed(2)} kWh',
-                accent: AppColors.green,
-              ),
-            ),
-          ],
+        Expanded(
+          child: _SensorCard(
+            icon: Icons.thermostat,
+            label: '室温',
+            value: '${telemetry.temperature.toStringAsFixed(1)}°C',
+            accent: AppColors.warm,
+          ),
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.blur_on,
-                label: 'PM2.5',
-                value: '${telemetry.pm25.toStringAsFixed(0)} μg/m³',
-                accent: _aqColor(telemetry.airQualityScore),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.co2_outlined,
-                label: 'CO₂',
-                value: '${telemetry.co2.toStringAsFixed(0)} ppm',
-                accent: _aqColor(telemetry.airQualityScore),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.air_outlined,
-                label: 'TVOC',
-                value: telemetry.voc.toStringAsFixed(0),
-                accent: _aqColor(telemetry.airQualityScore),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.eco_outlined,
-                label: '空气质量',
-                value: telemetry.airQualityLabel,
-                accent: _aqColor(telemetry.airQualityScore),
-              ),
-            ),
-          ],
+        const SizedBox(width: 14),
+        Expanded(
+          child: _SensorCard(
+            icon: Icons.water_drop_outlined,
+            label: '湿度',
+            value: '${telemetry.humidity.toStringAsFixed(0)}%',
+            accent: AppColors.teal,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: _SensorCard(
+            icon: Icons.bolt_outlined,
+            label: '功耗',
+            value: '${telemetry.powerW.toStringAsFixed(0)} W',
+            accent: AppColors.purple,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: _SensorCard(
+            icon: Icons.eco_outlined,
+            label: '舒适度',
+            value: '${telemetry.comfortScore}',
+            accent: _aqColor(telemetry.airQualityScore),
+          ),
         ),
       ],
     );
@@ -5505,28 +5398,25 @@ class _SensorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // RepaintBoundary isolates this card's raster so when the
-    // `AnimatedSwitcher` flips the number it doesn't invalidate
-    // any neighboring card, and scrolling the page containing
-    // this strip can blit cached bitmaps instead of re-rastering
-    // every card's shadow+border each frame.
+    // Shadow is painted via 9-patch texture behind this card —
+    // see shadow_cache.dart. Soft shadow is the ORIGINAL design
+    // (blur=16) restored after we had to zero it out earlier for
+    // perf. The texture is pre-rendered once at app init.
     return RepaintBoundary(
-      child: Container(
-        height: 84,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        decoration: BoxDecoration(
-          color: AppColors.glassCard,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppColors.sidebarBorder, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.cardShadow.withOpacity(0.25),
-              blurRadius: 0,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
+      child: ShadowedBox(
+        blurRadius: 16,
+        cornerRadius: 18,
+        color: const Color(0x40000000),
+        offset: const Offset(0, 4),
+        child: Container(
+          height: 84,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          decoration: BoxDecoration(
+            color: AppColors.glassCard,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.sidebarBorder, width: 1),
+          ),
+          child: Row(
           children: [
             Container(
               width: 40,
@@ -5551,21 +5441,13 @@ class _SensorCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    transitionBuilder: (child, anim) => FadeTransition(
-                      opacity: anim,
-                      child: child,
-                    ),
-                    child: Text(
-                      value,
-                      key: ValueKey(value),
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.text1,
-                        fontFeatures: [ui.FontFeature.tabularFigures()],
-                      ),
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.text1,
+                      fontFeatures: [ui.FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
@@ -5573,6 +5455,7 @@ class _SensorCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -5888,13 +5771,6 @@ class _NotificationBanner extends StatelessWidget {
                   color: AppColors.glassCard,
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(color: AppColors.sidebarBorder, width: 1),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.cardShadow.withOpacity(0.3),
-                      blurRadius: 0,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
                 ),
                 child: Row(
                   children: [
@@ -6047,13 +5923,6 @@ class _MusicMiniWidget extends StatelessWidget {
                       ],
                     ),
                     borderRadius: BorderRadius.circular(10),
-                    boxShadow: [
-                      BoxShadow(
-                        color: coverColor.withOpacity(0.35),
-                        blurRadius: 0,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
                   ),
                   child: const Icon(
                     Icons.music_note,
@@ -6280,13 +6149,7 @@ class _FavoriteTile extends StatelessWidget {
               width: 1,
             ),
             boxShadow: active
-                ? [
-                    BoxShadow(
-                      color: AppColors.accent.withOpacity(0.18),
-                      blurRadius: 0,
-                      offset: const Offset(0, 4),
-                    ),
-                  ]
+                ? null
                 : null,
           ),
           child: Row(
@@ -6386,13 +6249,6 @@ class _SceneDetailDialog extends StatelessWidget {
         color: AppColors.glassCard,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: AppColors.sidebarBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cardShadow.withOpacity(0.5),
-            blurRadius: 0,
-            offset: const Offset(0, 10),
-          ),
-        ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -6653,13 +6509,6 @@ class _ActivityTimelineDialogState extends State<_ActivityTimelineDialog> {
         color: AppColors.glassCard,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: AppColors.sidebarBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cardShadow.withOpacity(0.5),
-            blurRadius: 0,
-            offset: const Offset(0, 10),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -7053,12 +6902,7 @@ class _FamilyAvatar extends StatelessWidget {
                         width: 2,
                       ),
                       boxShadow: member.present
-                          ? [
-                              BoxShadow(
-                                color: color.withOpacity(0.35),
-                                blurRadius: 0,
-                              ),
-                            ]
+                          ? null
                           : null,
                     ),
                     child: Center(
@@ -7156,13 +7000,6 @@ class _LockBigButton extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: accent.withOpacity(0.22),
-                  boxShadow: [
-                    BoxShadow(
-                      color: accent.withOpacity(0.3),
-                      blurRadius: 0,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
                 child: Icon(
                   locked ? Icons.lock_outline : Icons.lock_open_outlined,
@@ -7703,13 +7540,6 @@ class _TvRemoteDialog extends StatelessWidget {
             color: AppColors.glassCard,
             borderRadius: BorderRadius.circular(28),
             border: Border.all(color: AppColors.sidebarBorder, width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.cardShadow.withOpacity(0.45),
-                blurRadius: 0,
-                offset: const Offset(0, 8),
-              ),
-            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -7967,13 +7797,6 @@ class _RemoteDpad extends StatelessWidget {
                       AppColors.accent,
                     ],
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.accent.withOpacity(0.35),
-                      blurRadius: 0,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
                 ),
                 child: const Center(
                   child: Text(
@@ -8213,13 +8036,6 @@ class _AcPanelDialogState extends State<_AcPanelDialog> {
             color: AppColors.glassCard,
             borderRadius: BorderRadius.circular(28),
             border: Border.all(color: AppColors.sidebarBorder, width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.cardShadow.withOpacity(0.45),
-                blurRadius: 0,
-                offset: const Offset(0, 8),
-              ),
-            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -8601,13 +8417,6 @@ class _DoorbellOverlayState extends State<_DoorbellOverlay>
                 color: const Color(0xFF5B8DEF).withOpacity(0.45),
                 width: 2,
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF5B8DEF).withOpacity(0.4),
-                  blurRadius: 0,
-                  offset: const Offset(0, 10),
-                ),
-              ],
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
