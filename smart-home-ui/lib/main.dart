@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'data.dart';
+import 'shadow_cache.dart';
 import 'theme.dart';
 
 /// MJPEG-over-HTTP endpoint for the real CSI camera. Default points
@@ -21,6 +22,10 @@ const String _camUrl = String.fromEnvironment(
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Pre-rasterize the commonly-used shadow textures once, so the
+  // first frame that tries to use one doesn't pay the
+  // Picture.toImageSync cost inline.
+  preloadCommonShadows();
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
     print(details.exceptionAsString());
@@ -86,6 +91,7 @@ class _SmartHomePageState extends State<SmartHomePage> {
   MotionEventInfo? _doorbell;
   Timer? _doorbellTimer;
   StreamSubscription<MotionEventInfo>? _motionSub;
+  StreamSubscription<bool>? _bleSub;
 
   @override
   void initState() {
@@ -94,6 +100,7 @@ class _SmartHomePageState extends State<SmartHomePage> {
     _repo.init();
     _activitySub = _repo.activityStream.listen(_onNewActivity);
     _motionSub = _repo.motionStream.listen(_onMotionEvent);
+    _bleSub = _repo.bleConnectionStream.listen(_onBleConnectionChange);
     _restartIdleTimer();
   }
 
@@ -105,6 +112,7 @@ class _SmartHomePageState extends State<SmartHomePage> {
     _doorbellTimer?.cancel();
     _activitySub?.cancel();
     _motionSub?.cancel();
+    _bleSub?.cancel();
     _repo.dispose();
     super.dispose();
   }
@@ -146,6 +154,18 @@ class _SmartHomePageState extends State<SmartHomePage> {
   void _dismissBanner() {
     _bannerTimer?.cancel();
     setState(() => _banner = null);
+  }
+
+  void _onBleConnectionChange(bool connected) {
+    if (!mounted) return;
+    _onNewActivity(ActivityEntry(
+      id: -1,
+      timestamp: DateTime.now(),
+      category: 'system',
+      title: connected ? 'FCM360 BLE 已连接' : 'FCM360 BLE 已断开',
+      subtitle: connected ? '蓝牙设备在线' : '正在自动重连...',
+      icon: 'info',
+    ));
   }
 
   /// Clamp _currentRoom if the rooms list shrank. Called inside the
@@ -688,6 +708,7 @@ class _StaticDeviceGrid extends StatelessWidget {
 
 class _Sidebar extends StatelessWidget {
   const _Sidebar({
+    required this.repo,
     required this.rooms,
     required this.scenes,
     required this.currentRoom,
@@ -703,6 +724,8 @@ class _Sidebar extends StatelessWidget {
     this.family = const [],
     this.onFamilyTap,
   });
+
+  final HomeRepository repo;
 
   final List<Room> rooms;
   final List<Scene> scenes;
@@ -786,6 +809,16 @@ class _Sidebar extends StatelessWidget {
               // Fixed bottom block: family presence + music widget +
               // connection indicator + weather line. These have
               // deterministic height so the sidebar never overflows.
+              // BLE device status (FCM360)
+              const Divider(height: 16, color: AppColors.separator),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _showBleDetail(context, repo),
+                  child: _BleStatusTile(repo: repo),
+                ),
+              ),
               if (family.isNotEmpty) ...[
                 const Divider(height: 16, color: AppColors.separator),
                 _FamilyStrip(
@@ -1047,12 +1080,6 @@ class _SidebarSceneTile extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: color,
                     shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: color.withOpacity(active ? 0.35 : 0.16),
-                        blurRadius: 0,
-                      ),
-                    ],
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1561,13 +1588,6 @@ class _DialogGlassBlock extends StatelessWidget {
           borderRadius: BorderRadius.circular(radius),
           side: BorderSide(color: borderColor),
         ),
-        shadows: [
-          BoxShadow(
-            color: Colors.white.withOpacity(0.08),
-            blurRadius: 0,
-            offset: const Offset(0, 1),
-          ),
-        ],
       ),
       child: Padding(
         padding: padding,
@@ -1841,54 +1861,58 @@ class _FrostedPanel extends StatelessWidget {
             borderRadius: BorderRadius.circular(radius),
             side: BorderSide(color: borderColor),
           );
-    final content = Stack(
-      children: [
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: tint,
-              shape: shape,
+    // Fast path: when overlay is null AND blur + clip are both off
+    // (the common case for device cards on the home page), collapse
+    // Stack(Positioned(DecoratedBox) + Padding) into a single
+    // Container. Saves 4 RenderObjects per card × 8 visible cards
+    // = 32 fewer objects to traverse/composite each frame.
+    Widget body;
+    if (overlay == null && !blur && !clip) {
+      body = Container(
+        decoration: ShapeDecoration(color: tint, shape: shape),
+        padding: padding,
+        child: child,
+      );
+    } else {
+      final content = Stack(
+        children: [
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: ShapeDecoration(color: tint, shape: shape),
             ),
           ),
-        ),
-        if (overlay != null)
-          Positioned.fill(
-            child: IgnorePointer(child: overlay!),
-          ),
-        Padding(
-          padding: padding,
-          child: child,
-        ),
-      ],
-    );
-
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        shape: shape,
-        shadows: [
-          BoxShadow(
-            color: shadowColor.withOpacity(0.24),
-            blurRadius: 0,
-            offset: const Offset(0, 8),
-          ),
+          if (overlay != null)
+            Positioned.fill(
+              child: IgnorePointer(child: overlay!),
+            ),
+          Padding(padding: padding, child: child),
         ],
-      ),
-      child: clip
-          ? ClipPath(
-              clipper: ShapeBorderClipper(shape: shape),
-              child: blur
-                  ? BackdropFilter(
-                      filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                      child: content,
-                    )
-                  : content,
-            )
-          : (blur
+      );
+      if (clip) {
+        body = ClipPath(
+          clipper: ShapeBorderClipper(shape: shape),
+          child: blur
               ? BackdropFilter(
                   filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
                   child: content,
                 )
-              : content),
+              : content,
+        );
+      } else if (blur) {
+        body = BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          child: content,
+        );
+      } else {
+        body = content;
+      }
+    }
+    return ShadowedBox(
+      blurRadius: 20,
+      cornerRadius: radius,
+      color: shadowColor.withOpacity(0.28),
+      offset: const Offset(0, 8),
+      child: body,
     );
   }
 }
@@ -1920,13 +1944,6 @@ class _MiniToggle extends StatelessWidget {
           decoration: const BoxDecoration(
             color: Colors.white,
             shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: Color(0x33000000),
-                blurRadius: 0,
-                offset: Offset(0, 1),
-              ),
-            ],
           ),
         ),
       ),
@@ -1973,6 +1990,7 @@ class _HomePage extends StatelessWidget {
       children: [
         RepaintBoundary(
           child: _Sidebar(
+            repo: repo,
             rooms: rooms,
             scenes: scenes,
             currentRoom: currentRoom,
@@ -2030,13 +2048,6 @@ class _BottomNavBar extends StatelessWidget {
           color: AppColors.glassCard,
           borderRadius: BorderRadius.circular(32),
           border: Border.all(color: AppColors.sidebarBorder, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.cardShadow.withOpacity(0.35),
-              blurRadius: 0,
-              offset: const Offset(0, 6),
-            ),
-          ],
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -2305,22 +2316,20 @@ class _BigMetricCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: Container(
-        height: 140,
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          color: AppColors.glassCard,
-          borderRadius: BorderRadius.circular(26),
-          border: Border.all(color: AppColors.sidebarBorder, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.cardShadow.withOpacity(0.3),
-              blurRadius: 0,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Row(
+      child: ShadowedBox(
+        blurRadius: 20,
+        cornerRadius: 26,
+        color: const Color(0x4D000000),
+        offset: const Offset(0, 6),
+        child: Container(
+          height: 140,
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: AppColors.glassCard,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: AppColors.sidebarBorder, width: 1),
+          ),
+          child: Row(
           children: [
             Container(
               width: 60,
@@ -2345,17 +2354,13 @@ class _BigMetricCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    child: Text(
-                      value,
-                      key: ValueKey(value),
-                      style: const TextStyle(
-                        fontSize: 32,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.text1,
-                        fontFeatures: [ui.FontFeature.tabularFigures()],
-                      ),
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.text1,
+                      fontFeatures: [ui.FontFeature.tabularFigures()],
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -2371,6 +2376,7 @@ class _BigMetricCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -2524,13 +2530,6 @@ class _ChartCard extends StatelessWidget {
         color: AppColors.glassCard,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.sidebarBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cardShadow.withOpacity(0.25),
-            blurRadius: 0,
-            offset: const Offset(0, 5),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2856,13 +2855,6 @@ class _AutomationRowState extends State<_AutomationRow> {
         color: AppColors.glassCard,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.sidebarBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cardShadow.withOpacity(0.25),
-            blurRadius: 0,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -3147,13 +3139,7 @@ class _SecurityModeTile extends StatelessWidget {
               width: active ? 2 : 1,
             ),
             boxShadow: active
-                ? [
-                    BoxShadow(
-                      color: color.withOpacity(0.22),
-                      blurRadius: 0,
-                      offset: const Offset(0, 6),
-                    ),
-                  ]
+                ? null
                 : null,
           ),
           child: Column(
@@ -3647,6 +3633,10 @@ class _MjpegViewState extends State<_MjpegView> {
   @override
   void initState() {
     super.initState();
+    // Kick off the HTTP stream immediately if the widget starts in
+    // active mode (the common case). didChangeDependencies handles
+    // subsequent TickerMode changes (tab switch / dialog lifecycle).
+    if (_active) _connect();
   }
 
   @override
@@ -4132,13 +4122,6 @@ class _SettingsSection extends StatelessWidget {
           color: AppColors.glassCard,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: AppColors.sidebarBorder, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.cardShadow.withOpacity(0.25),
-              blurRadius: 0,
-              offset: const Offset(0, 4),
-            ),
-          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -4885,13 +4868,6 @@ class _SiriOrb extends StatelessWidget {
                         palette.glowPrimary.withOpacity(0.55),
                       ],
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: palette.glowPrimary.withOpacity(0.45),
-                        blurRadius: 0,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
                   ),
                 ),
               ),
@@ -4983,9 +4959,6 @@ class _ScreenSaverBigClock extends StatelessWidget {
       color: Colors.white,
       letterSpacing: -6,
       fontFeatures: [ui.FontFeature.tabularFigures()],
-      shadows: [
-        Shadow(color: Color(0x40000000), blurRadius: 0, offset: Offset(0, 8)),
-      ],
     );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -5320,13 +5293,6 @@ class _NowPlayingOverlay extends StatelessWidget {
                 ],
               ),
               borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: coverColor.withOpacity(0.55),
-                  blurRadius: 0,
-                  offset: const Offset(0, 4),
-                ),
-              ],
             ),
             child: const Icon(
               Icons.music_note,
@@ -5395,86 +5361,46 @@ class _SensorStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    // Reduced from 8 cards (2 rows) to 4 cards (1 row) to cut
+    // ~32 RenderObjects from the Home page's hot path. The dropped
+    // metrics (PM2.5 / CO2 / VOC / kWh) are still visible on the
+    // Energy page and in the AQ advice bar above this strip.
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.thermostat,
-                label: '室温',
-                value: '${telemetry.temperature.toStringAsFixed(1)}°C',
-                accent: AppColors.warm,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.water_drop_outlined,
-                label: '湿度',
-                value: '${telemetry.humidity.toStringAsFixed(0)}%',
-                accent: AppColors.teal,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.bolt_outlined,
-                label: '实时功耗',
-                value: '${telemetry.powerW.toStringAsFixed(0)} W',
-                accent: AppColors.purple,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.stacked_line_chart_outlined,
-                label: '今日用电',
-                value: '${telemetry.dailyKwh.toStringAsFixed(2)} kWh',
-                accent: AppColors.green,
-              ),
-            ),
-          ],
+        Expanded(
+          child: _SensorCard(
+            icon: Icons.thermostat,
+            label: '室温',
+            value: '${telemetry.temperature.toStringAsFixed(1)}°C',
+            accent: AppColors.warm,
+          ),
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.blur_on,
-                label: 'PM2.5',
-                value: '${telemetry.pm25.toStringAsFixed(0)} μg/m³',
-                accent: _aqColor(telemetry.airQualityScore),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.co2_outlined,
-                label: 'CO₂',
-                value: '${telemetry.co2.toStringAsFixed(0)} ppm',
-                accent: _aqColor(telemetry.airQualityScore),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.air_outlined,
-                label: 'TVOC',
-                value: telemetry.voc.toStringAsFixed(0),
-                accent: _aqColor(telemetry.airQualityScore),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SensorCard(
-                icon: Icons.eco_outlined,
-                label: '空气质量',
-                value: telemetry.airQualityLabel,
-                accent: _aqColor(telemetry.airQualityScore),
-              ),
-            ),
-          ],
+        const SizedBox(width: 14),
+        Expanded(
+          child: _SensorCard(
+            icon: Icons.water_drop_outlined,
+            label: '湿度',
+            value: '${telemetry.humidity.toStringAsFixed(0)}%',
+            accent: AppColors.teal,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: _SensorCard(
+            icon: Icons.bolt_outlined,
+            label: '功耗',
+            value: '${telemetry.powerW.toStringAsFixed(0)} W',
+            accent: AppColors.purple,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: _SensorCard(
+            icon: Icons.eco_outlined,
+            label: '舒适度',
+            value: '${telemetry.comfortScore}',
+            accent: _aqColor(telemetry.airQualityScore),
+          ),
         ),
       ],
     );
@@ -5505,28 +5431,25 @@ class _SensorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // RepaintBoundary isolates this card's raster so when the
-    // `AnimatedSwitcher` flips the number it doesn't invalidate
-    // any neighboring card, and scrolling the page containing
-    // this strip can blit cached bitmaps instead of re-rastering
-    // every card's shadow+border each frame.
+    // Shadow is painted via 9-patch texture behind this card —
+    // see shadow_cache.dart. Soft shadow is the ORIGINAL design
+    // (blur=16) restored after we had to zero it out earlier for
+    // perf. The texture is pre-rendered once at app init.
     return RepaintBoundary(
-      child: Container(
-        height: 84,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        decoration: BoxDecoration(
-          color: AppColors.glassCard,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppColors.sidebarBorder, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.cardShadow.withOpacity(0.25),
-              blurRadius: 0,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
+      child: ShadowedBox(
+        blurRadius: 16,
+        cornerRadius: 18,
+        color: const Color(0x40000000),
+        offset: const Offset(0, 4),
+        child: Container(
+          height: 84,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          decoration: BoxDecoration(
+            color: AppColors.glassCard,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.sidebarBorder, width: 1),
+          ),
+          child: Row(
           children: [
             Container(
               width: 40,
@@ -5551,21 +5474,13 @@ class _SensorCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    transitionBuilder: (child, anim) => FadeTransition(
-                      opacity: anim,
-                      child: child,
-                    ),
-                    child: Text(
-                      value,
-                      key: ValueKey(value),
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.text1,
-                        fontFeatures: [ui.FontFeature.tabularFigures()],
-                      ),
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.text1,
+                      fontFeatures: [ui.FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
@@ -5573,6 +5488,7 @@ class _SensorCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -5888,13 +5804,6 @@ class _NotificationBanner extends StatelessWidget {
                   color: AppColors.glassCard,
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(color: AppColors.sidebarBorder, width: 1),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.cardShadow.withOpacity(0.3),
-                      blurRadius: 0,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
                 ),
                 child: Row(
                   children: [
@@ -6047,13 +5956,6 @@ class _MusicMiniWidget extends StatelessWidget {
                       ],
                     ),
                     borderRadius: BorderRadius.circular(10),
-                    boxShadow: [
-                      BoxShadow(
-                        color: coverColor.withOpacity(0.35),
-                        blurRadius: 0,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
                   ),
                   child: const Icon(
                     Icons.music_note,
@@ -6280,13 +6182,7 @@ class _FavoriteTile extends StatelessWidget {
               width: 1,
             ),
             boxShadow: active
-                ? [
-                    BoxShadow(
-                      color: AppColors.accent.withOpacity(0.18),
-                      blurRadius: 0,
-                      offset: const Offset(0, 4),
-                    ),
-                  ]
+                ? null
                 : null,
           ),
           child: Row(
@@ -6386,13 +6282,6 @@ class _SceneDetailDialog extends StatelessWidget {
         color: AppColors.glassCard,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: AppColors.sidebarBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cardShadow.withOpacity(0.5),
-            blurRadius: 0,
-            offset: const Offset(0, 10),
-          ),
-        ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -6653,13 +6542,6 @@ class _ActivityTimelineDialogState extends State<_ActivityTimelineDialog> {
         color: AppColors.glassCard,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: AppColors.sidebarBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cardShadow.withOpacity(0.5),
-            blurRadius: 0,
-            offset: const Offset(0, 10),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -6963,6 +6845,505 @@ class _TodoListState extends State<_TodoList> {
 }
 
 // ---------------------------------------------------------------------------
+// _BleDetailDialog — full BLE device panel with message history,
+// connection status, and command input field.
+// ---------------------------------------------------------------------------
+
+class _BleDetailDialog extends StatefulWidget {
+  const _BleDetailDialog({required this.repo});
+  final HomeRepository repo;
+
+  @override
+  State<_BleDetailDialog> createState() => _BleDetailDialogState();
+}
+
+class _BleDetailDialogState extends State<_BleDetailDialog> {
+  final _cmdController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.repo.addListener(_onChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.repo.removeListener(_onChanged);
+    _cmdController.dispose();
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _sendCommand() {
+    final cmd = _cmdController.text.trim();
+    if (cmd.isEmpty) return;
+    widget.repo.sendBleCommand(cmd);
+    _cmdController.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final connected = widget.repo.bleConnected;
+    final messages = widget.repo.bleMessages;
+    final accent = connected
+        ? const Color(0xFF5B8DEF)
+        : AppColors.text4;
+
+    return Container(
+      width: 520,
+      constraints: const BoxConstraints(maxHeight: 640),
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: AppColors.glassCard,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.sidebarBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.cardShadow.withOpacity(0.5),
+            blurRadius: 10,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: accent.withOpacity(0.18),
+                ),
+                child: Icon(Icons.bluetooth, color: accent, size: 24),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'FCM360-SH',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.text1,
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: connected
+                                ? AppColors.green
+                                : AppColors.text4,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          connected ? 'BLE 已连接' : '离线 · 自动重连中',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: connected
+                                ? AppColors.text3
+                                : AppColors.warm,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          'RX:${widget.repo.bleRxCount}  TX:${widget.repo.bleTxCount}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.text4,
+                            fontFeatures: [ui.FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              _DialogCloseButton(
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Divider(height: 1, color: AppColors.separator),
+          const SizedBox(height: 8),
+          // Message history
+          const Text(
+            '消息记录',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppColors.text2,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Flexible(
+            child: messages.isEmpty
+                ? const SizedBox(
+                    height: 80,
+                    child: Center(
+                      child: Text(
+                        '暂无消息',
+                        style: TextStyle(
+                          fontSize: 12, color: AppColors.text4),
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    shrinkWrap: true,
+                    reverse: true,
+                    itemCount: messages.length,
+                    itemBuilder: (context, i) {
+                      final msg = messages[messages.length - 1 - i];
+                      final data = msg['data']?.toString() ?? '';
+                      final ts = msg['ts'];
+                      String timeLabel = '';
+                      if (ts is num) {
+                        final dt = DateTime.fromMillisecondsSinceEpoch(
+                          (ts * 1000).round(),
+                        );
+                        timeLabel =
+                            '${dt.hour.toString().padLeft(2, '0')}:'
+                            '${dt.minute.toString().padLeft(2, '0')}:'
+                            '${dt.second.toString().padLeft(2, '0')}';
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.arrow_downward,
+                              size: 14,
+                              color: accent.withOpacity(0.6),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                data,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontFamily: 'monospace',
+                                  color: AppColors.text1,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              timeLabel,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppColors.text4,
+                                fontFeatures: [
+                                  ui.FontFeature.tabularFigures()
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: AppColors.separator),
+          const SizedBox(height: 12),
+          // Command input
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _cmdController,
+                  enabled: connected,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.text1,
+                    fontFamily: 'monospace',
+                  ),
+                  decoration: InputDecoration(
+                    hintText: connected
+                        ? '输入命令发送到 FCM360...'
+                        : 'BLE 未连接',
+                    hintStyle: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.text4,
+                    ),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    filled: true,
+                    fillColor: AppColors.pillOff,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  onSubmitted: (_) => _sendCommand(),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Material(
+                color: connected
+                    ? const Color(0xFF5B8DEF)
+                    : AppColors.text4,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: connected ? _sendCommand : null,
+                  child: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Icon(
+                      Icons.send,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // Quick command buttons
+          if (connected)
+            Row(
+              children: [
+                _BleQuickBtn(
+                  label: 'PING',
+                  onTap: () => widget.repo.sendBleCommand(
+                    '{"action":"ping"}',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _BleQuickBtn(
+                  label: 'STATUS',
+                  onTap: () => widget.repo.sendBleCommand(
+                    '{"action":"get_status"}',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _BleQuickBtn(
+                  label: 'HELLO',
+                  onTap: () => widget.repo.sendBleCommand('hello'),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BleQuickBtn extends StatelessWidget {
+  const _BleQuickBtn({required this.label, required this.onTap});
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            color: const Color(0xFF5B8DEF).withOpacity(0.12),
+            border: Border.all(
+              color: const Color(0xFF5B8DEF).withOpacity(0.35),
+              width: 1,
+            ),
+          ),
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF5B8DEF),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _BleStatusTile — compact BLE device status in the sidebar. Shows
+// connection state, last received data, and a ping button.
+// ---------------------------------------------------------------------------
+
+void _showBleDetail(BuildContext context, HomeRepository repo) {
+  showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'ble-detail',
+    barrierColor: AppColors.overlayDark.withOpacity(0.36),
+    transitionDuration: const Duration(milliseconds: 200),
+    pageBuilder: (_, __, ___) => Material(
+      type: MaterialType.transparency,
+      child: SafeArea(
+        child: Center(child: _BleDetailDialog(repo: repo)),
+      ),
+    ),
+    transitionBuilder: (_, anim, __, child) {
+      final curved = CurvedAnimation(
+        parent: anim,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.94, end: 1).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+class _BleStatusTile extends StatelessWidget {
+  const _BleStatusTile({required this.repo});
+  final HomeRepository repo;
+
+  @override
+  Widget build(BuildContext context) {
+    final connected = repo.bleConnected;
+    final accent = connected
+        ? const Color(0xFF5B8DEF)
+        : AppColors.text4;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.pillOff.withOpacity(0.7),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: connected
+                ? accent.withOpacity(0.35)
+                : AppColors.sidebarBorder,
+            width: 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: connected ? AppColors.green : AppColors.text4,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'FCM360',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: connected ? AppColors.text1 : AppColors.text4,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  connected ? 'BLE' : '离线',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: accent,
+                  ),
+                ),
+              ],
+            ),
+            if (connected && repo.bleLastData != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                repo.bleLastData!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.text3,
+                  fontFeatures: [ui.FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+            if (connected) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Text(
+                    'RX:${repo.bleRxCount}',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppColors.text4,
+                      fontFeatures: [ui.FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'TX:${repo.bleTxCount}',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppColors.text4,
+                      fontFeatures: [ui.FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const Spacer(),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => repo.sendBleCommand('{"action":"ping"}'),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        child: Text(
+                          'PING',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // _FamilyStrip — compact horizontal strip of family member avatars
 // shown at the bottom of the sidebar, above the music widget. Tap
 // a member to toggle their presence (mock for demo purposes — a
@@ -7053,12 +7434,7 @@ class _FamilyAvatar extends StatelessWidget {
                         width: 2,
                       ),
                       boxShadow: member.present
-                          ? [
-                              BoxShadow(
-                                color: color.withOpacity(0.35),
-                                blurRadius: 0,
-                              ),
-                            ]
+                          ? null
                           : null,
                     ),
                     child: Center(
@@ -7156,13 +7532,6 @@ class _LockBigButton extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: accent.withOpacity(0.22),
-                  boxShadow: [
-                    BoxShadow(
-                      color: accent.withOpacity(0.3),
-                      blurRadius: 0,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
                 child: Icon(
                   locked ? Icons.lock_outline : Icons.lock_open_outlined,
@@ -7703,13 +8072,6 @@ class _TvRemoteDialog extends StatelessWidget {
             color: AppColors.glassCard,
             borderRadius: BorderRadius.circular(28),
             border: Border.all(color: AppColors.sidebarBorder, width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.cardShadow.withOpacity(0.45),
-                blurRadius: 0,
-                offset: const Offset(0, 8),
-              ),
-            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -7967,13 +8329,6 @@ class _RemoteDpad extends StatelessWidget {
                       AppColors.accent,
                     ],
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.accent.withOpacity(0.35),
-                      blurRadius: 0,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
                 ),
                 child: const Center(
                   child: Text(
@@ -8213,13 +8568,6 @@ class _AcPanelDialogState extends State<_AcPanelDialog> {
             color: AppColors.glassCard,
             borderRadius: BorderRadius.circular(28),
             border: Border.all(color: AppColors.sidebarBorder, width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.cardShadow.withOpacity(0.45),
-                blurRadius: 0,
-                offset: const Offset(0, 8),
-              ),
-            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -8601,13 +8949,6 @@ class _DoorbellOverlayState extends State<_DoorbellOverlay>
                 color: const Color(0xFF5B8DEF).withOpacity(0.45),
                 width: 2,
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF5B8DEF).withOpacity(0.4),
-                  blurRadius: 0,
-                  offset: const Offset(0, 10),
-                ),
-              ],
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,

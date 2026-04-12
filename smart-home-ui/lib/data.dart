@@ -780,6 +780,7 @@ class HomeRepository extends ChangeNotifier {
 
     _wsSub?.cancel();
     _wsSub = _api.pushStream().listen(_onPush);
+    _startBlePoll();
   }
 
   void _ingestSnapshot(SnapshotWire snap) {
@@ -1129,9 +1130,65 @@ class HomeRepository extends ChangeNotifier {
     await _api.activateScene(id);
   }
 
+  // ---- BLE bridge polling ----
+  Timer? _blePollTimer;
+  bool _bleConnected = false;
+  String? _bleLastData;
+  int _bleRxCount = 0;
+  int _bleTxCount = 0;
+  List<Map<String, dynamic>> _bleMessages = const [];
+
+  bool get bleConnected => _bleConnected;
+  String? get bleLastData => _bleLastData;
+  int get bleRxCount => _bleRxCount;
+  int get bleTxCount => _bleTxCount;
+  List<Map<String, dynamic>> get bleMessages => _bleMessages;
+
+  final StreamController<bool> _bleConnectionStream =
+      StreamController<bool>.broadcast();
+  Stream<bool> get bleConnectionStream => _bleConnectionStream.stream;
+
+  void _startBlePoll() {
+    _blePollTimer?.cancel();
+    _blePollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      try {
+        final status = await _api.getBleStatus();
+        final wasConnected = _bleConnected;
+        final changed = status['connected'] != _bleConnected ||
+            status['rx_count'] != _bleRxCount;
+        _bleConnected = status['connected'] == true;
+        _bleLastData = status['last_data']?.toString();
+        _bleRxCount = (status['rx_count'] as num?)?.toInt() ?? 0;
+        _bleTxCount = (status['tx_count'] as num?)?.toInt() ?? 0;
+        final msgs = status['messages'];
+        if (msgs is List) {
+          _bleMessages = List<Map<String, dynamic>>.from(
+            msgs.map((e) => Map<String, dynamic>.from(e as Map)),
+          );
+        }
+        if (wasConnected != _bleConnected) {
+          _bleConnectionStream.add(_bleConnected);
+        }
+        if (changed) notifyListeners();
+      } catch (_) {
+        if (_bleConnected) {
+          _bleConnected = false;
+          _bleConnectionStream.add(false);
+          notifyListeners();
+        }
+      }
+    });
+  }
+
+  Future<bool> sendBleCommand(String cmd) async {
+    return _api.sendBleCommand(cmd);
+  }
+
   @override
   void dispose() {
     _wsSub?.cancel();
+    _blePollTimer?.cancel();
+    _bleConnectionStream.close();
     _activityStream.close();
     _motionStream.close();
     _sceneActivatedStream.close();
