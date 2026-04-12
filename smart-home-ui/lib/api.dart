@@ -1011,6 +1011,34 @@ class ApiClient {
     return controller.stream;
   }
 
+  // -----------------------------------------------------------------
+  // BLE Bridge (runs on the board at localhost:8091)
+  // -----------------------------------------------------------------
+  static const String _bleBase = String.fromEnvironment(
+    'BLE_URL',
+    defaultValue: 'http://127.0.0.1:8091',
+  );
+
+  Future<Map<String, dynamic>> getBleStatus() async {
+    final r = await _http.get(Uri.parse('$_bleBase/status'));
+    if (r.statusCode != 200) return {'connected': false};
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
+  Future<bool> sendBleCommand(String cmd) async {
+    try {
+      final r = await _http.post(
+        Uri.parse('$_bleBase/send'),
+        body: cmd,
+      );
+      if (r.statusCode != 200) return false;
+      final j = jsonDecode(r.body) as Map<String, dynamic>;
+      return j['sent'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   void close() => _http.close();
 }
 

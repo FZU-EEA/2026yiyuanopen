@@ -91,6 +91,7 @@ class _SmartHomePageState extends State<SmartHomePage> {
   MotionEventInfo? _doorbell;
   Timer? _doorbellTimer;
   StreamSubscription<MotionEventInfo>? _motionSub;
+  StreamSubscription<bool>? _bleSub;
 
   @override
   void initState() {
@@ -99,6 +100,7 @@ class _SmartHomePageState extends State<SmartHomePage> {
     _repo.init();
     _activitySub = _repo.activityStream.listen(_onNewActivity);
     _motionSub = _repo.motionStream.listen(_onMotionEvent);
+    _bleSub = _repo.bleConnectionStream.listen(_onBleConnectionChange);
     _restartIdleTimer();
   }
 
@@ -110,6 +112,7 @@ class _SmartHomePageState extends State<SmartHomePage> {
     _doorbellTimer?.cancel();
     _activitySub?.cancel();
     _motionSub?.cancel();
+    _bleSub?.cancel();
     _repo.dispose();
     super.dispose();
   }
@@ -151,6 +154,18 @@ class _SmartHomePageState extends State<SmartHomePage> {
   void _dismissBanner() {
     _bannerTimer?.cancel();
     setState(() => _banner = null);
+  }
+
+  void _onBleConnectionChange(bool connected) {
+    if (!mounted) return;
+    _onNewActivity(ActivityEntry(
+      id: -1,
+      timestamp: DateTime.now(),
+      category: 'system',
+      title: connected ? 'FCM360 BLE 已连接' : 'FCM360 BLE 已断开',
+      subtitle: connected ? '蓝牙设备在线' : '正在自动重连...',
+      icon: 'info',
+    ));
   }
 
   /// Clamp _currentRoom if the rooms list shrank. Called inside the
@@ -693,6 +708,7 @@ class _StaticDeviceGrid extends StatelessWidget {
 
 class _Sidebar extends StatelessWidget {
   const _Sidebar({
+    required this.repo,
     required this.rooms,
     required this.scenes,
     required this.currentRoom,
@@ -708,6 +724,8 @@ class _Sidebar extends StatelessWidget {
     this.family = const [],
     this.onFamilyTap,
   });
+
+  final HomeRepository repo;
 
   final List<Room> rooms;
   final List<Scene> scenes;
@@ -791,6 +809,16 @@ class _Sidebar extends StatelessWidget {
               // Fixed bottom block: family presence + music widget +
               // connection indicator + weather line. These have
               // deterministic height so the sidebar never overflows.
+              // BLE device status (FCM360)
+              const Divider(height: 16, color: AppColors.separator),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _showBleDetail(context, repo),
+                  child: _BleStatusTile(repo: repo),
+                ),
+              ),
               if (family.isNotEmpty) ...[
                 const Divider(height: 16, color: AppColors.separator),
                 _FamilyStrip(
@@ -1962,6 +1990,7 @@ class _HomePage extends StatelessWidget {
       children: [
         RepaintBoundary(
           child: _Sidebar(
+            repo: repo,
             rooms: rooms,
             scenes: scenes,
             currentRoom: currentRoom,
@@ -6811,6 +6840,505 @@ class _TodoListState extends State<_TodoList> {
               ),
             ),
       ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _BleDetailDialog — full BLE device panel with message history,
+// connection status, and command input field.
+// ---------------------------------------------------------------------------
+
+class _BleDetailDialog extends StatefulWidget {
+  const _BleDetailDialog({required this.repo});
+  final HomeRepository repo;
+
+  @override
+  State<_BleDetailDialog> createState() => _BleDetailDialogState();
+}
+
+class _BleDetailDialogState extends State<_BleDetailDialog> {
+  final _cmdController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.repo.addListener(_onChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.repo.removeListener(_onChanged);
+    _cmdController.dispose();
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _sendCommand() {
+    final cmd = _cmdController.text.trim();
+    if (cmd.isEmpty) return;
+    widget.repo.sendBleCommand(cmd);
+    _cmdController.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final connected = widget.repo.bleConnected;
+    final messages = widget.repo.bleMessages;
+    final accent = connected
+        ? const Color(0xFF5B8DEF)
+        : AppColors.text4;
+
+    return Container(
+      width: 520,
+      constraints: const BoxConstraints(maxHeight: 640),
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: AppColors.glassCard,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.sidebarBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.cardShadow.withOpacity(0.5),
+            blurRadius: 10,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: accent.withOpacity(0.18),
+                ),
+                child: Icon(Icons.bluetooth, color: accent, size: 24),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'FCM360-SH',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.text1,
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: connected
+                                ? AppColors.green
+                                : AppColors.text4,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          connected ? 'BLE 已连接' : '离线 · 自动重连中',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: connected
+                                ? AppColors.text3
+                                : AppColors.warm,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          'RX:${widget.repo.bleRxCount}  TX:${widget.repo.bleTxCount}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.text4,
+                            fontFeatures: [ui.FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              _DialogCloseButton(
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Divider(height: 1, color: AppColors.separator),
+          const SizedBox(height: 8),
+          // Message history
+          const Text(
+            '消息记录',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppColors.text2,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Flexible(
+            child: messages.isEmpty
+                ? const SizedBox(
+                    height: 80,
+                    child: Center(
+                      child: Text(
+                        '暂无消息',
+                        style: TextStyle(
+                          fontSize: 12, color: AppColors.text4),
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    shrinkWrap: true,
+                    reverse: true,
+                    itemCount: messages.length,
+                    itemBuilder: (context, i) {
+                      final msg = messages[messages.length - 1 - i];
+                      final data = msg['data']?.toString() ?? '';
+                      final ts = msg['ts'];
+                      String timeLabel = '';
+                      if (ts is num) {
+                        final dt = DateTime.fromMillisecondsSinceEpoch(
+                          (ts * 1000).round(),
+                        );
+                        timeLabel =
+                            '${dt.hour.toString().padLeft(2, '0')}:'
+                            '${dt.minute.toString().padLeft(2, '0')}:'
+                            '${dt.second.toString().padLeft(2, '0')}';
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.arrow_downward,
+                              size: 14,
+                              color: accent.withOpacity(0.6),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                data,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontFamily: 'monospace',
+                                  color: AppColors.text1,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              timeLabel,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppColors.text4,
+                                fontFeatures: [
+                                  ui.FontFeature.tabularFigures()
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: AppColors.separator),
+          const SizedBox(height: 12),
+          // Command input
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _cmdController,
+                  enabled: connected,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.text1,
+                    fontFamily: 'monospace',
+                  ),
+                  decoration: InputDecoration(
+                    hintText: connected
+                        ? '输入命令发送到 FCM360...'
+                        : 'BLE 未连接',
+                    hintStyle: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.text4,
+                    ),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    filled: true,
+                    fillColor: AppColors.pillOff,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  onSubmitted: (_) => _sendCommand(),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Material(
+                color: connected
+                    ? const Color(0xFF5B8DEF)
+                    : AppColors.text4,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: connected ? _sendCommand : null,
+                  child: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Icon(
+                      Icons.send,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // Quick command buttons
+          if (connected)
+            Row(
+              children: [
+                _BleQuickBtn(
+                  label: 'PING',
+                  onTap: () => widget.repo.sendBleCommand(
+                    '{"action":"ping"}',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _BleQuickBtn(
+                  label: 'STATUS',
+                  onTap: () => widget.repo.sendBleCommand(
+                    '{"action":"get_status"}',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _BleQuickBtn(
+                  label: 'HELLO',
+                  onTap: () => widget.repo.sendBleCommand('hello'),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BleQuickBtn extends StatelessWidget {
+  const _BleQuickBtn({required this.label, required this.onTap});
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            color: const Color(0xFF5B8DEF).withOpacity(0.12),
+            border: Border.all(
+              color: const Color(0xFF5B8DEF).withOpacity(0.35),
+              width: 1,
+            ),
+          ),
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF5B8DEF),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _BleStatusTile — compact BLE device status in the sidebar. Shows
+// connection state, last received data, and a ping button.
+// ---------------------------------------------------------------------------
+
+void _showBleDetail(BuildContext context, HomeRepository repo) {
+  showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'ble-detail',
+    barrierColor: AppColors.overlayDark.withOpacity(0.36),
+    transitionDuration: const Duration(milliseconds: 200),
+    pageBuilder: (_, __, ___) => Material(
+      type: MaterialType.transparency,
+      child: SafeArea(
+        child: Center(child: _BleDetailDialog(repo: repo)),
+      ),
+    ),
+    transitionBuilder: (_, anim, __, child) {
+      final curved = CurvedAnimation(
+        parent: anim,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.94, end: 1).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+class _BleStatusTile extends StatelessWidget {
+  const _BleStatusTile({required this.repo});
+  final HomeRepository repo;
+
+  @override
+  Widget build(BuildContext context) {
+    final connected = repo.bleConnected;
+    final accent = connected
+        ? const Color(0xFF5B8DEF)
+        : AppColors.text4;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.pillOff.withOpacity(0.7),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: connected
+                ? accent.withOpacity(0.35)
+                : AppColors.sidebarBorder,
+            width: 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: connected ? AppColors.green : AppColors.text4,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'FCM360',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: connected ? AppColors.text1 : AppColors.text4,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  connected ? 'BLE' : '离线',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: accent,
+                  ),
+                ),
+              ],
+            ),
+            if (connected && repo.bleLastData != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                repo.bleLastData!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.text3,
+                  fontFeatures: [ui.FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+            if (connected) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Text(
+                    'RX:${repo.bleRxCount}',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppColors.text4,
+                      fontFeatures: [ui.FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'TX:${repo.bleTxCount}',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppColors.text4,
+                      fontFeatures: [ui.FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const Spacer(),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => repo.sendBleCommand('{"action":"ping"}'),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        child: Text(
+                          'PING',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
