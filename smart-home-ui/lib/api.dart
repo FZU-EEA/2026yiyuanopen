@@ -1012,6 +1012,53 @@ class ApiClient {
   }
 
   // -----------------------------------------------------------------
+  // EC200U Sensor Server (runs on remote cloud server at :5000)
+  // Previous: Pi5 at 192.168.6.187:5000 (LAN only)
+  // Now: public cloud server at 106.126.2.127:5000
+  // -----------------------------------------------------------------
+  static const String _sensorBase = String.fromEnvironment(
+    'SENSOR_URL',
+    defaultValue: 'http://106.126.2.127:5000',
+  );
+
+  Future<Map<String, dynamic>> getSensorLatest() async {
+    try {
+      final r = await _http.get(Uri.parse('$_sensorBase/data/latest'));
+      if (r.statusCode != 200) return {};
+      return jsonDecode(r.body) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getGpsHistory({int last = 100}) async {
+    try {
+      final r = await _http.get(
+        Uri.parse('$_sensorBase/gps/history').replace(
+          queryParameters: {'last': '$last'},
+        ),
+      );
+      if (r.statusCode != 200) return [];
+      final j = jsonDecode(r.body) as Map<String, dynamic>;
+      return List<Map<String, dynamic>>.from(
+        (j['points'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)),
+      );
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<Map<String, dynamic>> getAsrLatest() async {
+    try {
+      final r = await _http.get(Uri.parse('$_sensorBase/latest'));
+      if (r.statusCode != 200) return {};
+      return jsonDecode(r.body) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  // -----------------------------------------------------------------
   // BLE Bridge (runs on the board at localhost:8091)
   // -----------------------------------------------------------------
   static const String _bleBase = String.fromEnvironment(

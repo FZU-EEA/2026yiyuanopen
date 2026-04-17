@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>智能家居远程控制</title>
+<style>
+  :root{--bg:#0a0f1e;--card:#141b2f;--border:#232a42;--text:#e8ecf5;--t2:#98a3b8;--accent:#5b8def;--on:#34c759;--off:#3a4257;--warn:#ff9f0a}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:linear-gradient(135deg,#0a0f1e 0%,#121a32 100%);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh;padding:20px}
+  .hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}
+  .hdr h1{font-size:22px;font-weight:700}
+  .status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--t2)}
+  .dot{width:8px;height:8px;border-radius:50%;background:#666}
+  .dot.on{background:var(--on);box-shadow:0 0 10px var(--on)}
+  .dot.off{background:var(--warn)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-bottom:20px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px}
+  .card h2{font-size:14px;font-weight:700;color:var(--t2);margin-bottom:12px;text-transform:uppercase;letter-spacing:0.5px}
+  .room{margin-bottom:20px}
+  .room-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .room-hdr h3{font-size:18px;font-weight:700}
+  .devs{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+  .dev{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px;cursor:pointer;transition:all .15s}
+  .dev:hover{border-color:var(--accent);transform:translateY(-1px)}
+  .dev.on{background:linear-gradient(135deg,#1a2544 0%,#2a3560 100%);border-color:var(--accent)}
+  .dev .name{font-size:12px;font-weight:600;margin-bottom:4px}
+  .dev .val{font-size:11px;color:var(--t2)}
+  .dev .on-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--off);margin-right:5px;vertical-align:middle}
+  .dev.on .on-dot{background:var(--on)}
+  .scenes{display:flex;flex-wrap:wrap;gap:8px}
+  .scene{padding:8px 14px;background:var(--card);border:1px solid var(--border);border-radius:10px;cursor:pointer;font-size:13px;transition:all .15s}
+  .scene:hover{border-color:var(--accent)}
+  .scene.active{background:var(--accent);border-color:var(--accent)}
+  .sensor-row{display:flex;justify-content:space-between;font-size:13px;padding:4px 0;color:var(--t2)}
+  .sensor-row b{color:var(--text);font-weight:600}
+  .log{max-height:200px;overflow-y:auto;font-family:monospace;font-size:11px;color:var(--t2)}
+  .log-row{padding:2px 0}
+  .toast{position:fixed;bottom:20px;right:20px;background:var(--card);border:1px solid var(--accent);border-radius:10px;padding:10px 16px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+  button{font-family:inherit}
+</style>
+</head>
+<body>
+<div class="hdr">
+  <h1>🏠 智能家居远程控制</h1>
+  <div class="status">
+    <div id="dot" class="dot"></div>
+    <span id="status">连接中...</span>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:18px">
+  <h2>🌡 传感器 / GPS</h2>
+  <div id="sensors" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px">
+    <div class="sensor-row"><span>温度</span><b id="s-temp">-</b></div>
+    <div class="sensor-row"><span>湿度</span><b id="s-humi">-</b></div>
+    <div class="sensor-row"><span>光照</span><b id="s-ldr">-</b></div>
+    <div class="sensor-row"><span>卫星</span><b id="s-sats">-</b></div>
+    <div class="sensor-row"><span>速度</span><b id="s-spd">-</b></div>
+    <div class="sensor-row"><span>位置</span><b id="s-pos">-</b></div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:18px">
+  <h2>🎬 场景</h2>
+  <div id="scenes" class="scenes"></div>
+</div>
+
+<div id="rooms"></div>
+
+<div class="card">
+  <h2>📋 操作日志</h2>
+  <div id="log" class="log"></div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const STATE_URL = '/api/board/state';
+const CMD_URL   = '/api/board/cmd';
+const SENS_URL  = '/data/latest';
+
+let lastState = null;
+
+function log(msg){
+  const el = document.getElementById('log');
+  const t = new Date().toLocaleTimeString();
+  const row = document.createElement('div');
+  row.className = 'log-row';
+  row.textContent = `[${t}] ${msg}`;
+  el.insertBefore(row, el.firstChild);
+  while(el.childElementCount > 50) el.removeChild(el.lastChild);
+}
+
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 2000);
+}
+
+async function sendCmd(method, path, body){
+  log(`→ ${method} ${path}`);
+  try {
+    const r = await fetch(CMD_URL, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({method, path, body})
+    });
+    const j = await r.json();
+    if (j.ok){
+      log(`← OK ${j.status || ''}`);
+      toast('✓ 已发送');
+      setTimeout(refreshState, 400);
+    } else {
+      log(`← ERR ${j.error}`);
+      toast('✗ ' + (j.error || '失败'));
+    }
+    return j;
+  } catch(e){
+    log(`← EXC ${e}`);
+    toast('✗ 网络错误');
+  }
+}
+
+async function refreshState(){
+  try {
+    const r = await fetch(STATE_URL);
+    const st = await r.json();
+    lastState = st;
+    const online = st.online === true;
+    document.getElementById('dot').className = 'dot ' + (online ? 'on' : 'off');
+    document.getElementById('status').textContent = online ? '板子在线' : '板子离线';
+    renderRooms(st.rooms || []);
+    renderScenes(st.scenes || []);
+  } catch(e){
+    document.getElementById('status').textContent = '服务器错误';
+  }
+}
+
+async function refreshSensors(){
+  try {
+    const r = await fetch(SENS_URL);
+    const d = await r.json();
+    document.getElementById('s-temp').textContent = d.temp !== null ? `${d.temp.toFixed(1)}℃` : '-';
+    document.getElementById('s-humi').textContent = d.humi !== null ? `${d.humi.toFixed(0)}%` : '-';
+    document.getElementById('s-ldr').textContent  = d.ldr || '-';
+    document.getElementById('s-sats').textContent = d.sats !== null ? `${d.sats}` : '-';
+    document.getElementById('s-spd').textContent  = d.spd !== null ? `${d.spd.toFixed(1)}km/h` : '-';
+    document.getElementById('s-pos').textContent  = (d.lat && d.lon) ? `${d.lat.toFixed(4)},${d.lon.toFixed(4)}` : '-';
+  } catch(e){}
+}
+
+function renderRooms(rooms){
+  const host = document.getElementById('rooms');
+  const html = rooms.map(room => `
+    <div class="room">
+      <div class="room-hdr"><h3>📍 ${room.name}</h3></div>
+      <div class="devs">
+        ${(room.devices || []).map(d => `
+          <div class="dev ${d.on ? 'on' : ''}" onclick="toggleDevice('${d.id}')">
+            <div class="name"><span class="on-dot"></span>${d.name}</div>
+            <div class="val">${d.type === 'light' || d.type === 'ac' || d.type === 'fan' 
+              ? `${Math.round(d.value || 0)}${d.unit || ''}` 
+              : (d.on ? '开' : '关')}</div>
+          </div>`).join('')}
+      </div>
+    </div>`).join('');
+  host.innerHTML = html || '<div class="card"><em style="color:var(--t2)">等待板子状态...</em></div>';
+}
+
+function renderScenes(scenes){
+  const host = document.getElementById('scenes');
+  host.innerHTML = scenes.map(s => 
+    `<div class="scene ${s.active ? 'active' : ''}" onclick="activateScene('${s.id}')">${s.name}</div>`
+  ).join('');
+}
+
+function toggleDevice(id){
+  sendCmd('POST', `/api/devices/${id}/toggle`, null);
+}
+
+function activateScene(id){
+  sendCmd('POST', `/api/scenes/${id}/activate`, null);
+}
+
+// initial + periodic
+refreshState();
+refreshSensors();
+setInterval(refreshState, 3000);
+setInterval(refreshSensors, 2000);
+log('页面已加载');
+</script>
+</body>
+</html>

@@ -781,6 +781,7 @@ class HomeRepository extends ChangeNotifier {
     _wsSub?.cancel();
     _wsSub = _api.pushStream().listen(_onPush);
     _startBlePoll();
+    _startSensorPoll();
   }
 
   void _ingestSnapshot(SnapshotWire snap) {
@@ -1130,6 +1131,43 @@ class HomeRepository extends ChangeNotifier {
     await _api.activateScene(id);
   }
 
+  // ---- EC200U sensor data polling ----
+  Timer? _sensorPollTimer;
+  Map<String, dynamic> _sensorData = {};
+  String? _asrText;
+  bool get hasSensorData => _sensorData['ts'] != null && (_sensorData['ts'] as num) > 0;
+  Map<String, dynamic> get sensorData => _sensorData;
+  double? get sensorLat => (_sensorData['lat'] as num?)?.toDouble();
+  double? get sensorLon => (_sensorData['lon'] as num?)?.toDouble();
+  double? get sensorTemp => (_sensorData['temp'] as num?)?.toDouble();
+  double? get sensorHumi => (_sensorData['humi'] as num?)?.toDouble();
+  double? get sensorAlt => (_sensorData['alt'] as num?)?.toDouble();
+  double? get sensorSpeed => (_sensorData['spd'] as num?)?.toDouble();
+  int? get sensorSats => (_sensorData['sats'] as num?)?.toInt();
+  double get sensorAx => ((_sensorData['ax'] as num?) ?? 0).toDouble();
+  double get sensorAy => ((_sensorData['ay'] as num?) ?? 0).toDouble();
+  double get sensorAz => ((_sensorData['az'] as num?) ?? 0).toDouble();
+  int get sensorLdr => ((_sensorData['ldr'] as num?) ?? 0).toInt();
+  String? get asrText => _asrText;
+
+  void _startSensorPoll() {
+    _sensorPollTimer?.cancel();
+    _sensorPollTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      try {
+        final data = await _api.getSensorLatest();
+        final changed = data['ts'] != _sensorData['ts'];
+        _sensorData = data;
+        // Also poll ASR
+        final asr = await _api.getAsrLatest();
+        final newText = asr['text']?.toString();
+        if (newText != null && newText.isNotEmpty && newText != _asrText) {
+          _asrText = newText;
+        }
+        if (changed) notifyListeners();
+      } catch (_) {}
+    });
+  }
+
   // ---- BLE bridge polling ----
   Timer? _blePollTimer;
   bool _bleConnected = false;
@@ -1187,6 +1225,7 @@ class HomeRepository extends ChangeNotifier {
   @override
   void dispose() {
     _wsSub?.cancel();
+    _sensorPollTimer?.cancel();
     _blePollTimer?.cancel();
     _bleConnectionStream.close();
     _activityStream.close();

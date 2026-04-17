@@ -1,0 +1,13 @@
+[Unit]
+Description=Smart Home cloud bridge (Pi5 <-> 106.126.2.127)
+After=network.target
+
+[Service]
+Type=simple
+User=huye
+ExecStart=/usr/bin/python3 /opt/smart-home-backend/cloud_bridge.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

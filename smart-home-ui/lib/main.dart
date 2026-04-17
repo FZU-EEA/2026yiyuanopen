@@ -1153,6 +1153,8 @@ class _RoomView extends StatelessWidget {
             _FavoritesRow(repo: repo, onLongPress: onDeviceTap),
             const SizedBox(height: 12),
           ],
+          _Ec200uPanel(repo: repo),
+          const SizedBox(height: 12),
           _AqAdviceBar(telemetry: telemetry),
           _SensorStrip(telemetry: telemetry),
           const SizedBox(height: 14),
@@ -6840,6 +6842,194 @@ class _TodoListState extends State<_TodoList> {
               ),
             ),
       ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _Ec200uPanel — compact sensor + GPS data from the EC200U module
+// via the Pi5 upload_server (:5000/data/latest). Polls every 2s.
+// ---------------------------------------------------------------------------
+
+class _Ec200uPanel extends StatelessWidget {
+  const _Ec200uPanel({required this.repo});
+  final HomeRepository repo;
+
+  @override
+  Widget build(BuildContext context) {
+    final has = repo.hasSensorData;
+    final lat = repo.sensorLat;
+    final lon = repo.sensorLon;
+    final temp = repo.sensorTemp;
+    final humi = repo.sensorHumi;
+    final alt = repo.sensorAlt;
+    final spd = repo.sensorSpeed;
+    final sats = repo.sensorSats;
+    final ax = repo.sensorAx;
+    final ay = repo.sensorAy;
+    final az = repo.sensorAz;
+    final ldr = repo.sensorLdr;
+    final asr = repo.asrText;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.glassCard,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.sidebarBorder, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: has
+                      ? const Color(0xFF34C759).withOpacity(0.18)
+                      : AppColors.text4.withOpacity(0.15),
+                ),
+                child: Icon(
+                  Icons.satellite_alt,
+                  size: 18,
+                  color: has ? const Color(0xFF34C759) : AppColors.text4,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'EC200U 采集终端',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.text1,
+                      ),
+                    ),
+                    Text(
+                      has ? '数据接收中' : '等待数据...',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: has ? AppColors.text3 : AppColors.text4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (asr != null && asr.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.warm.withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.mic, size: 12, color: AppColors.warm),
+                      const SizedBox(width: 4),
+                      Text(
+                        asr.length > 12 ? '${asr.substring(0, 12)}...' : asr,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.warm,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          if (has) ...[
+            const SizedBox(height: 12),
+            // GPS row
+            if (lat != null && lon != null)
+              _SensorRow(
+                icon: Icons.location_on,
+                color: const Color(0xFF34C759),
+                label: '${lat.toStringAsFixed(5)}N, ${lon.toStringAsFixed(5)}E',
+                trailing: sats != null ? '${sats}星' : null,
+              ),
+            if (alt != null || spd != null)
+              _SensorRow(
+                icon: Icons.terrain,
+                color: AppColors.teal,
+                label: '${alt?.toStringAsFixed(0) ?? "-"}m'
+                    '  ${spd?.toStringAsFixed(1) ?? "-"} km/h',
+              ),
+            // Environment
+            if (temp != null || humi != null)
+              _SensorRow(
+                icon: Icons.thermostat,
+                color: AppColors.warm,
+                label: '${temp?.toStringAsFixed(1) ?? "-"}°C'
+                    '  ${humi?.toStringAsFixed(0) ?? "-"}%',
+                trailing: 'LDR:$ldr',
+              ),
+            // Accelerometer
+            _SensorRow(
+              icon: Icons.vibration,
+              color: const Color(0xFF5B8DEF),
+              label: 'X${ax.toStringAsFixed(1)}'
+                  ' Y${ay.toStringAsFixed(1)}'
+                  ' Z${az.toStringAsFixed(1)}',
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SensorRow extends StatelessWidget {
+  const _SensorRow({
+    required this.icon,
+    required this.color,
+    required this.label,
+    this.trailing,
+  });
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.text1,
+                fontFeatures: [ui.FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          if (trailing != null)
+            Text(
+              trailing!,
+              style: const TextStyle(
+                fontSize: 10,
+                color: AppColors.text4,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
