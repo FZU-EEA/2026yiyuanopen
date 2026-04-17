@@ -1,0 +1,16 @@
+[Unit]
+Description=UniKnect upload server (EC200U + board bridge)
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/uniknect/pi
+ExecStart=/usr/bin/python3 /opt/uniknect/pi/upload_server.py
+Restart=on-failure
+RestartSec=3
+StandardOutput=append:/var/log/uniknect-upload.log
+StandardError=append:/var/log/uniknect-upload.log
+
+[Install]
+WantedBy=multi-user.target

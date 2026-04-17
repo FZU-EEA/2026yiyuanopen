@@ -552,7 +552,8 @@ function renderFavorites(){
     host.innerHTML = '<div style="color:var(--text4);font-size:13px">（无收藏设备）</div>';
     return;
   }
-  host.innerHTML = favs.map(fid => {
+  host.innerHTML = favs.map(f => {
+    const fid = typeof f === 'string' ? f : f?.deviceId;
     const d = allDevs.find(x => x.id === fid);
     if(!d) return '';
     return `<div class="glass fav-tile${d.on?' on':''}" data-dev="${d.id}">
@@ -594,9 +595,15 @@ function sum(arr, k){ return arr.map(x=>x?.[k]).filter(v=>typeof v==='number').r
 function renderSensors(){
   const t = state.telemetry || {};
   let agg = null;
-  if(t.temperature != null) agg = t;
-  else {
-    const rooms = Object.values(t).filter(v => v && typeof v === 'object');
+  if(t.temperature != null) {
+    agg = t;
+  } else {
+    // telemetry shape on Pi5: { rooms: { living:{...}, bedroom:{...} }, weather:{} }
+    const perRoom = (t.rooms && typeof t.rooms === 'object') ? Object.values(t.rooms) : [];
+    // fallback: telemetry might be directly { living:{...}, bedroom:{...} }
+    const rooms = perRoom.length
+      ? perRoom
+      : Object.values(t).filter(v => v && typeof v === 'object' && v.temperature !== undefined);
     if(rooms.length){
       agg = {
         temperature: avg(rooms, 'temperature'),
