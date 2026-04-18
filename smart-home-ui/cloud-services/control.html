@@ -732,8 +732,35 @@ async function refreshEc(){
 
 refreshState();
 refreshEc();
-setInterval(refreshState, 1300);
-setInterval(refreshEc,    2000);
+
+/* Server-Sent Events for instant push from cloud.
+ * When the Pi5 bridge pushes state, the cloud emits an SSE 'state'
+ * event → we refreshState() immediately. No poll delay. */
+let _sse = null;
+let _ssePollFallback = null;
+function connectSSE(){
+  try{ if(_sse) _sse.close(); }catch(e){}
+  _sse = new EventSource('/api/board/events');
+  _sse.addEventListener('state', () => { refreshState(); });
+  _sse.onopen = () => {
+    log('✓', 'SSE 已连接', 'ok');
+    // Stop fallback polling when SSE is live
+    if(_ssePollFallback){ clearInterval(_ssePollFallback); _ssePollFallback = null; }
+  };
+  _sse.onerror = () => {
+    // If SSE drops, spin up polling fallback until it reconnects
+    if(!_ssePollFallback){
+      _ssePollFallback = setInterval(refreshState, 2000);
+      log('⚠', 'SSE 断线，回退到轮询', 'err');
+    }
+    // EventSource auto-retries, but force it after 5s
+    setTimeout(()=>connectSSE(), 5000);
+  };
+}
+connectSSE();
+// Low-frequency safety-net poll — catches state even if SSE silent
+setInterval(refreshState, 8000);
+setInterval(refreshEc, 2000);
 log('✓', '界面已加载', 'ok');
 </script>
 </body>
