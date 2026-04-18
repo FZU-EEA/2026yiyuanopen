@@ -15,10 +15,14 @@ export component CameraDialog inherits Rectangle {
 
     callback closed();
 
+    // Mount animation — scrim fade + frame rise-in.
+    property <float> mount-t: 0;
+    init => { mount-t = 1; }
+    animate mount-t { duration: 240ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
     visible: show-flag;
     background: rgba(0,0,0,0.85);
-    opacity: show-flag ? 1.0 : 0.0;
-    animate opacity { duration: 240ms; easing: ease-out; }
+    opacity: mount-t;
 
     TouchArea {
         width: 100%;
@@ -31,7 +35,8 @@ export component CameraDialog inherits Rectangle {
         width: min(parent.width - 80px, (parent.height - 80px) * 4 / 3);
         height: self.width * 3 / 4;
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: (parent.height - self.height) / 2 + (1 - mount-t) * 16px;
+        opacity: mount-t;
         border-radius: Theme.r-lg;
         background: Theme.glass-card-strong;
         clip: true;

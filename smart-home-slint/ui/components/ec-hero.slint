@@ -1,6 +1,10 @@
 import { Theme } from "../theme.slint";
 import { GlassCard } from "glass-card.slint";
 
+// EcHero — matches Flutter _Ec200uPanel (main.dart ~6854).
+// Compact inline rows (not a 2×2 grid) — total height ~170px vs 242px
+// of the old grid layout. Saves ~70px of vertical budget in the home
+// tab, which the device Flickable reclaims for scrolling.
 export struct EcMetric {
     label: string,
     value: string,
@@ -14,26 +18,24 @@ export component EcHero inherits GlassCard {
     in property <[EcMetric]> metrics;
 
     VerticalLayout {
-        padding: 22px;
-        spacing: 16px;
+        padding: 16px;
+        spacing: 10px;
 
+        // -------- Header row: badge + title + optional ASR pill --------
         HorizontalLayout {
-            spacing: 14px;
+            spacing: 10px;
             alignment: start;
 
             Rectangle {
-                width: 44px;
-                height: 44px;
-                border-radius: 13px;
-                // Flat tint instead of gradient+shadow — those cost 2
-                // extra pixel passes on Mali and the icon reads fine
-                // against the hero's glass background.
-                background: rgba(52,199,89,0.22);
+                width: 36px; height: 36px; border-radius: 18px;
+                background: has-data
+                    ? rgba(52, 199, 89, 0.18)
+                    : rgba(174, 174, 178, 0.15);
                 Text {
-                    text: "\u{f322}";            // satellite_alt
+                    text: "\u{f322}";  // satellite_alt
                     font-family: "Material Icons";
-                    font-size: 22px;
-                    color: Theme.green;
+                    font-size: 18px;
+                    color: has-data ? Theme.green : Theme.text4;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -41,39 +43,40 @@ export component EcHero inherits GlassCard {
 
             VerticalLayout {
                 horizontal-stretch: 1;
-                spacing: 2px;
+                alignment: center;
+                spacing: 0;
                 Text {
                     text: "EC200U 采集终端";
-                    font-size: 17px;
+                    font-size: 14px;
                     font-weight: 700;
                     color: Theme.text1;
                 }
                 Text {
                     text: has-data ? "数据接收中" : "等待数据...";
-                    font-size: 11.5px;
-                    color: Theme.text3;
+                    font-size: 11px;
+                    color: has-data ? Theme.text3 : Theme.text4;
                 }
             }
 
             if (asr-text != "") : Rectangle {
-                height: 28px;
-                border-radius: Theme.r-pill;
-                background: rgba(255,149,0,0.18);
+                horizontal-stretch: 0;
+                height: 22px;
+                border-radius: 8px;
+                background: Theme.warm.with-alpha(0.18);
+                y: (parent.height - self.height) / 2;
                 HorizontalLayout {
-                    padding: 6px;
-                    padding-left: 14px;
-                    padding-right: 14px;
-                    spacing: 6px;
+                    padding-left: 8px; padding-right: 8px;
+                    spacing: 4px;
                     Text {
-                        text: "\u{e3c9}";        // mic
+                        text: "\u{e3c9}";  // mic
                         font-family: "Material Icons";
-                        vertical-alignment: center;
-                        font-size: 13px;
+                        font-size: 10px;
                         color: Theme.warm;
+                        vertical-alignment: center;
                     }
                     Text {
                         text: asr-text;
-                        font-size: 11.5px;
+                        font-size: 10px;
                         font-weight: 600;
                         color: Theme.warm;
                         vertical-alignment: center;
@@ -83,52 +86,39 @@ export component EcHero inherits GlassCard {
             }
         }
 
-        // Metrics grid 2x2
-        GridLayout {
-            spacing: 10px;
-            for m[i] in metrics : Rectangle {
-                col: mod(i, 2);
-                row: floor(i / 2);
-                height: 64px;
-                border-radius: Theme.r-md;
-                background: rgba(0,0,0,0.03);
-                border-width: 1px;
-                border-color: Theme.separator;
-                HorizontalLayout {
-                    padding: 14px;
-                    spacing: 12px;
-                    alignment: start;
-                    Rectangle {
-                        width: 34px;
-                        height: 34px;
-                        border-radius: 10px;
-                        background: m.accent.with-alpha(0.18);
-                        Text {
-                            text: m.icon;
-                            font-family: "Material Icons";
-                            font-size: 16px;
-                            color: m.accent;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 2px;
-                        Text {
-                            text: m.label;
-                            font-size: 10px;
-                            color: Theme.text4;
-                            letter-spacing: 1px;
-                        }
-                        Text {
-                            text: m.value;
-                            font-size: 14px;
-                            font-weight: 700;
-                            color: Theme.text1;
-                        }
-                    }
-                }
+        // -------- Inline sensor rows (Flutter _SensorRow style) --------
+        // 4 rows of icon + label + value, each ~22px tall. Total ~106px.
+        for m[i] in metrics : HorizontalLayout {
+            height: 22px;
+            spacing: 8px;
+            alignment: start;
+
+            Text {
+                horizontal-stretch: 0;
+                width: 16px;
+                text: m.icon;
+                font-family: "Material Icons";
+                font-size: 14px;
+                color: m.accent;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 0;
+                width: 68px;
+                text: m.label;
+                font-size: 11px;
+                color: Theme.text4;
+                vertical-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: m.value;
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.text1;
+                vertical-alignment: center;
+                overflow: elide;
             }
         }
     }

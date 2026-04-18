@@ -11,7 +11,7 @@ mod models;
 use api::Api;
 use icons::{
     activity_icon_name, automation_icon_name, device_type_to_icon_name, icon_char,
-    motion_kind_icon_name, room_icon_name, scene_icon_name,
+    motion_kind_icon_name, room_icon_name, scene_icon_name, weather_icon_for,
 };
 use models::State;
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
@@ -273,6 +273,32 @@ thread_local! {
         std::cell::RefCell::new(slint::Timer::default());
 }
 
+/// Populate `current-room-name`, `current-on-count`, `current-total-count`,
+/// `current-devices` from the given state snapshot and active-room id.
+/// Factored out so the `room-selected` callback can re-derive the device
+/// list instantly (without waiting for the next WS-triggered fetch).
+fn update_current_room_ui(ui: &AppWindow, s: &State, active_id: &str) {
+    if let Some(room) = s.rooms.iter().find(|r| r.id == active_id) {
+        ui.set_current_room_name(SharedString::from(room.name.as_str()));
+        ui.set_current_on_count(room.devices.iter().filter(|d| d.on).count() as i32);
+        ui.set_current_total_count(room.devices.len() as i32);
+        let devs: Vec<DeviceData> = room
+            .devices
+            .iter()
+            .map(|d| DeviceData {
+                id: SharedString::from(d.id.as_str()),
+                name: SharedString::from(d.name.as_str()),
+                icon: glyph(dev_icon(&d.r#type, &d.id)),
+                is_on: d.on,
+                value: d.value as f32,
+                unit: SharedString::from(d.unit.as_str()),
+                value_label: SharedString::from(dev_value_label(d)),
+            })
+            .collect();
+        ui.set_current_devices(ModelRc::new(VecModel::from(devs)));
+    }
+}
+
 fn apply_state(
     ui: &AppWindow,
     s: &State,
@@ -341,26 +367,7 @@ fn apply_state(
         ui.get_active_room_id().to_string()
     };
     ui.set_active_room_id(SharedString::from(active_id.as_str()));
-
-    if let Some(room) = s.rooms.iter().find(|r| r.id == active_id) {
-        ui.set_current_room_name(SharedString::from(room.name.as_str()));
-        ui.set_current_on_count(room.devices.iter().filter(|d| d.on).count() as i32);
-        ui.set_current_total_count(room.devices.len() as i32);
-        let devs: Vec<DeviceData> = room
-            .devices
-            .iter()
-            .map(|d| DeviceData {
-                id: SharedString::from(d.id.as_str()),
-                name: SharedString::from(d.name.as_str()),
-                icon: glyph(dev_icon(&d.r#type, &d.id)),
-                is_on: d.on,
-                value: d.value as f32,
-                unit: SharedString::from(d.unit.as_str()),
-                value_label: SharedString::from(dev_value_label(d)),
-            })
-            .collect();
-        ui.set_current_devices(ModelRc::new(VecModel::from(devs)));
-    }
+    update_current_room_ui(ui, s, &active_id);
 
     // ---- favorites ----
     let all_devs: Vec<&models::Device> =
@@ -808,6 +815,16 @@ fn time_of_day_color(hour: u32) -> Color {
     }
 }
 
+fn current_hour() -> u32 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let local = secs + 8 * 3600; // UTC+8
+    ((local % 86400) / 3600) as u32
+}
+
 fn greeting_for(hour: u32) -> &'static str {
     match hour {
         0..=5 => "夜深了",
@@ -926,6 +943,9 @@ fn update_lock_hero_and_aq(ui: &AppWindow, s: &State) {
     let n = s.telemetry.rooms.len().max(1) as f64;
     let temp_avg = s.telemetry.rooms.iter().map(|r| r.temperature).sum::<f64>() / n;
     let power_sum = s.telemetry.rooms.iter().map(|r| r.power_w).sum::<f64>();
+    let avg_humi = s.telemetry.rooms.iter().map(|r| r.humidity).sum::<f64>() / n;
+    let avg_comfort =
+        s.telemetry.rooms.iter().map(|r| r.comfort_score).sum::<f64>() / n;
     let active_devices: i32 = s
         .rooms
         .iter()
@@ -940,13 +960,81 @@ fn update_lock_hero_and_aq(ui: &AppWindow, s: &State) {
     ui.set_lock_active_devices_text(SharedString::from(format!("{}", active_devices)));
     ui.set_lock_pm25_text(SharedString::from(pm_text));
 
+    // Briefing card — mirrors Flutter _BriefingCard.highlights.
+    // Backend has no weather endpoint, so outdoor condition / rain
+    // chance are omitted; we show indoor summary + comfort instead.
+    let aq_label = if avg_humi < 40.0 {
+        "空气干燥"
+    } else if avg_humi > 70.0 {
+        "空气偏湿"
+    } else {
+        "空气适宜"
+    };
+    let highlights = format!(
+        "室内 {}°C  ·  {}  ·  {} 设备运行",
+        (temp_avg as i64), aq_label, active_devices
+    );
+    ui.set_lock_briefing_highlights(SharedString::from(highlights));
+
+    // Period label — Flutter _BriefingCard._periodLabel.
+    let hh = current_hour();
+    let period = match hh {
+        0..=4 => "凌晨",
+        5..=8 => "清晨",
+        9..=11 => "上午",
+        12..=13 => "正午",
+        14..=17 => "下午",
+        18..=21 => "傍晚",
+        _ => "深夜",
+    };
+    ui.set_lock_period_label(SharedString::from(period));
+
+    // ---- Weather Hero Card ----
+    // When telemetry.weather is present, populate the formatted strings
+    // + per-day forecast model. Otherwise flip `available: false` so
+    // the card and its space collapse.
+    if let Some(w) = s.telemetry.weather.as_ref() {
+        ui.set_lock_weather_available(true);
+        ui.set_lock_weather_condition(SharedString::from(w.condition.as_str()));
+        ui.set_lock_weather_temp_text(SharedString::from(format!(
+            "{}°",
+            w.temperature.round() as i64
+        )));
+        ui.set_lock_weather_icon_char(glyph(weather_icon_for(&w.condition)));
+        ui.set_lock_weather_humi_text(SharedString::from(format!(
+            "湿度 {}%",
+            w.humidity.round() as i64
+        )));
+        ui.set_lock_weather_aqi_text(SharedString::from(if w.aqi_label.is_empty() {
+            format!("AQI {}", w.aqi)
+        } else {
+            format!("AQI {} {}", w.aqi, w.aqi_label)
+        }));
+
+        let days: Vec<WeatherDayData> = w
+            .forecast
+            .iter()
+            .map(|d| WeatherDayData {
+                label: SharedString::from(d.label.as_str()),
+                high_text: SharedString::from(format!("{}°", d.high.round() as i64)),
+                low_text: SharedString::from(format!("{}°", d.low.round() as i64)),
+                icon_char: glyph(weather_icon_for(&d.condition)),
+                pop: d.pop as i32,
+            })
+            .collect();
+        ui.set_lock_weather_forecast(ModelRc::new(VecModel::from(days)));
+    } else {
+        ui.set_lock_weather_available(false);
+        ui.set_lock_weather_forecast(ModelRc::new(VecModel::from(Vec::<WeatherDayData>::new())));
+    }
+
+    // hour-night flag drives the constellation dots.
+    ui.set_lock_hour_night(hh >= 20 || hh < 5);
+
     // AQ advice bar — simple comfort heuristic using temperature /
     // humidity since pm2.5/co2/voc aren't exposed by the Python
     // backend's RoomTelemetry shape. Priority: high humidity > low
     // comfort score. Empty message hides the bar.
-    let avg_humi = s.telemetry.rooms.iter().map(|r| r.humidity).sum::<f64>() / n;
-    let avg_comfort =
-        s.telemetry.rooms.iter().map(|r| r.comfort_score).sum::<f64>() / n;
 
     if avg_humi >= 75.0 {
         ui.set_aq_icon_char(glyph(icon_char("water_drop_outlined")));
@@ -992,6 +1080,11 @@ fn init_bottom_nav(ui: &AppWindow) {
             icon_char: glyph(icon_char("shield_outlined")),
         },
         BottomNavItem {
+            id: SharedString::from("sensor"),
+            name: SharedString::from("采集"),
+            icon_char: glyph(icon_char("satellite_alt")),
+        },
+        BottomNavItem {
             id: SharedString::from("settings"),
             name: SharedString::from("设置"),
             icon_char: glyph(icon_char("settings_outlined")),
@@ -1031,9 +1124,17 @@ fn main() -> anyhow::Result<()> {
     let last_doorbell_id: Arc<Mutex<i64>> = Arc::new(Mutex::new(0));
     // Track last user-interaction instant for idle detection.
     let last_interaction: Arc<Mutex<Instant>> = Arc::new(Mutex::new(Instant::now()));
+    // Latest snapshot cache — lets room-selected re-derive current-devices
+    // instantly without waiting for the next backend push.
+    let last_state: Arc<Mutex<Option<models::State>>> = Arc::new(Mutex::new(None));
     // MJPEG cancel flag for the doorbell overlay — separate from the
     // camera-dialog one so opening/closing one doesn't kill the other.
     let doorbell_cam_cancel: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+    // MJPEG cancel flag for the security-tab embedded camera. Starts
+    // when the user flips to the security tab; stops when they flip
+    // away. Separate from camera_cancel (camera-dialog) and
+    // doorbell_cam_cancel (overlay) so their lifecycles don't interfere.
+    let security_cam_cancel: Arc<AtomicBool> = Arc::new(AtomicBool::new(true));
     // Idle-secs threshold — overridable via env.
     let idle_secs: u64 = std::env::var("IDLE_SECS")
         .ok()
@@ -1110,10 +1211,41 @@ fn main() -> anyhow::Result<()> {
     {
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         let last_interaction = last_interaction.clone();
+        // Tab-aware MJPEG lifecycle: start the embedded security-tab
+        // camera stream on entry, cancel it on exit. Uses the same
+        // `camera_frame` / `camera_online` properties as the camera
+        // dialog; if both are active simultaneously they share the
+        // property with last-writer-wins semantics (acceptable — each
+        // task reads from the same `/stream` endpoint).
+        let api_cb = api.clone();
+        let h_cb = rt_handle.clone();
+        let sec_cancel = security_cam_cancel.clone();
         ui.on_tab_changed(move |id| {
             *last_interaction.lock().unwrap() = Instant::now();
             if let Some(ui) = ui_weak.upgrade() {
+                let id_str = id.to_string();
                 ui.set_active_tab(id);
+                if id_str == "security" {
+                    // Only spawn a task if the previous one has
+                    // already been cancelled (or was never started).
+                    // `load(Relaxed) == true` means cancelled/idle.
+                    if sec_cancel.load(Ordering::Relaxed) {
+                        sec_cancel.store(false, Ordering::Relaxed);
+                        let url = api_cb.cam_url().to_string();
+                        let ui_weak_t = ui_weak.clone();
+                        let c = sec_cancel.clone();
+                        h_cb.spawn(async move {
+                            camera::run_mjpeg(url, ui_weak_t, c).await;
+                        });
+                    }
+                } else {
+                    // Leaving the security tab — tell the task to
+                    // stop at its next cancel-check and flip the
+                    // online flag off so a re-entry paints "offline"
+                    // until the first frame lands.
+                    sec_cancel.store(true, Ordering::Relaxed);
+                    ui.set_camera_online(false);
+                }
             }
         });
     }
@@ -1121,10 +1253,18 @@ fn main() -> anyhow::Result<()> {
     {
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         let last_interaction = last_interaction.clone();
+        let last_state_cb = last_state.clone();
         ui.on_room_selected(move |id| {
             *last_interaction.lock().unwrap() = Instant::now();
             if let Some(ui) = ui_weak.upgrade() {
+                let id_str = id.to_string();
                 ui.set_active_room_id(id);
+                // Re-derive current-devices / name / counts from the
+                // cached snapshot immediately — without this, the home
+                // tab wouldn't update until the next /api/state push.
+                if let Some(s) = last_state_cb.lock().unwrap().as_ref() {
+                    update_current_room_ui(&ui, s, &id_str);
+                }
             }
         });
     }
@@ -1744,6 +1884,7 @@ fn main() -> anyhow::Result<()> {
         let doorbell_cancel = doorbell_cam_cancel.clone();
         let cam_url = api.cam_url().to_string();
         let rt_handle_inner = rt_handle.clone();
+        let last_state_inner = last_state.clone();
         rt.spawn(async move {
             let _ = tx.send(()).await;
             while rx.recv().await.is_some() {
@@ -1755,6 +1896,7 @@ fn main() -> anyhow::Result<()> {
                         let doorbell_cancel_inner = doorbell_cancel.clone();
                         let cam_url_inner = cam_url.clone();
                         let rt_handle_cb = rt_handle_inner.clone();
+                        let last_state_cb = last_state_inner.clone();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(ui) = ui_weak_outer.upgrade() {
                                 let ui_weak_for_cb = ui.as_weak();
@@ -1806,6 +1948,9 @@ fn main() -> anyhow::Result<()> {
                                     &last_doorbell_id,
                                     &on_new_doorbell,
                                 );
+                                // Cache for room-selected callback to
+                                // re-derive current-devices instantly.
+                                *last_state_cb.lock().unwrap() = Some(state);
                             }
                         });
                     }

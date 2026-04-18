@@ -27,11 +27,15 @@ export component TimerSheet inherits Rectangle {
         }
     }
 
+    // Mount animation — scrim fade + sheet slide up from below.
+    property <float> mount-t: 0;
+    init => { mount-t = 1; }
+    animate mount-t { duration: 280ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
     // Full-screen scrim (tap to dismiss).
     visible: show-flag;
     background: rgba(0,0,0,0.5);
-    opacity: show-flag ? 1.0 : 0.0;
-    animate opacity { duration: 260ms; easing: ease-out; }
+    opacity: mount-t;
 
     scrim-ta := TouchArea {
         width: 100%;
@@ -44,8 +48,8 @@ export component TimerSheet inherits Rectangle {
         width: parent.width - 40px;
         height: 340px;
         x: 20px;
-        y: parent.height - self.height - 20px;
-        animate y { duration: 300ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        y: parent.height - self.height - 20px + (1 - mount-t) * 120px;
+        opacity: mount-t;
 
         // Block scrim clicks from passing through.
         inner-ta := TouchArea { }

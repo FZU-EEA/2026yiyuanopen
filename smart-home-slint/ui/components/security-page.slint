@@ -57,6 +57,13 @@ component ModeTile inherits Rectangle {
 export component SecurityPage inherits Rectangle {
     in property <string> security-mode: "disarm";
     in property <[MotionEventData]> motion-events: [];
+    // Live MJPEG frame from the security tab's camera task (fed by
+    // `camera::run_mjpeg` when the user is on this tab). `camera-online`
+    // toggles the offline placeholder; `camera-label` is the small
+    // caption in the bottom-left of the card.
+    in property <image> camera-frame;
+    in property <bool> camera-online: false;
+    in property <string> camera-label: "客厅摄像头";
     callback mode-selected(string);
 
     // Description helper matches Flutter _modeDescriptionFor().
@@ -161,55 +168,186 @@ export component SecurityPage inherits Rectangle {
             }
         }
 
-        // Motion feed — cache the outer card; the row list invalidates
-        // only when a new motion event arrives.
-        GlassCard {
-            cache-rendering-hint: true;
+        // Bottom row — camera card (LEFT 60%) + motion feed (RIGHT 40%).
+        // Mirrors Flutter `_SecurityPage` layout where `_CameraCardBig`
+        // sits side-by-side with the motion feed under the mode tiles.
+        HorizontalLayout {
             vertical-stretch: 1;
-            VerticalLayout {
-                padding: 18px;
-                spacing: 10px;
-                Text {
-                    text: "最近警报";
-                    font-size: 15px;
-                    font-weight: 700;
-                    color: Theme.text1;
-                }
-                Text {
-                    text: motion-events.length + " 条事件";
-                    font-size: 11.5px;
-                    color: Theme.text3;
-                }
-                Rectangle { height: 1px; background: Theme.glass-stroke; }
+            spacing: 12px;
 
-                Flickable {
-                    horizontal-stretch: 1;
-                    vertical-stretch: 1;
-                    viewport-height: feed-col.preferred-height;
-                    feed-col := VerticalLayout {
-                        spacing: 2px;
-                        if (motion-events.length == 0) : Rectangle {
-                            height: 80px;
-                            Text {
-                                text: "暂无警报";
-                                font-size: 12.5px;
-                                color: Theme.text3;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
+            // Camera card — Image fills the card, placeholder is shown
+            // only when offline, LIVE/OFFLINE badge pinned top-left.
+            GlassCard {
+                // Only the chrome (badge + label) caches. The Image
+                // below is repainted every frame naturally — that's
+                // the hot path and caching it would pin a stale frame.
+                cache-rendering-hint: true;
+                horizontal-stretch: 6;
+                vertical-stretch: 1;
+                clip: true;
+                radius: 20px;
+
+                // The MJPEG frame fills the whole card.
+                Image {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    source: camera-frame;
+                    image-fit: cover;
+                }
+
+                // Offline placeholder — covers the whole card with the
+                // same translucent pill used elsewhere, centered icon
+                // + label. Only shown when NOT online.
+                if (!camera-online) : Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    background: Theme.pill-off.with-alpha(0.92);
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Text {
+                            text: "\u{f48b}";  // videocam_off_outlined
+                            font-family: "Material Icons";
+                            font-size: 56px;
+                            color: Theme.text4;
+                            horizontal-alignment: center;
                         }
-                        for e[i] in motion-events : ActivityRow {
-                            title: e.kind == "doorbell"
-                                ? "门铃 · " + e.room
-                                : e.kind == "door_open"
-                                ? "门窗 · " + e.room + " " + e.zone
-                                : "移动 · " + e.room + " " + e.zone;
-                            subtitle: e.zone;
-                            relative-time: e.relative-time;
-                            icon-emoji: e.icon-emoji;
-                            accent: e.kind == "doorbell"
-                                ? Theme.warm
-                                : (e.kind == "door_open" ? Theme.rose : Theme.accent);
+                        Text {
+                            text: "摄像头离线";
+                            font-size: 13px;
+                            color: Theme.text3;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                // Top gradient overlay for LIVE badge readability —
+                // small 42px strip only, avoids fullscreen gradient
+                // cost on Mali G52.
+                if (camera-online) : Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: 42px;
+                    background: @linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0) 100%);
+                }
+
+                // LIVE / OFFLINE badge — top-left corner, always visible.
+                Rectangle {
+                    x: 14px;
+                    y: 12px;
+                    height: 22px;
+                    min-width: 58px;
+                    border-radius: 6px;
+                    background: (camera-online ? Theme.green : Theme.text4).with-alpha(0.22);
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        padding-top: 3px;
+                        padding-bottom: 3px;
+                        spacing: 5px;
+                        Rectangle {
+                            width: 6px;
+                            height: 6px;
+                            border-radius: 3px;
+                            background: camera-online ? Theme.green : Theme.text4;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Text {
+                            text: camera-online ? "LIVE" : "OFFLINE";
+                            font-size: 10px;
+                            font-weight: 700;
+                            color: camera-online ? Theme.green : Theme.text4;
+                            letter-spacing: 0.5px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                // Camera label — bottom-left. Only when online (no
+                // point labeling an offline card).
+                if (camera-online) : Rectangle {
+                    x: 14px;
+                    y: parent.height - 32px;
+                    width: parent.width - 28px;
+                    height: 20px;
+                    background: transparent;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 6px;
+                        Text {
+                            text: "\u{f48c}";  // videocam_outlined
+                            font-family: "Material Icons";
+                            font-size: 14px;
+                            color: white;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: camera-label;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: white;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            // Motion feed — cache the outer card; the row list invalidates
+            // only when a new motion event arrives.
+            GlassCard {
+                cache-rendering-hint: true;
+                horizontal-stretch: 4;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 10px;
+                    Text {
+                        text: "最近警报";
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: Theme.text1;
+                    }
+                    Text {
+                        text: motion-events.length + " 条事件";
+                        font-size: 11.5px;
+                        color: Theme.text3;
+                    }
+                    Rectangle { height: 1px; background: Theme.glass-stroke; }
+
+                    Flickable {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        viewport-height: feed-col.preferred-height;
+                        feed-col := VerticalLayout {
+                            spacing: 2px;
+                            if (motion-events.length == 0) : Rectangle {
+                                height: 80px;
+                                Text {
+                                    text: "暂无警报";
+                                    font-size: 12.5px;
+                                    color: Theme.text3;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            for e[i] in motion-events : ActivityRow {
+                                title: e.kind == "doorbell"
+                                    ? "门铃 · " + e.room
+                                    : e.kind == "door_open"
+                                    ? "门窗 · " + e.room + " " + e.zone
+                                    : "移动 · " + e.room + " " + e.zone;
+                                subtitle: e.zone;
+                                relative-time: e.relative-time;
+                                icon-emoji: e.icon-emoji;
+                                accent: e.kind == "doorbell"
+                                    ? Theme.warm
+                                    : (e.kind == "door_open" ? Theme.rose : Theme.accent);
+                            }
                         }
                     }
                 }

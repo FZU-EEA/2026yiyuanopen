@@ -15,7 +15,19 @@ export component DeviceCard inherits Rectangle {
     callback details-pressed();
 
     min-width: 180px;
-    min-height: 148px;
+    min-height: 120px;
+
+    // Cache the entire card's rendered output as a GPU texture. Slint
+    // invalidates it when a descendant property changes (e.g. `is-on`
+    // flipping triggers the icon-bg + toggle-track + thumb-x animations,
+    // which rebuild the cache once). In steady state — which is 99% of
+    // the time — the card is just a texture blit, saving the rasteriser
+    // a full GlassCard border-stroke + icon-box + 2 Texts + 2 buttons
+    // per frame × 9-12 visible cards on the home tab.
+    //
+    // The outer y/opacity press animation doesn't invalidate the cache
+    // because opacity + translate are composite-only ops (not raster).
+    cache-rendering-hint: true;
 
     // Layered: GlassCard (with animated tint) + content
     card := GlassCard {
@@ -44,13 +56,13 @@ export component DeviceCard inherits Rectangle {
                 height: 42px;
                 border-radius: 13px;
                 background: is-on ? rgba(0, 122, 255, 0.18) : rgba(0, 0, 0, 0.05);
-                animate background { duration: Theme.motion-mid; easing: ease-out; }
+                animate background { duration: Theme.motion-mid; easing: cubic-bezier(0.33, 1, 0.68, 1); }
                 Text {
                     text: icon;
                     font-family: "Material Icons";
                     font-size: 20px;
                     color: is-on ? Theme.accent : Theme.text3;
-                    animate color { duration: Theme.motion-mid; }
+                    animate color { duration: Theme.motion-mid; easing: cubic-bezier(0.33, 1, 0.68, 1); }
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -156,5 +168,5 @@ export component DeviceCard inherits Rectangle {
     // has no scale; these are cheap and don't trigger reflow).
     y: ta.pressed ? 2px : (ta.has-hover ? -3px : 0px);
     opacity: ta.pressed ? 0.9 : 1.0;
-    animate y, opacity { duration: 180ms; easing: ease-out; }
+    animate y, opacity { duration: 180ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
 }

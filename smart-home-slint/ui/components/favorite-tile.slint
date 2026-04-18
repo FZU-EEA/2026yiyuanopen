@@ -16,7 +16,7 @@ export component FavoriteTile inherits Rectangle {
         height: 100%;
         active: is-on;
         tint: is-on ? rgba(0,122,255,0.14) : Theme.glass-card;
-        animate tint { duration: Theme.motion-mid; }
+        animate tint { duration: Theme.motion-mid; easing: cubic-bezier(0.33, 1, 0.68, 1); }
     }
 
     VerticalLayout {
@@ -28,7 +28,7 @@ export component FavoriteTile inherits Rectangle {
             height: 36px;
             border-radius: 10px;
             background: is-on ? rgba(0,122,255,0.18) : rgba(0,0,0,0.05);
-            animate background { duration: Theme.motion-mid; }
+            animate background { duration: Theme.motion-mid; easing: cubic-bezier(0.33, 1, 0.68, 1); }
             Text {
                 text: icon;
                 font-family: "Material Icons";
@@ -36,7 +36,7 @@ export component FavoriteTile inherits Rectangle {
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 color: is-on ? Theme.accent : Theme.text3;
-                animate color { duration: Theme.motion-mid; }
+                animate color { duration: Theme.motion-mid; easing: cubic-bezier(0.33, 1, 0.68, 1); }
             }
         }
 
@@ -61,5 +61,5 @@ export component FavoriteTile inherits Rectangle {
     }
     y: ta.pressed ? 2px : (ta.has-hover ? -3px : 0px);
     opacity: ta.pressed ? 0.9 : 1.0;
-    animate y, opacity { duration: 180ms; easing: ease-out; }
+    animate y, opacity { duration: 180ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
 }

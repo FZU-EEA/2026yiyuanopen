@@ -1,36 +1,60 @@
 import { Theme } from "../theme.slint";
 
-// Lock screen / screen-saver overlay — mirrors Flutter _ScreenSaver
-// (main.dart ~4211). Layout:
+// Per-day forecast chip for the Weather Hero Card (mirrors Flutter
+// `_WeatherDay` in main.dart).
+export struct WeatherDayData {
+    label: string,        // "今天" / "明天" / "周五"
+    high-text: string,    // "22°"
+    low-text: string,     // "15°"
+    icon-char: string,    // Material Icon glyph
+    pop: int,             // rain chance 0-100
+}
+
+// Lock screen — 1:1 Flutter _ScreenSaver (main.dart ~4211).
 //
-//   • Background: three stacked solid-color Rectangles that tile the
-//     screen top/mid/bot to approximate the Flutter gradient without
-//     paying the per-pixel gradient shader cost on Mali G52.
-//   • Soft Siri-orb accent in the top-right (static, no pulse).
-//   • Header row: date + weekday + greeting (left) + wake hint (right).
-//   • Briefing card: outdoor weather + indoor temp.
-//   • Big split clock HH<blinking-colon>MM (~96px). Colon is the ONLY
-//     continuous animation — it flips a single char opacity every
-//     900ms which is essentially free.
-//   • Hero stats row: 4 Material-Icon pills (室内均温 / 实时功耗 /
-//     在线设备 / 室内 PM2.5).
-//   • Now-playing overlay (only when playing).
-//   • Wake hint at bottom: keyboard_arrow_up_rounded + "上滑唤醒",
-//     slow breathing opacity (cheap — single Text).
+// Structure:
+//   LockScreen root (STATIC at y=0, holds TouchArea — stable coord frame)
+//     └── content-wrap (animates y for enter/exit slide + finger tracking)
+//           ├── gradient background
+//           ├── Siri orb
+//           └── VerticalLayout with header / briefing / clock / pills / etc
 //
-// All text color is white (the background is a tinted ambient surface
-// per time-of-day; the Flutter version does the same).
-//
-// Performance:
-//   • No @linear-gradient, no drop-shadow-blur anywhere.
-//   • Static chrome wrapped in its own cache-rendering-hint rectangle.
-//   • Only the clock minute-text + music progress bar + colon opacity
-//     + wake-hint opacity bind to live state.
+// Why the split: TouchArea's mouse-y / pressed-y are in its local coord
+// frame. If TouchArea lives on a container whose y animates, every y
+// change shifts the coord frame, feeding back into drag-offset — causing
+// the lock screen to oscillate ("twitching"). Keeping the TouchArea on a
+// static root with the animation on an inner wrapper breaks the feedback.
 export component LockScreen inherits Rectangle {
-    in property <bool> show-flag: false;
-    // Three-stop ambient palette (top -> mid -> bot) driven from Rust
-    // via time-of-day lookup. A single `bg-color` fallback is kept for
-    // backward compat with existing Rust call sites.
+    in property <bool> visible-state: false;
+
+    // Opacity fade driver (root-level).
+    property <float> t: visible-state ? 1.0 : 0.0;
+    animate t { duration: 500ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    opacity: t;
+    visible: visible-state || t > 0.01;
+    background: transparent;
+
+    // ---- Swipe-to-dismiss gesture (static TouchArea, stable frame) ----
+    property <length> raw-delta: drag-ta.pressed
+        ? drag-ta.mouse-y - drag-ta.pressed-y
+        : 0px;
+    // Clamp: only respond to upward swipes (delta < 0).
+    property <length> drag-offset: raw-delta > 0 ? 0px : raw-delta;
+
+    drag-ta := TouchArea {
+        width: 100%; height: 100%;
+        enabled: visible-state;
+        clicked => { root.dismissed(); }
+        pointer-event(pe) => {
+            if (pe.kind == PointerEventKind.up) {
+                if (root.drag-offset < -80px) {
+                    root.dismissed();
+                }
+                // Else: content-wrap snaps back via animate y (500ms).
+            }
+        }
+    }
+
     in property <color> bg-color: #F5EEE6;
     in property <color> bg-top: #1E63A8;
     in property <color> bg-mid: #2A8FC8;
@@ -39,416 +63,680 @@ export component LockScreen inherits Rectangle {
     in property <color> accent-warm: #FFD099;
     in property <color> accent-cool: #C4D5FF;
 
-    in property <string> clock-time: "--:--";
     in property <string> clock-hour: "--";
     in property <string> clock-minute: "--";
     in property <string> clock-date: "—";
     in property <string> weekday-label: "";
     in property <string> greeting: "你好";
+    in property <string> period-label: "今日";
 
-    // Hero stats (pre-formatted strings from Rust).
     in property <string> avg-temp-text: "—°";
     in property <string> power-text: "— W";
     in property <string> active-devices-text: "—";
     in property <string> pm25-text: "—";
-
     in property <float> indoor-temp: 0;
-    in property <string> outdoor-text: "—°C";
-    in property <string> aqi-text: "AQI —";
+    in property <string> briefing-highlights: "";
+
     in property <string> music-title: "";
     in property <string> music-artist: "";
     in property <float> music-progress: 0;
     in property <bool> music-playing: false;
+    in property <color> music-cover-color: #5B8DEF;
+
+    // ---- Weather Hero Card ----
+    // Only rendered when weather-available is true; when absent the
+    // spacer above naturally pushes the now-playing + wake-hint down.
+    in property <bool> weather-available: false;
+    in property <string> weather-condition: "—";
+    in property <string> weather-temp-text: "—°";
+    in property <string> weather-icon-char: "\u{f4bc}";
+    in property <string> weather-humi-text: "湿度 —";
+    in property <string> weather-aqi-text: "AQI —";
+    in property <[WeatherDayData]> forecast: [];
+
+    // True when hour >= 20 || hour < 5 — used to render a subtle
+    // constellation of static dots over the EVENING/NIGHT palettes.
+    in property <bool> hour-night: false;
 
     callback dismissed();
 
-    visible: show-flag;
-    opacity: show-flag ? 1.0 : 0.0;
-    animate opacity { duration: 250ms; easing: ease-out; }
-
-    // Fallback solid behind the three bands so any gap never shows
-    // the app under the lock screen.
-    background: bg-mid;
-    animate background { duration: 2000ms; easing: ease-in-out; }
-
-    // Three stacked solid bands approximate the Flutter vertical
-    // gradient. No fragment shader work.
-    Rectangle { x: 0; y: 0; width: parent.width; height: parent.height * 35%;
-        background: bg-top; animate background { duration: 2000ms; easing: ease-in-out; }
+    // ---- Timer-driven blink state (root-level, only ticks while visible) ----
+    property <bool> colon-on: true;
+    colon-timer := Timer {
+        interval: 900ms;
+        running: visible-state;
+        triggered => { root.colon-on = !root.colon-on; }
     }
-    Rectangle { x: 0; y: parent.height * 35%; width: parent.width; height: parent.height * 30%;
-        background: bg-mid; animate background { duration: 2000ms; easing: ease-in-out; }
-    }
-    Rectangle { x: 0; y: parent.height * 65%; width: parent.width; height: parent.height * 35%;
-        background: bg-bot; animate background { duration: 2000ms; easing: ease-in-out; }
+    property <bool> hint-bright: true;
+    hint-timer := Timer {
+        interval: 1600ms;
+        running: visible-state;
+        triggered => { root.hint-bright = !root.hint-bright; }
     }
 
-    // Fullscreen dismiss surface — tap anywhere to close.
-    TouchArea {
-        width: 100%;
-        height: 100%;
-        clicked => { root.dismissed(); }
-    }
+    // ============================================================
+    // content-wrap — the animated slider. Holds gradient + ALL visuals.
+    // Only THIS element's y changes, so drag-ta above never moves.
+    // ============================================================
+    content-wrap := Rectangle {
+        x: 0;
+        width: parent.width;
+        height: parent.height;
+        // During drag: track finger 1:1. On release: either snap back (if
+        // not dismissed) or slide out (if dismissed via threshold / tap).
+        y: visible-state ? drag-offset : -parent.height - 40px;
+        animate y {
+            duration: drag-ta.pressed ? 0ms : 500ms;
+            easing: cubic-bezier(0.33, 1, 0.68, 1);
+        }
 
-    // Static Siri-orb (top-right). No pulse animation.
-    Rectangle {
-        x: parent.width - 200px;
-        y: 40px;
-        width: 140px;
-        height: 140px;
-        border-radius: 70px;
-        background: glow-primary;
-        border-width: 1px;
-        border-color: rgba(255, 255, 255, 0.35);
-    }
-    Rectangle {
-        x: parent.width - 170px;
-        y: 70px;
-        width: 80px;
-        height: 80px;
-        border-radius: 40px;
-        background: rgba(255, 255, 255, 0.55);
-    }
+        // Reactive fullscreen vertical gradient (no animation).
+        background: @linear-gradient(180deg,
+            bg-top 0%,
+            bg-mid 50%,
+            bg-bot 100%
+        );
 
-    // Static chrome (header + briefing + hero pills + wake hint label).
-    // Cache so the ambient background doesn't force redraws every
-    // frame as the palette interpolates between hours.
-    Rectangle {
-        cache-rendering-hint: true;
-        x: 0; y: 0; width: parent.width; height: parent.height;
-        background: transparent;
+        // ========== Siri orb (absolute, top-right) ==========
+        // Radial-fade effect via 3 stacked concentric circles —
+        // Slint's background paint does not support radial-gradient
+        // reliably across GL backends, so concentric alpha rings
+        // approximate the halo. All static (no pulse) to keep GPU idle.
+        // Outer halo (largest, most transparent)
+        Rectangle {
+            x: parent.width - 195px; y: 25px;
+            width: 150px; height: 150px;
+            border-radius: 75px;
+            background: glow-primary.with-alpha(0.12);
+        }
+        // Mid halo
+        Rectangle {
+            x: parent.width - 180px; y: 40px;
+            width: 120px; height: 120px;
+            border-radius: 60px;
+            background: glow-primary.with-alpha(0.30);
+        }
+        // Inner gradient orb + mic glyph
+        Rectangle {
+            x: parent.width - 153px; y: 67px;
+            width: 66px; height: 66px;
+            border-radius: 33px;
+            background: @linear-gradient(135deg, rgba(255,255,255,0.90), glow-primary.with-alpha(0.55));
+            Text {
+                text: "\u{e029}";  // mic_none
+                font-family: "Material Icons";
+                font-size: 22px;
+                color: rgba(255,255,255,0.92);
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
 
-        // -------------------- Header row --------------------
-        HorizontalLayout {
+        // ========== Night constellation (static) ==========
+        // 7 hand-placed dots over the background; only visible at
+        // night. Avoids text / card regions. No animation.
+        if (hour-night) : Rectangle {
+            x: 72px; y: 96px; width: 4px; height: 4px; border-radius: 2px;
+            background: white; opacity: 0.60;
+        }
+        if (hour-night) : Rectangle {
+            x: 128px; y: 70px; width: 3px; height: 3px; border-radius: 1.5px;
+            background: white; opacity: 0.50;
+        }
+        if (hour-night) : Rectangle {
+            x: 180px; y: 110px; width: 2px; height: 2px; border-radius: 1px;
+            background: white; opacity: 0.45;
+        }
+        if (hour-night) : Rectangle {
+            x: 230px; y: 48px; width: 3px; height: 3px; border-radius: 1.5px;
+            background: white; opacity: 0.55;
+        }
+        if (hour-night) : Rectangle {
+            x: 310px; y: 84px; width: 2px; height: 2px; border-radius: 1px;
+            background: white; opacity: 0.39;
+        }
+        if (hour-night) : Rectangle {
+            x: 400px; y: 56px; width: 4px; height: 4px; border-radius: 2px;
+            background: white; opacity: 0.53;
+        }
+        if (hour-night) : Rectangle {
+            x: 470px; y: 118px; width: 2px; height: 2px; border-radius: 1px;
+            background: white; opacity: 0.37;
+        }
+
+        // ========== Main content (VerticalLayout, auto-spaced) ==========
+        VerticalLayout {
             x: 56px;
             y: 42px;
             width: parent.width - 112px;
-            height: 30px;
-            alignment: space-between;
-            Text {
-                text: clock-date + "  " + weekday-label + "  ·  " + greeting;
-                font-size: 16px;
-                color: rgba(255, 255, 255, 0.92);
-                letter-spacing: 0.8px;
-                vertical-alignment: center;
-            }
-        }
+            height: parent.height - 42px - 36px;
+            spacing: 14px;
 
-        // -------------------- Briefing card --------------------
-        Rectangle {
-            x: 56px;
-            y: 88px;
-            width: parent.width - 112px;
-            height: 74px;
-            border-radius: 18px;
-            background: rgba(255, 255, 255, 0.18);
-            border-width: 1px;
-            border-color: rgba(255, 255, 255, 0.28);
+            // ---------- Header row: greeting pill + date ----------
+            Rectangle {
+                height: 34px;
 
-            HorizontalLayout {
-                padding: 18px;
-                spacing: 22px;
-                alignment: start;
-                // outdoor
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: "\u{f4bc}";  // wb_sunny_outlined
-                        font-family: "Material Icons";
-                        font-size: 22px;
-                        color: accent-warm;
-                        vertical-alignment: center;
+                pill := Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: 34px;
+                    border-radius: 17px;
+                    background: rgba(255,255,255,0.12);
+                    border-width: 1px;
+                    border-color: rgba(255,255,255,0.22);
+                    pill-inner := HorizontalLayout {
+                        padding-left: 14px; padding-right: 14px;
+                        padding-top: 4px; padding-bottom: 4px;
+                        spacing: 6px;
+                        Text {
+                            text: "\u{f107}";  // home_outlined
+                            font-family: "Material Icons";
+                            font-size: 16px;
+                            color: white;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: greeting;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: white;
+                            letter-spacing: 0.6px;
+                            vertical-alignment: center;
+                        }
                     }
-                    Text {
-                        text: outdoor-text;
-                        font-size: 16px;
-                        font-weight: 600;
-                        color: white;
-                        vertical-alignment: center;
-                    }
+                    width: pill-inner.preferred-width;
                 }
-                Rectangle { width: 1px; background: rgba(255, 255, 255, 0.24); }
-                // indoor avg
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: "\u{e656}";  // thermostat
-                        font-family: "Material Icons";
-                        font-size: 22px;
-                        color: accent-cool;
-                        vertical-alignment: center;
-                    }
-                    Text {
-                        text: "室内 " + round(indoor-temp * 10) / 10 + "°";
-                        font-size: 16px;
-                        font-weight: 600;
-                        color: white;
-                        vertical-alignment: center;
-                    }
-                }
-                Rectangle { width: 1px; background: rgba(255, 255, 255, 0.24); }
+
                 Text {
-                    text: aqi-text;
-                    font-size: 15px;
-                    color: rgba(255, 255, 255, 0.82);
+                    x: pill.x + pill.width + 14px;
+                    y: 0;
+                    height: parent.height;
+                    text: clock-date + " · " + weekday-label;
+                    font-size: 16px;
+                    font-weight: 500;
+                    color: rgba(255,255,255,0.88);
+                    letter-spacing: 0.3px;
                     vertical-alignment: center;
                 }
             }
-        }
-    }
 
-    // -------------------- Big split clock (dynamic) --------------------
-    // Centered ~38% from top, 96px weight-800. The colon is the only
-    // animated element here — opacity flips on a 900ms cadence driven
-    // by a single float property on the named wrapper Rectangle.
-    colon-blink := Rectangle {
-        property <float> t: 0;
-        // Ping-pong between 0 and 1 every 1800ms; (t >= 0.5) toggles
-        // every ~900ms -> colon blink.
-        animate t { duration: 1800ms; easing: linear; iteration-count: -1; }
-        init => { t = 1; }
-
-        x: 0;
-        y: parent.height * 38%;
-        width: parent.width;
-        height: 120px;
-        HorizontalLayout {
-            alignment: center;
-            spacing: 6px;
-            Text {
-                text: clock-hour;
-                font-size: 96px;
-                font-weight: 800;
-                color: white;
-                vertical-alignment: center;
-            }
-            Text {
-                text: ":";
-                font-size: 96px;
-                font-weight: 800;
-                color: white;
-                opacity: colon-blink.t >= 0.5 ? 1.0 : 0.35;
-                vertical-alignment: center;
-            }
-            Text {
-                text: clock-minute;
-                font-size: 96px;
-                font-weight: 800;
-                color: white;
-                vertical-alignment: center;
-            }
-        }
-    }
-
-    // -------------------- Hero stats row --------------------
-    // Four pills; static except for the value texts which re-render
-    // only when Rust pushes new aggregates (every state fetch).
-    HorizontalLayout {
-        x: 56px;
-        y: parent.height * 38% + 140px;
-        width: parent.width - 112px;
-        height: 72px;
-        spacing: 12px;
-        // 室内均温
-        Rectangle {
-            horizontal-stretch: 1;
-            border-radius: 18px;
-            background: rgba(255, 255, 255, 0.18);
-            border-width: 1px;
-            border-color: rgba(255, 255, 255, 0.28);
-            HorizontalLayout {
-                padding: 14px;
-                spacing: 10px;
-                Rectangle {
-                    width: 36px; height: 36px; border-radius: 11px;
-                    background: accent-warm.with-alpha(0.32);
-                    y: (parent.height - self.height) / 2;
-                    Text {
-                        text: "\u{e656}"; font-family: "Material Icons";
-                        font-size: 18px; color: white;
-                        horizontal-alignment: center; vertical-alignment: center;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center; spacing: 2px;
-                    Text { text: "室内均温"; font-size: 11px; color: rgba(255,255,255,0.75); }
-                    Text { text: avg-temp-text; font-size: 18px; font-weight: 700; color: white; }
-                }
-            }
-        }
-        // 实时功耗
-        Rectangle {
-            horizontal-stretch: 1;
-            border-radius: 18px;
-            background: rgba(255, 255, 255, 0.18);
-            border-width: 1px;
-            border-color: rgba(255, 255, 255, 0.28);
-            HorizontalLayout {
-                padding: 14px;
-                spacing: 10px;
-                Rectangle {
-                    width: 36px; height: 36px; border-radius: 11px;
-                    background: accent-cool.with-alpha(0.32);
-                    y: (parent.height - self.height) / 2;
-                    Text {
-                        text: "\u{e0ee}"; font-family: "Material Icons";
-                        font-size: 18px; color: white;
-                        horizontal-alignment: center; vertical-alignment: center;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center; spacing: 2px;
-                    Text { text: "实时功耗"; font-size: 11px; color: rgba(255,255,255,0.75); }
-                    Text { text: power-text; font-size: 18px; font-weight: 700; color: white; }
-                }
-            }
-        }
-        // 在线设备
-        Rectangle {
-            horizontal-stretch: 1;
-            border-radius: 18px;
-            background: rgba(255, 255, 255, 0.18);
-            border-width: 1px;
-            border-color: rgba(255, 255, 255, 0.28);
-            HorizontalLayout {
-                padding: 14px;
-                spacing: 10px;
-                Rectangle {
-                    width: 36px; height: 36px; border-radius: 11px;
-                    background: accent-cool.with-alpha(0.32);
-                    y: (parent.height - self.height) / 2;
-                    Text {
-                        text: "\u{efba}"; font-family: "Material Icons";
-                        font-size: 18px; color: white;
-                        horizontal-alignment: center; vertical-alignment: center;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center; spacing: 2px;
-                    Text { text: "在线设备"; font-size: 11px; color: rgba(255,255,255,0.75); }
-                    Text { text: active-devices-text; font-size: 18px; font-weight: 700; color: white; }
-                }
-            }
-        }
-        // 室内 PM2.5
-        Rectangle {
-            horizontal-stretch: 1;
-            border-radius: 18px;
-            background: rgba(255, 255, 255, 0.18);
-            border-width: 1px;
-            border-color: rgba(255, 255, 255, 0.28);
-            HorizontalLayout {
-                padding: 14px;
-                spacing: 10px;
-                Rectangle {
-                    width: 36px; height: 36px; border-radius: 11px;
-                    background: accent-warm.with-alpha(0.32);
-                    y: (parent.height - self.height) / 2;
-                    Text {
-                        text: "\u{e0ed}"; font-family: "Material Icons";
-                        font-size: 18px; color: white;
-                        horizontal-alignment: center; vertical-alignment: center;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center; spacing: 2px;
-                    Text { text: "室内 PM2.5"; font-size: 11px; color: rgba(255,255,255,0.75); }
-                    Text { text: pm25-text; font-size: 18px; font-weight: 700; color: white; }
-                }
-            }
-        }
-    }
-
-    // -------------------- Now-playing overlay --------------------
-    if (music-playing && music-title != "") : Rectangle {
-        x: 56px;
-        y: parent.height - 130px;
-        width: parent.width - 112px;
-        height: 54px;
-        border-radius: 18px;
-        background: rgba(255, 255, 255, 0.18);
-        border-width: 1px;
-        border-color: rgba(255, 255, 255, 0.28);
-
-        HorizontalLayout {
-            padding-left: 18px; padding-right: 18px;
-            padding-top: 8px; padding-bottom: 8px;
-            spacing: 14px;
-            alignment: start;
-            Text {
-                text: "\u{e415}";  // music_note
-                font-family: "Material Icons";
-                font-size: 22px;
-                color: white;
-                vertical-alignment: center;
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                spacing: 4px;
+            // ---------- Briefing card ----------
+            Rectangle {
+                height: 64px;
+                border-radius: 18px;
+                background: rgba(255,255,255,0.11);
+                border-width: 1px;
+                border-color: rgba(255,255,255,0.18);
                 HorizontalLayout {
-                    spacing: 10px;
-                    Text {
+                    padding-left: 18px;
+                    padding-right: 200px;  // clearance for Siri orb
+                    padding-top: 12px; padding-bottom: 12px;
+                    spacing: 12px;
+                    alignment: start;
+                    Rectangle {
+                        horizontal-stretch: 0;
+                        width: 34px; height: 34px; border-radius: 17px;
+                        background: rgba(255,255,255,0.18);
+                        y: (parent.height - self.height) / 2;
+                        Text {
+                            text: "\u{f04c}";  // auto_awesome_outlined
+                            font-family: "Material Icons";
+                            font-size: 18px;
+                            color: white;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                    }
+                    VerticalLayout {
                         horizontal-stretch: 1;
-                        text: music-title;
-                        font-size: 14px;
-                        font-weight: 700;
-                        color: white;
-                        overflow: elide;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            horizontal-alignment: left;
+                            text: period-label + " · 今日简报";
+                            font-size: 11px;
+                            color: rgba(255,255,255,0.72);
+                            letter-spacing: 0.6px;
+                        }
+                        Text {
+                            horizontal-alignment: left;
+                            text: briefing-highlights == ""
+                                ? "室内 " + round(indoor-temp * 10) / 10 + "°  ·  正在加载今日信息…"
+                                : briefing-highlights;
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: white;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+
+            // ---------- Big split clock (160px thin, blinking 2-circle colon) ----------
+            Rectangle {
+                height: 200px;
+                clip: true;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    Text {
+                        text: clock-hour;
+                        font-size: 160px;
+                        font-weight: 100;
+                        color: rgba(255, 255, 255, 0.96);
+                        letter-spacing: -4px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 20px;
+                        height: 110px;
+                        y: (parent.height - self.height) / 2 + 18px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 22px;
+                            Rectangle {
+                                width: 12px; height: 12px;
+                                border-radius: 6px;
+                                background: white;
+                                opacity: colon-on ? 1.0 : 0.35;
+                                animate opacity { duration: 300ms; easing: ease-in-out; }
+                            }
+                            Rectangle {
+                                width: 12px; height: 12px;
+                                border-radius: 6px;
+                                background: white;
+                                opacity: colon-on ? 1.0 : 0.35;
+                                animate opacity { duration: 300ms; easing: ease-in-out; }
+                            }
+                        }
                     }
                     Text {
-                        text: music-artist;
-                        font-size: 12px;
-                        color: rgba(255,255,255,0.70);
+                        text: clock-minute;
+                        font-size: 160px;
+                        font-weight: 100;
+                        color: rgba(255, 255, 255, 0.96);
+                        letter-spacing: -4px;
                         vertical-alignment: center;
                     }
                 }
-                Rectangle {
-                    height: 3px;
-                    border-radius: 2px;
-                    background: rgba(255,255,255,0.25);
+            }
+
+            // ---------- Hero stats row (4 pills) ----------
+            Rectangle {
+                height: 76px;
+                HorizontalLayout {
+                    spacing: 12px;
                     Rectangle {
-                        x: 0; y: 0;
-                        width: parent.width * max(0.0, min(1.0, music-progress));
-                        height: parent.height;
-                        border-radius: 2px;
-                        background: white;
+                        horizontal-stretch: 1;
+                        border-radius: 20px;
+                        background: rgba(255,255,255,0.13);
+                        border-width: 1px;
+                        border-color: rgba(255,255,255,0.22);
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+                            Rectangle {
+                                width: 40px; height: 40px; border-radius: 14px;
+                                background: accent-warm.with-alpha(0.34);
+                                y: (parent.height - self.height) / 2;
+                                Text {
+                                    text: "\u{e656}";  // thermostat
+                                    font-family: "Material Icons";
+                                    font-size: 22px; color: rgba(255,255,255,0.98);
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center; spacing: 2px;
+                                Text { text: "室内均温"; font-size: 11px; color: rgba(255,255,255,0.70); letter-spacing: 0.7px; }
+                                Text {
+                                    text: avg-temp-text; font-size: 20px; font-weight: 700; color: rgba(255,255,255,0.98);
+                                    opacity: 1.0;
+                                    animate opacity { duration: 300ms; easing: ease-in-out; }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 20px;
+                        background: rgba(255,255,255,0.13);
+                        border-width: 1px;
+                        border-color: rgba(255,255,255,0.22);
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+                            Rectangle {
+                                width: 40px; height: 40px; border-radius: 14px;
+                                background: accent-cool.with-alpha(0.34);
+                                y: (parent.height - self.height) / 2;
+                                Text {
+                                    text: "\u{e0ee}";  // bolt
+                                    font-family: "Material Icons";
+                                    font-size: 22px; color: rgba(255,255,255,0.98);
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center; spacing: 2px;
+                                Text { text: "实时功耗"; font-size: 11px; color: rgba(255,255,255,0.70); letter-spacing: 0.7px; }
+                                Text {
+                                    text: power-text; font-size: 20px; font-weight: 700; color: rgba(255,255,255,0.98);
+                                    opacity: 1.0;
+                                    animate opacity { duration: 300ms; easing: ease-in-out; }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 20px;
+                        background: rgba(255,255,255,0.13);
+                        border-width: 1px;
+                        border-color: rgba(255,255,255,0.22);
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+                            Rectangle {
+                                width: 40px; height: 40px; border-radius: 14px;
+                                background: accent-cool.with-alpha(0.34);
+                                y: (parent.height - self.height) / 2;
+                                Text {
+                                    text: "\u{efba}";  // devices_other_outlined
+                                    font-family: "Material Icons";
+                                    font-size: 22px; color: rgba(255,255,255,0.98);
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center; spacing: 2px;
+                                Text { text: "在线设备"; font-size: 11px; color: rgba(255,255,255,0.70); letter-spacing: 0.7px; }
+                                Text {
+                                    text: active-devices-text; font-size: 20px; font-weight: 700; color: rgba(255,255,255,0.98);
+                                    opacity: 1.0;
+                                    animate opacity { duration: 300ms; easing: ease-in-out; }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 20px;
+                        background: rgba(255,255,255,0.13);
+                        border-width: 1px;
+                        border-color: rgba(255,255,255,0.22);
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+                            Rectangle {
+                                width: 40px; height: 40px; border-radius: 14px;
+                                background: accent-warm.with-alpha(0.34);
+                                y: (parent.height - self.height) / 2;
+                                Text {
+                                    text: "\u{e0ed}";  // blur_on
+                                    font-family: "Material Icons";
+                                    font-size: 22px; color: rgba(255,255,255,0.98);
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center; spacing: 2px;
+                                Text { text: "室内 PM2.5"; font-size: 11px; color: rgba(255,255,255,0.70); letter-spacing: 0.7px; }
+                                Text {
+                                    text: pm25-text; font-size: 20px; font-weight: 700; color: rgba(255,255,255,0.98);
+                                    opacity: 1.0;
+                                    animate opacity { duration: 300ms; easing: ease-in-out; }
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
 
-    // -------------------- Wake hint (bottom-center) --------------------
-    // Slow breathing opacity — single Text + Rectangle, cheap.
-    wake-hint := Rectangle {
-        property <float> t: 0;
-        animate t { duration: 2200ms; easing: ease-in-out; iteration-count: -1; }
-        init => { t = 1; }
+            // ---------- Weather Hero Card ----------
+            // Mirrors Flutter `_WeatherHeroCard` (main.dart ~5077). Only
+            // shown when `weather-available` is true; absent the spacer
+            // below fills the gap. `cache-rendering-hint: true` on the
+            // chrome avoids re-rasterising the card every frame since
+            // the texts change at most once a minute.
+            if (weather-available) : Rectangle {
+                vertical-stretch: 0;
+                // 148 was too short — inner content (top row 70 + divider 1 +
+                // forecast 74 + 2 spacings + padding 36) needs ~210px, so
+                // the per-day forecast icons rendered OUTSIDE the card.
+                // Bumped to 200 with slightly shrunk inner sizes to fit.
+                height: 200px;
+                border-radius: 24px;
+                background: rgba(255,255,255,0.13);
+                border-width: 1px;
+                border-color: rgba(255,255,255,0.22);
+                cache-rendering-hint: true;
 
-        x: 0;
-        y: parent.height - 60px;
-        width: parent.width;
-        height: 44px;
-        opacity: wake-hint.t >= 0.5 ? 0.80 : 0.45;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
 
-        VerticalLayout {
-            alignment: center;
-            spacing: 2px;
-            Text {
-                text: "\u{f82e}";  // keyboard_arrow_up_rounded
-                font-family: "Material Icons";
-                font-size: 26px;
-                color: white;
-                horizontal-alignment: center;
+                    // ---- Top row: big icon + condition + temp + meta ----
+                    HorizontalLayout {
+                        spacing: 14px;
+                        alignment: start;
+
+                        // Big tinted icon tile (56 was 68 — tighter)
+                        Rectangle {
+                            horizontal-stretch: 0;
+                            width: 60px; height: 60px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 18px;
+                            background: accent-warm.with-alpha(0.28);
+                            Text {
+                                text: weather-icon-char;
+                                font-family: "Material Icons";
+                                font-size: 30px;
+                                color: white;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        // Condition + temp (temp 40 instead of 46 — proportional)
+                        VerticalLayout {
+                            horizontal-stretch: 0;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: weather-condition;
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: rgba(255,255,255,0.78);
+                            }
+                            Text {
+                                text: weather-temp-text;
+                                font-size: 40px;
+                                font-weight: 300;
+                                color: rgba(255,255,255,0.98);
+                                letter-spacing: -1px;
+                            }
+                        }
+
+                        // Push meta to the right
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
+
+                        // Humidity + AQI lines (right-aligned)
+                        VerticalLayout {
+                            horizontal-stretch: 0;
+                            alignment: center;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: end;
+                                Text {
+                                    text: weather-humi-text;
+                                    font-size: 13px; font-weight: 500;
+                                    color: rgba(255,255,255,0.85);
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "\u{f0695}";  // water_drop_outlined
+                                    font-family: "Material Icons";
+                                    font-size: 14px;
+                                    color: rgba(255,255,255,0.7);
+                                    vertical-alignment: center;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: end;
+                                Text {
+                                    text: weather-aqi-text;
+                                    font-size: 13px; font-weight: 500;
+                                    color: rgba(255,255,255,0.85);
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "\u{e064}";  // air
+                                    font-family: "Material Icons";
+                                    font-size: 14px;
+                                    color: rgba(255,255,255,0.7);
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    // ---- Divider ----
+                    Rectangle {
+                        height: 1px;
+                        background: rgba(255,255,255,0.18);
+                    }
+
+                    // ---- Forecast strip (variable length from backend) ----
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for day in forecast : VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 3px;
+                            Text {
+                                text: day.label;
+                                font-size: 11px;
+                                color: rgba(255,255,255,0.72);
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: day.icon-char;
+                                font-family: "Material Icons";
+                                font-size: 20px;
+                                color: white;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: day.high-text + "/" + day.low-text;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: white;
+                                letter-spacing: 0.2px;
+                                horizontal-alignment: center;
+                            }
+                            // Rain-chance indicator (only shown when > 0)
+                            if (day.pop > 0) : HorizontalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: "\u{f0695}";  // water_drop_outlined
+                                    font-family: "Material Icons";
+                                    font-size: 9px;
+                                    color: Theme.teal;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: day.pop + "%";
+                                    font-size: 9px;
+                                    color: rgba(255,255,255,0.55);
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            Text {
-                text: "上滑唤醒";
-                font-size: 13px;
-                font-weight: 500;
-                color: white;
-                horizontal-alignment: center;
-                letter-spacing: 1.2px;
+
+            // ---------- Spacer ----------
+            Rectangle { vertical-stretch: 1; background: transparent; }
+
+            // ---------- Now-playing overlay ----------
+            if (music-playing && music-title != "") : Rectangle {
+                height: 74px;
+                border-radius: 22px;
+                background: rgba(255,255,255,0.13);
+                border-width: 1px;
+                border-color: rgba(255,255,255,0.22);
+                HorizontalLayout {
+                    padding: 14px;
+                    spacing: 12px;
+                    alignment: start;
+                    Rectangle {
+                        width: 46px; height: 46px; border-radius: 14px;
+                        y: (parent.height - self.height) / 2;
+                        background: @linear-gradient(135deg, music-cover-color, music-cover-color.with-alpha(0.6));
+                        Text {
+                            text: "\u{e415}";
+                            font-family: "Material Icons";
+                            font-size: 22px;
+                            color: white;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: music-title;
+                            font-size: 14px; font-weight: 700; color: rgba(255,255,255,0.98);
+                            overflow: elide;
+                        }
+                        Text {
+                            text: music-artist;
+                            font-size: 12px; color: rgba(255,255,255,0.72);
+                            overflow: elide;
+                        }
+                    }
+                    Rectangle {
+                        width: 38px; height: 38px; border-radius: 19px;
+                        y: (parent.height - self.height) / 2;
+                        background: rgba(255,255,255,0.20);
+                        Text {
+                            text: "\u{e01b}";
+                            font-family: "Material Icons";
+                            font-size: 18px; color: white;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            // ---------- Wake hint ----------
+            Rectangle {
+                height: 48px;
+                opacity: hint-bright ? 0.85 : 0.45;
+                animate opacity { duration: 1000ms; easing: ease-in-out; }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 1px;
+                    Text {
+                        text: "\u{f82e}";
+                        font-family: "Material Icons";
+                        font-size: 24px;
+                        color: rgba(255,255,255,0.94);
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "上滑唤醒";
+                        font-size: 13px;
+                        font-weight: 500;
+                        color: rgba(255,255,255,0.94);
+                        horizontal-alignment: center;
+                        letter-spacing: 1.4px;
+                    }
+                }
             }
         }
     }

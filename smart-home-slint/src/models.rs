@@ -74,6 +74,38 @@ pub struct Scene {
 pub struct Telemetry {
     #[serde(default)]
     pub rooms: Vec<RoomTelemetry>,
+    #[serde(default)]
+    pub weather: Option<Weather>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Weather {
+    #[serde(default)]
+    pub temperature: f64,
+    #[serde(default)]
+    pub humidity: f64,
+    #[serde(default)]
+    pub aqi: i64,
+    #[serde(default, rename = "aqiLabel", alias = "aqi_label")]
+    pub aqi_label: String,
+    #[serde(default)]
+    pub condition: String,
+    #[serde(default)]
+    pub forecast: Vec<WeatherDay>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WeatherDay {
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub high: f64,
+    #[serde(default)]
+    pub low: f64,
+    #[serde(default)]
+    pub condition: String,
+    #[serde(default)]
+    pub pop: i64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

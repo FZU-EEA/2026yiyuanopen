@@ -28,7 +28,7 @@ import { AcPanelDialog } from "components/ac-panel-dialog.slint";
 import { BleDetailDialog, BleMessageData } from "components/ble-detail-dialog.slint";
 import { CameraDialog } from "components/camera-dialog.slint";
 import { EnergyPage, RoomBarData, DeviceUsageData } from "components/energy-page.slint";
-import { LockScreen } from "components/lock-screen.slint";
+import { LockScreen, WeatherDayData } from "components/lock-screen.slint";
 import { DoorbellOverlay } from "components/doorbell-overlay.slint";
 import { BottomNavBar, BottomNavItem } from "components/bottom-nav-bar.slint";
 import { AqAdviceBar } from "components/aq-advice-bar.slint";
@@ -244,6 +244,22 @@ export component AppWindow inherits Window {
     in property <string> lock-power-text: "— W";
     in property <string> lock-active-devices-text: "—";
     in property <string> lock-pm25-text: "—";
+    in property <string> lock-period-label: "今日";
+    in property <string> lock-briefing-highlights: "";
+
+    // Lock-screen Weather Hero Card state (only shown when
+    // `lock-weather-available` is true). All texts are formatted by
+    // Rust so the Slint side just renders them.
+    in property <bool> lock-weather-available: false;
+    in property <string> lock-weather-condition: "—";
+    in property <string> lock-weather-temp-text: "—°";
+    in property <string> lock-weather-icon-char: "\u{f4bc}";
+    in property <string> lock-weather-humi-text: "湿度 —";
+    in property <string> lock-weather-aqi-text: "AQI —";
+    in property <[WeatherDayData]> lock-weather-forecast: [];
+
+    // Lock-screen constellation flag — true when hour >= 20 || hour < 5.
+    in property <bool> lock-hour-night: false;
 
     // AQ advice bar (home tab). When `aq-message` is empty the bar is
     // hidden. Rust picks severity-color + icon char.
@@ -313,14 +329,27 @@ export component AppWindow inherits Window {
     // positioning after this block.
     HorizontalLayout {
         padding: 28px;
+        // Bottom-nav bar floats at y = root.height - 80. Reserve 88px
+        // of bottom padding on BOTH sidebar and main-col so neither
+        // overlaps the nav bar. Previously only main-col had a local
+        // padding-bottom: 88 → sidebar still extended to y=772 and got
+        // visually overlapped by the nav bar's bottom-left corner.
+        padding-bottom: 88px;
         spacing: 20px;
 
         // ============ SIDEBAR — single frosted panel ============
         // Mirrors Flutter _Sidebar (main.dart ~750). Top clock block
         // is fixed; middle rooms+scenes scroll; bottom BLE + family +
         // music + connection line is fixed.
+        // `horizontal-stretch: 0` pins sidebar at 240px so all remaining
+        // horizontal space flows to main-col. Without this, Slint's
+        // default stretch: 1 on both children could evenly split the row
+        // and let the sidebar claim layout width even though its
+        // `width: 240` caps the rendered rectangle — leaving "ghost"
+        // empty space between sidebar and main-col.
         sidebar-panel := GlassCard {
             width: 240px;
+            horizontal-stretch: 0;
             cache-rendering-hint: true;
             tint: Theme.glass-card;
 
@@ -361,8 +390,9 @@ export component AppWindow inherits Window {
                 }
 
                 // -------- Middle: rooms + scenes (scrollable) --------
-                Flickable {
+                sidebar-flick := Flickable {
                     vertical-stretch: 1;
+                    viewport-width: sidebar-flick.width;
                     viewport-height: sidebar-scroll.preferred-height;
                     sidebar-scroll := VerticalLayout {
                         spacing: 0;
@@ -388,38 +418,67 @@ export component AppWindow inherits Window {
                         }
                         Rectangle { height: 6px; }
 
-                        // Vertical list of scenes (NOT 2x2). Matches
-                        // Flutter _SidebarSceneTile: colored dot + name.
+                        // Vertical list of scenes. Mirrors Flutter
+                        // _SidebarSceneTile (main.dart:1037):
+                        //   • 38px pill + `EdgeInsets.symmetric(vertical: 3)` gap
+                        //   • Active bg tinted with the scene's own color
+                        //     (Flutter uses alphaBlend; Slint approximates
+                        //     with scene-color.with-alpha(0.22) on light bg)
+                        //   • Active border = scene-color 24%
+                        //   • Dot + 15px text
                         for s[i] in scenes: Rectangle {
-                            height: 38px;
-                            border-radius: 12px;
-                            background: s.active
-                                ? Theme.pill-off.with-alpha(0.95)
-                                : Theme.pill-off.with-alpha(0.72);
-                            border-width: 1px;
-                            border-color: s.active ? s.dot-color.with-alpha(0.35) : transparent;
-                            animate background, border-color { duration: 180ms; }
+                            // Outer wrapper adds 3px top/bottom margin so
+                            // adjacent tiles have a 6px visual gap.
+                            height: 44px;
+                            background: transparent;
 
-                            HorizontalLayout {
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                spacing: 10px;
-                                alignment: start;
-                                Rectangle {
-                                    width: 10px;
-                                    height: 10px;
-                                    border-radius: 5px;
-                                    background: s.dot-color;
-                                    y: (parent.height - self.height) / 2;
+                            tile := Rectangle {
+                                x: 0;
+                                width: parent.width;
+                                height: 38px;
+                                border-radius: 12px;
+                                background: s.active
+                                    ? s.dot-color.with-alpha(0.22)
+                                    : Theme.pill-off.with-alpha(0.72);
+                                border-width: 1px;
+                                border-color: s.active
+                                    ? s.dot-color.with-alpha(0.32)
+                                    : transparent;
+                                animate background, border-color {
+                                    duration: 180ms;
+                                    easing: cubic-bezier(0.33, 1, 0.68, 1);
                                 }
-                                Text {
-                                    text: s.name;
-                                    font-size: 15px;
-                                    color: Theme.text2;
-                                    vertical-alignment: center;
+
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 14px;
+                                    spacing: 10px;
+                                    alignment: start;
+                                    Rectangle {
+                                        horizontal-stretch: 0;
+                                        width: 10px;
+                                        height: 10px;
+                                        border-radius: 5px;
+                                        background: s.dot-color;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: s.name;
+                                        font-size: 15px;
+                                        font-weight: s.active ? 600 : 500;
+                                        color: s.active ? Theme.text1 : Theme.text2;
+                                        vertical-alignment: center;
+                                        animate color { duration: 180ms; }
+                                    }
                                 }
+
+                                // Press feedback — subtle y offset.
+                                y: tile-ta.pressed ? 4px : 3px;
+                                animate y { duration: 150ms; easing: ease-out; }
                             }
-                            TouchArea {
+
+                            tile-ta := TouchArea {
                                 clicked => { root.scene-activated(s.id); }
                             }
                         }
@@ -521,12 +580,21 @@ export component AppWindow inherits Window {
         }
 
         // ============ MAIN ============
+        // padding-bottom (nav-bar clearance) is applied on the outer
+        // HorizontalLayout, so both sidebar and main-col stop above the
+        // nav bar without overlap.
         main-col := VerticalLayout {
             horizontal-stretch: 1;
             spacing: 14px;
 
             // -------- Room header (title 38px weight 800 + inline subtitle) --------
+            // `vertical-stretch: 0` prevents the header from splitting main-col's
+            // vertical space 50/50 with the tab block below it. Without this
+            // the header absorbs ~half the screen and the home tab's device
+            // grid is reduced to a sliver that can't be scrolled.
             HorizontalLayout {
+                vertical-stretch: 0;
+                height: 56px;
                 cache-rendering-hint: true;
                 spacing: 14px;
                 alignment: start;
@@ -535,6 +603,7 @@ export component AppWindow inherits Window {
                     font-size: 38px;
                     font-weight: 800;
                     color: Theme.text1;
+                    vertical-alignment: bottom;
                 }
                 Rectangle { width: 4px; }
                 Text {
@@ -548,12 +617,32 @@ export component AppWindow inherits Window {
             }
 
             // ============ HOME TAB ============
-            if (active-tab == "home") : VerticalLayout {
-                spacing: 14px;
+            // Wrap in Rectangle to match activity/automations/security/energy/
+            // sensor tabs (they all use `Rectangle` wrappers and render with
+            // correct full-width filling). A bare `if (...) : VerticalLayout`
+            // did NOT fill main-col's full width on Slint 1.16 for reasons
+            // unclear — the other tabs with Rectangle wrappers work fine, so
+            // match that pattern.
+            if (active-tab == "home") : Rectangle {
+                property <float> mount-t: 0;
+                init => { mount-t = 1; }
+                animate mount-t { duration: 220ms; easing: ease-out; }
+                opacity: mount-t;
                 vertical-stretch: 1;
+
+                VerticalLayout {
+                spacing: 12px;
+
+                // IMPORTANT: all "fixed-size" rows below set `vertical-stretch: 0`
+                // so the Flickable at the bottom (stretch: 1) claims ALL remaining
+                // vertical space. Without this, Slint's default stretch: 1 on
+                // every child would evenly divide the column — collapsing the
+                // Flickable to ~60px and making the device grid unscrollable.
 
                 // Favorites row
                 if (favorites.length > 0) : HorizontalLayout {
+                    vertical-stretch: 0;
+                    height: 96px;
                     cache-rendering-hint: true;
                     spacing: 10px;
                     for f[i] in favorites: FavoriteTile {
@@ -566,16 +655,13 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                // EC200U hero
-                EcHero {
-                    cache-rendering-hint: true;
-                    has-data: ec-has-data;
-                    asr-text: asr-text;
-                    metrics: ec-metrics;
-                }
+                // EC200U 采集面板已迁移到独立的"采集"标签页（见下方
+                // `if (active-tab == "sensor")` 分支）。家庭主页不再占用
+                // 170+px 的垂直空间，留给设备网格更多可视行数。
 
                 // AQ advice bar — conditional; auto-hidden when message empty.
                 AqAdviceBar {
+                    vertical-stretch: 0;
                     icon-char: aq-icon-char;
                     message: aq-message;
                     accent: aq-color;
@@ -583,6 +669,8 @@ export component AppWindow inherits Window {
 
                 // Sensor strip (4)
                 Rectangle {
+                    vertical-stretch: 0;
+                    height: 84px;
                     cache-rendering-hint: true;
                     HorizontalLayout {
                         spacing: 12px;
@@ -621,10 +709,16 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                // Devices grid: 3 columns, 148px tall per card (Flutter parity).
-                Flickable {
+                // Devices grid: 3 columns, 128px tall per card.
+                // NOTE: viewport-width MUST be bound to the Flickable's own
+                // visible width. Slint's default collapses the viewport to
+                // content preferred-width (here ~572px from 3×min-width 180
+                // + 2×16 spacing), leaving the right ~400px of the row
+                // empty — the "right-side blank space" problem.
+                devs-flick := Flickable {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
+                    viewport-width: devs-flick.width;
                     viewport-height: dev-wrap.preferred-height;
                     dev-wrap := VerticalLayout {
                         spacing: 16px;
@@ -632,7 +726,7 @@ export component AppWindow inherits Window {
                             spacing: 16px;
                             if (chunk * 3 + 0 < current-devices.length): DeviceCard {
                                 horizontal-stretch: 1;
-                                height: 148px;
+                                height: 128px;
                                 name: current-devices[chunk * 3 + 0].name;
                                 icon: current-devices[chunk * 3 + 0].icon;
                                 is-on: current-devices[chunk * 3 + 0].is-on;
@@ -643,7 +737,7 @@ export component AppWindow inherits Window {
                             }
                             if (chunk * 3 + 1 < current-devices.length): DeviceCard {
                                 horizontal-stretch: 1;
-                                height: 148px;
+                                height: 128px;
                                 name: current-devices[chunk * 3 + 1].name;
                                 icon: current-devices[chunk * 3 + 1].icon;
                                 is-on: current-devices[chunk * 3 + 1].is-on;
@@ -654,7 +748,7 @@ export component AppWindow inherits Window {
                             }
                             if (chunk * 3 + 2 < current-devices.length): DeviceCard {
                                 horizontal-stretch: 1;
-                                height: 148px;
+                                height: 128px;
                                 name: current-devices[chunk * 3 + 2].name;
                                 icon: current-devices[chunk * 3 + 2].icon;
                                 is-on: current-devices[chunk * 3 + 2].is-on;
@@ -666,10 +760,19 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
+                }
             }
 
             // ============ ACTIVITY TAB ============
-            if (active-tab == "activity") : GlassCard {
+            if (active-tab == "activity") : Rectangle {
+                // One-shot fade-in + slide-up on tab mount.
+                property <float> mount-t: 0;
+                init => { mount-t = 1; }
+                animate mount-t { duration: 220ms; easing: ease-out; }
+                opacity: mount-t;
+                vertical-stretch: 1;
+
+                GlassCard {
                 cache-rendering-hint: true;
                 vertical-stretch: 1;
                 VerticalLayout {
@@ -708,10 +811,19 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
+                }
             }
 
             // ============ AUTOMATIONS TAB ============
-            if (active-tab == "automations") : GlassCard {
+            if (active-tab == "automations") : Rectangle {
+                // One-shot fade-in + slide-up on tab mount.
+                property <float> mount-t: 0;
+                init => { mount-t = 1; }
+                animate mount-t { duration: 220ms; easing: ease-out; }
+                opacity: mount-t;
+                vertical-stretch: 1;
+
+                GlassCard {
                 cache-rendering-hint: true;
                 vertical-stretch: 1;
                 VerticalLayout {
@@ -751,33 +863,143 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
+                }
             }
 
             // ============ SECURITY TAB ============
-            if (active-tab == "security") : SecurityPage {
+            if (active-tab == "security") : Rectangle {
+                // One-shot fade-in + slide-up on tab mount.
+                property <float> mount-t: 0;
+                init => { mount-t = 1; }
+                animate mount-t { duration: 220ms; easing: ease-out; }
+                opacity: mount-t;
                 vertical-stretch: 1;
-                security-mode: security-mode;
-                motion-events: motion-events;
-                mode-selected(m) => { root.security-mode-set(m); }
+
+                SecurityPage {
+                    vertical-stretch: 1;
+                    security-mode: security-mode;
+                    motion-events: motion-events;
+                    // Share the same camera-frame / camera-online pair
+                    // with the camera dialog. Rust starts `run_mjpeg`
+                    // when the security tab is activated so this image
+                    // has live frames as long as the tab is open.
+                    camera-frame: camera-frame;
+                    camera-online: camera-online;
+                    mode-selected(m) => { root.security-mode-set(m); }
+                }
             }
 
             // ============ ENERGY TAB ============
-            if (active-tab == "energy") : EnergyPage {
+            if (active-tab == "energy") : Rectangle {
+                // One-shot fade-in + slide-up on tab mount.
+                property <float> mount-t: 0;
+                init => { mount-t = 1; }
+                animate mount-t { duration: 220ms; easing: ease-out; }
+                opacity: mount-t;
                 vertical-stretch: 1;
-                today-kwh-text: energy-today-kwh;
-                today-yuan-text: energy-today-yuan;
-                today-co2-text: energy-today-co2;
-                total-power-text: energy-total-power;
-                power-curve-commands: power-curve-commands;
-                power-curve-max-label: power-curve-max-label;
-                power-curve-mid-label: power-curve-mid-label;
-                power-curve-low-label: power-curve-low-label;
-                power-curve-x-first: power-curve-x-first;
-                power-curve-x-mid: power-curve-x-mid;
-                power-curve-x-last: power-curve-x-last;
-                power-curve-has-data: power-curve-has-data;
-                room-bars: room-bars;
-                top-usage: top-usage;
+
+                EnergyPage {
+                    vertical-stretch: 1;
+                    today-kwh-text: energy-today-kwh;
+                    today-yuan-text: energy-today-yuan;
+                    today-co2-text: energy-today-co2;
+                    total-power-text: energy-total-power;
+                    power-curve-commands: power-curve-commands;
+                    power-curve-max-label: power-curve-max-label;
+                    power-curve-mid-label: power-curve-mid-label;
+                    power-curve-low-label: power-curve-low-label;
+                    power-curve-x-first: power-curve-x-first;
+                    power-curve-x-mid: power-curve-x-mid;
+                    power-curve-x-last: power-curve-x-last;
+                    power-curve-has-data: power-curve-has-data;
+                    room-bars: room-bars;
+                    top-usage: top-usage;
+                }
+            }
+
+            // ============ SENSOR / EC200U TAB ============
+            // Dedicated tab for the EC200U采集终端. Shows:
+            //   • Hero header with satellite-alt icon + status + ASR pill
+            //   • Live GPS / environment / accelerometer metrics (full-width)
+            //   • Raw ASR transcript panel (when available)
+            if (active-tab == "sensor") : VerticalLayout {
+                property <float> mount-t: 0;
+                init => { mount-t = 1; }
+                animate mount-t { duration: 220ms; easing: ease-out; }
+                opacity: mount-t;
+                vertical-stretch: 1;
+                horizontal-stretch: 1;
+                spacing: 16px;
+
+                // Reuse the existing EcHero component — it already shows
+                // the 4-row inline sensor layout. Pinning it at its
+                // preferred height leaves extra vertical space below for
+                // the ASR transcript + future expansions.
+                EcHero {
+                    vertical-stretch: 0;
+                    cache-rendering-hint: true;
+                    has-data: ec-has-data;
+                    asr-text: asr-text;
+                    metrics: ec-metrics;
+                }
+
+                // ASR transcript full card
+                GlassCard {
+                    vertical-stretch: 0;
+                    height: 120px;
+                    cache-rendering-hint: true;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 6px;
+                        alignment: start;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            Rectangle {
+                                width: 32px; height: 32px; border-radius: 16px;
+                                background: Theme.warm.with-alpha(0.18);
+                                y: (parent.height - self.height) / 2;
+                                Text {
+                                    text: "\u{e3c9}";  // mic
+                                    font-family: "Material Icons";
+                                    font-size: 16px;
+                                    color: Theme.warm;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: "语音识别 ASR";
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                    color: Theme.text2;
+                                    letter-spacing: 0.5px;
+                                }
+                                Text {
+                                    text: asr-text != "" ? "实时转写" : "等待语音输入...";
+                                    font-size: 11px;
+                                    color: Theme.text4;
+                                }
+                            }
+                        }
+                        Text {
+                            text: asr-text != "" ? asr-text : "—";
+                            font-size: 16px;
+                            font-weight: 500;
+                            color: asr-text != "" ? Theme.text1 : Theme.text4;
+                            horizontal-alignment: left;
+                            overflow: elide;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // Filler keeps the two cards anchored at top of the tab.
+                Rectangle { vertical-stretch: 1; background: transparent; }
             }
 
             // ============ SETTINGS TAB ============
@@ -797,16 +1019,21 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // Spacer so content does not sit under the bottom nav bar.
-            Rectangle { height: 76px; background: transparent; }
+            // (Bottom inset handled via main-col's padding-bottom: 88px,
+            // no extra spacer needed here.)
         }
     }
 
     // ============ BOTTOM NAV BAR (fixed, above content) ============
     BottomNavBar {
-        x: 268px + 80px;                       // after sidebar (240 + 28 padding) + Flutter's 80px inset
-        width: root.width - (268px + 80px + 80px + 28px);
-        y: root.height - 72px - 16px;          // 64px height + 16px margin, matching Flutter fromLTRB(80,0,80,16)
+        // Full-width nav bar — matches Flutter's Positioned(left:0, right:0)
+        // + Padding(fromLTRB(80, 0, 80, 16)). Previously I mounted the nav
+        // bar only over the main content area (sidebar-right), which left
+        // an 80px "empty gap" on the right between nav-bar's right edge
+        // and the main column's right edge — the visible right-side blank.
+        x: 80px;
+        width: root.width - 160px;
+        y: root.height - 64px - 16px;
         height: 64px;
         items: bottom-nav-items;
         active-id: active-tab;
@@ -966,25 +1193,30 @@ export component AppWindow inherits Window {
         dismissed => { root.doorbell-dismissed(); }
     }
 
-    if (show-lock-screen) : LockScreen {
-        x: 0; y: 0;
+    // Lock screen — always mounted so exit animation can play on dismiss.
+    // Its `visible-state` drives a fade+slide; when fully hidden, the
+    // component sets `visible: false` internally so rendering stops.
+    // Do NOT set y here — the component animates its own y for the
+    // slide-up-to-unlock effect. An external `y:` would override the
+    // internal binding and silently break the slide.
+    LockScreen {
+        x: 0;
         width: root.width; height: root.height;
-        show-flag: show-lock-screen;
+        visible-state: show-lock-screen;
         bg-color: lock-bg-color;
         bg-top: lock-bg-top;
         bg-mid: lock-bg-mid;
         bg-bot: lock-bg-bot;
         accent-warm: lock-accent-warm;
         accent-cool: lock-accent-cool;
-        clock-time: clock-time;
         clock-hour: clock-hour;
         clock-minute: clock-minute;
         clock-date: clock-date;
         weekday-label: weekday-label;
         greeting: greeting;
+        period-label: lock-period-label;
+        briefing-highlights: lock-briefing-highlights;
         indoor-temp: sensors.temperature;
-        outdoor-text: lock-outdoor-text;
-        aqi-text: lock-aqi-text;
         avg-temp-text: lock-avg-temp-text;
         power-text: lock-power-text;
         active-devices-text: lock-active-devices-text;
@@ -993,6 +1225,15 @@ export component AppWindow inherits Window {
         music-artist: music-artist;
         music-progress: music-progress;
         music-playing: music-playing;
+        music-cover-color: music-cover-color;
+        weather-available: lock-weather-available;
+        weather-condition: lock-weather-condition;
+        weather-temp-text: lock-weather-temp-text;
+        weather-icon-char: lock-weather-icon-char;
+        weather-humi-text: lock-weather-humi-text;
+        weather-aqi-text: lock-weather-aqi-text;
+        forecast: lock-weather-forecast;
+        hour-night: lock-hour-night;
         dismissed => { root.lock-screen-dismissed(); }
     }
 }

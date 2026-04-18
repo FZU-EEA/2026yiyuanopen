@@ -43,8 +43,17 @@ export component EnergyPage inherits Rectangle {
     // Top 5 device usage.
     in property <[DeviceUsageData]> top-usage: [];
 
-    VerticalLayout {
-        spacing: 14px;
+    // Scrollable container — the energy page's content (hero strip 118 +
+    // 24h curve min 272 + top-5 list min 360 + spacings ≈ 780+) overflows
+    // a 600px viewport. Without a Flickable the bottom of the top-5 card
+    // was being pushed past the main-col bottom and collided visually
+    // with the floating bottom-nav bar ("今日使用时长 TOP 5" overlap).
+    energy-flick := Flickable {
+        viewport-width: energy-flick.width;
+        viewport-height: energy-content.preferred-height;
+
+        energy-content := VerticalLayout {
+            spacing: 14px;
 
         // Hero strip — 3 metric cards. Static frame/labels cached;
         // the numeric text re-renders on state push but is tiny text
@@ -303,6 +312,7 @@ export component EnergyPage inherits Rectangle {
                     }
                 }
             }
+        }
         }
     }
 }

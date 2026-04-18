@@ -214,3 +214,18 @@ pub fn motion_kind_icon_name(kind: &str) -> &'static str {
         _ => "directions_run",
     }
 }
+
+/// Material Icons codepoint for a Chinese weather condition label
+/// (Flutter backend sends localized strings like "晴"/"多云"/"小雨").
+/// Matches the mapping used by the Flutter lock-screen weather card.
+pub fn weather_icon_for(condition: &str) -> char {
+    match condition {
+        "晴" => icon_char("wb_sunny_outlined"),
+        "多云" => icon_char("wb_cloudy_outlined"),
+        "阴" => icon_char("cloud_outlined"),
+        "小雨" | "中雨" | "大雨" | "阵雨" | "雷阵雨" => icon_char("umbrella_outlined"),
+        "雪" | "小雪" | "中雪" | "大雪" => icon_char("ac_unit"),
+        "雾" | "霾" => icon_char("filter_drama_outlined"),
+        _ => icon_char("wb_sunny_outlined"),
+    }
+}

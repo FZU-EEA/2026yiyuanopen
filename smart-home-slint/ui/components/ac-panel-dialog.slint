@@ -46,10 +46,14 @@ export component AcPanelDialog inherits Rectangle {
     in-out property <string> mode: "cool";   // cool/heat/dry/fan/auto
     in-out property <string> fan: "auto";    // high/mid/low/auto
 
+    // Mount animation — scrim fade + card rise-in.
+    property <float> mount-t: 0;
+    init => { mount-t = 1; }
+    animate mount-t { duration: 240ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
     visible: show-flag;
     background: rgba(0,0,0,0.5);
-    opacity: show-flag ? 1.0 : 0.0;
-    animate opacity { duration: 220ms; easing: ease-out; }
+    opacity: mount-t;
 
     TouchArea {
         width: 100%;
@@ -61,7 +65,8 @@ export component AcPanelDialog inherits Rectangle {
         width: 520px;
         height: min(620px, parent.height - 60px);
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: (parent.height - self.height) / 2 + (1 - mount-t) * 16px;
+        opacity: mount-t;
 
         TouchArea { }
         cache-rendering-hint: true;
