@@ -1,0 +1,36 @@
+[package]
+name = "smart_home_slint"
+version = "0.1.0"
+edition = "2021"
+description = "Slint port of the QSM368ZP smart home Flutter UI"
+
+[dependencies]
+slint = { version = "1.8", default-features = false, features = [
+  "backend-linuxkms-noseat",  # DRM+KMS for flutter-pi replacement on board
+  "backend-winit",            # desktop dev
+  "renderer-femtovg",         # OpenGL ES 2.0, ideal for Mali G52
+  "std",
+  "compat-1-2",
+] }
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+futures-util = "0.3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[build-dependencies]
+slint-build = "1.8"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = 3
+panic = "abort"
+
+[[bin]]
+name = "smart_home"
+path = "src/main.rs"

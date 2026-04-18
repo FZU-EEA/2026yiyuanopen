@@ -1,0 +1,320 @@
+import { Theme } from "theme.slint";
+import { GlassCard } from "components/glass-card.slint";
+import { DeviceCard } from "components/device-card.slint";
+import { SensorCard } from "components/sensor-card.slint";
+import { RoomRow } from "components/room-row.slint";
+import { SceneTile } from "components/scene-tile.slint";
+
+// =============================================================
+// Data structures — mirror Rust models exposed from main.rs
+// =============================================================
+export struct DeviceData {
+    id: string,
+    name: string,
+    icon: string,
+    is-on: bool,
+    value: float,
+    unit: string,
+    value-label: string,
+}
+export struct RoomData {
+    id: string,
+    name: string,
+    icon: string,
+    on-count: int,
+    total-count: int,
+    devices: [DeviceData],
+}
+export struct SceneData {
+    id: string,
+    name: string,
+    icon: string,
+    active: bool,
+}
+export struct SensorData {
+    temperature: float,
+    humidity: float,
+    power-w: float,
+    comfort: float,
+}
+
+export component AppWindow inherits Window {
+    title: "智能家居 · Smart Home";
+    // Board native resolution
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: @linear-gradient(148deg, Theme.bg1 0%, Theme.bg2 52%, Theme.bg3 100%);
+    no-frame: false;
+
+    // ---- Reactive state (updated from Rust via set_* setters) ----
+    in property <[RoomData]> rooms: [];
+    in property <[SceneData]> scenes: [];
+    in property <SensorData> sensors: { temperature: 0, humidity: 0, power-w: 0, comfort: 0 };
+    in property <string> active-room-id: "";
+    in property <bool> online: false;
+    in property <string> clock-time: "--:--";
+    in property <string> clock-date: "—";
+    in property <string> greeting: "你好，主人";
+
+    // ---- Callbacks fired to Rust ----
+    callback device-toggled(string /* device_id */);
+    callback scene-activated(string /* scene_id */);
+    callback room-selected(string /* room_id */);
+
+    // ---- Derived properties ----
+    active-room := RoomData;  // placeholder init
+    property <RoomData> current-room: {
+        // find room matching active-room-id
+        for r in rooms : r.id == active-room-id ? r : active-room
+    };
+
+    HorizontalLayout {
+        padding: 22px;
+        spacing: 22px;
+
+        // =========================================================
+        // SIDEBAR (340px)
+        // =========================================================
+        VerticalLayout {
+            width: 340px;
+            spacing: 14px;
+
+            // Briefing card
+            GlassCard {
+                height: 180px;
+                VerticalLayout {
+                    padding: 22px;
+                    alignment: center;
+                    spacing: 4px;
+                    Text {
+                        text: greeting;
+                        font-size: 13px;
+                        color: Theme.text3;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: clock-time;
+                        font-size: 46px;
+                        font-weight: 700;
+                        color: white;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: clock-date;
+                        font-size: 12px;
+                        color: Theme.text3;
+                        horizontal-alignment: center;
+                    }
+                    Rectangle { height: 8px; }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Rectangle {
+                            width: 80px;
+                            height: 22px;
+                            border-radius: Theme.r-pill;
+                            background: rgba(255, 255, 255, 0.05);
+                            border-width: 1px;
+                            border-color: Theme.glass-stroke;
+                            HorizontalLayout {
+                                padding: 4px;
+                                alignment: center;
+                                spacing: 5px;
+                                Rectangle {
+                                    width: 7px;
+                                    height: 7px;
+                                    border-radius: 3.5px;
+                                    background: online ? Theme.green : Theme.rose;
+                                    drop-shadow-blur: online ? 8px : 0;
+                                    drop-shadow-color: Theme.green.with-alpha(0.6);
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                Text {
+                                    text: online ? "在线" : "离线";
+                                    font-size: 11px;
+                                    color: Theme.text2;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Rooms list
+            GlassCard {
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 6px;
+                    Text {
+                        text: "房间";
+                        font-size: 11px;
+                        font-weight: 700;
+                        letter-spacing: 1.4px;
+                        color: Theme.text3;
+                    }
+                    for r[i] in rooms : RoomRow {
+                        name: r.name;
+                        icon: r.icon;
+                        on-count: r.on-count;
+                        total-count: r.total-count;
+                        active: r.id == active-room-id;
+                        clicked => { root.room-selected(r.id); }
+                    }
+                }
+            }
+
+            // Scenes 2x2 grid
+            GlassCard {
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    Text {
+                        text: "场景";
+                        font-size: 11px;
+                        font-weight: 700;
+                        letter-spacing: 1.4px;
+                        color: Theme.text3;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for s in [ scenes[0], scenes[1] ] : SceneTile {
+                            horizontal-stretch: 1;
+                            name: s.name;
+                            icon: s.icon;
+                            active: s.active;
+                            clicked => { root.scene-activated(s.id); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for s in [ scenes[2], scenes[3] ] : SceneTile {
+                            horizontal-stretch: 1;
+                            name: s.name;
+                            icon: s.icon;
+                            active: s.active;
+                            clicked => { root.scene-activated(s.id); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // =========================================================
+        // MAIN (fills remaining)
+        // =========================================================
+        VerticalLayout {
+            spacing: 18px;
+            horizontal-stretch: 1;
+
+            // Room hero header
+            HorizontalLayout {
+                alignment: space-between;
+                VerticalLayout {
+                    spacing: 4px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: current-room.name;
+                        font-size: 30px;
+                        font-weight: 700;
+                        color: Theme.text1;
+                    }
+                    Text {
+                        text: "\{current-room.on-count} / \{current-room.total-count} 设备开启";
+                        font-size: 13px;
+                        color: Theme.text3;
+                    }
+                }
+            }
+
+            // Sensor strip (4 cards)
+            HorizontalLayout {
+                spacing: 14px;
+                SensorCard {
+                    horizontal-stretch: 1;
+                    label: "室温";
+                    icon: "🌡";
+                    accent-color: Theme.warm;
+                    value: sensors.temperature < 0.05 ? "—" : round(sensors.temperature * 10) / 10;
+                    unit: "°C";
+                }
+                SensorCard {
+                    horizontal-stretch: 1;
+                    label: "湿度";
+                    icon: "💧";
+                    accent-color: Theme.teal;
+                    value: sensors.humidity < 0.5 ? "—" : round(sensors.humidity);
+                    unit: "%";
+                }
+                SensorCard {
+                    horizontal-stretch: 1;
+                    label: "功耗";
+                    icon: "⚡";
+                    accent-color: Theme.purple;
+                    value: round(sensors.power-w);
+                    unit: "W";
+                }
+                SensorCard {
+                    horizontal-stretch: 1;
+                    label: "舒适度";
+                    icon: "🌿";
+                    accent-color: Theme.green;
+                    value: round(sensors.comfort);
+                    unit: "/100";
+                }
+            }
+
+            // Device grid (scrollable)
+            Flickable {
+                horizontal-stretch: 1;
+                vertical-stretch: 1;
+                viewport-height: dev-wrap.preferred-height;
+                dev-wrap := VerticalLayout {
+                    spacing: 14px;
+                    Text {
+                        text: "设备";
+                        font-size: 13px;
+                        font-weight: 700;
+                        color: Theme.text2;
+                    }
+                    // Responsive grid: 4 columns
+                    for chunk[i] in [ 0, 1, 2, 3, 4, 5 ] : HorizontalLayout {
+                        spacing: 14px;
+                        if (chunk * 4 + 0 < current-room.devices.length) : DeviceCard {
+                            horizontal-stretch: 1;
+                            name: current-room.devices[chunk * 4 + 0].name;
+                            icon: current-room.devices[chunk * 4 + 0].icon;
+                            is-on: current-room.devices[chunk * 4 + 0].is-on;
+                            value-label: current-room.devices[chunk * 4 + 0].value-label;
+                            toggled => { root.device-toggled(current-room.devices[chunk * 4 + 0].id); }
+                        }
+                        if (chunk * 4 + 1 < current-room.devices.length) : DeviceCard {
+                            horizontal-stretch: 1;
+                            name: current-room.devices[chunk * 4 + 1].name;
+                            icon: current-room.devices[chunk * 4 + 1].icon;
+                            is-on: current-room.devices[chunk * 4 + 1].is-on;
+                            value-label: current-room.devices[chunk * 4 + 1].value-label;
+                            toggled => { root.device-toggled(current-room.devices[chunk * 4 + 1].id); }
+                        }
+                        if (chunk * 4 + 2 < current-room.devices.length) : DeviceCard {
+                            horizontal-stretch: 1;
+                            name: current-room.devices[chunk * 4 + 2].name;
+                            icon: current-room.devices[chunk * 4 + 2].icon;
+                            is-on: current-room.devices[chunk * 4 + 2].is-on;
+                            value-label: current-room.devices[chunk * 4 + 2].value-label;
+                            toggled => { root.device-toggled(current-room.devices[chunk * 4 + 2].id); }
+                        }
+                        if (chunk * 4 + 3 < current-room.devices.length) : DeviceCard {
+                            horizontal-stretch: 1;
+                            name: current-room.devices[chunk * 4 + 3].name;
+                            icon: current-room.devices[chunk * 4 + 3].icon;
+                            is-on: current-room.devices[chunk * 4 + 3].is-on;
+                            value-label: current-room.devices[chunk * 4 + 3].value-label;
+                            toggled => { root.device-toggled(current-room.devices[chunk * 4 + 3].id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

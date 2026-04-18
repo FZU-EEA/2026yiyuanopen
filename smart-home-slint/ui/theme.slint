@@ -1,0 +1,61 @@
+// Design tokens — 1:1 port of Flutter lib/theme.dart AppColors.
+// Using global singleton so every component can reference by name.
+export global Theme {
+    // Background gradient stops
+    out property <color> bg1: #0a0f1e;
+    out property <color> bg2: #11172d;
+    out property <color> bg3: #0b1022;
+
+    // Glass surfaces
+    out property <color> glass-card:        rgba(20, 27, 47, 0.72);
+    out property <color> glass-card-strong: rgba(32, 44, 76, 0.85);
+    out property <color> glass-card-soft:   rgba(255, 255, 255, 0.04);
+    out property <color> glass-stroke:      rgba(255, 255, 255, 0.08);
+    out property <color> glass-stroke-hi:   rgba(255, 255, 255, 0.14);
+    out property <color> stroke-active:     rgba(91, 141, 239, 0.55);
+
+    // Text
+    out property <color> text1: #f4f6fb;
+    out property <color> text2: #c7cfdf;
+    out property <color> text3: #8c97ad;
+    out property <color> text4: #5a667e;
+
+    // Accents
+    out property <color> accent: #5B8DEF;   // primary blue
+    out property <color> warm:   #FFB845;   // amber
+    out property <color> teal:   #34C7E6;
+    out property <color> purple: #BF5AF2;
+    out property <color> green:  #32D583;
+    out property <color> rose:   #FF5975;
+    out property <color> gold:   #F7C872;
+    out property <color> mint:   #6EE8AE;
+
+    // Radii
+    out property <length> r-sm: 12px;
+    out property <length> r-md: 18px;
+    out property <length> r-lg: 24px;
+    out property <length> r-xl: 28px;
+    out property <length> r-pill: 999px;
+
+    // Spacing
+    out property <length> sp-1: 4px;
+    out property <length> sp-2: 8px;
+    out property <length> sp-3: 12px;
+    out property <length> sp-4: 16px;
+    out property <length> sp-5: 20px;
+    out property <length> sp-6: 24px;
+
+    // Motion
+    out property <duration> motion-fast: 200ms;
+    out property <duration> motion-mid:  350ms;
+    out property <duration> motion-slow: 500ms;
+
+    // Font
+    out property <length> text-xs: 10px;
+    out property <length> text-sm: 12px;
+    out property <length> text-md: 14px;
+    out property <length> text-lg: 18px;
+    out property <length> text-xl: 24px;
+    out property <length> text-2xl: 32px;
+    out property <length> text-huge: 44px;
+}

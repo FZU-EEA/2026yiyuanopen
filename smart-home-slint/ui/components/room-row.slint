@@ -1,0 +1,74 @@
+import { Theme } from "../theme.slint";
+
+export component RoomRow inherits Rectangle {
+    in property <string> name;
+    in property <string> icon;
+    in property <int> on-count;
+    in property <int> total-count;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 48px;
+    border-radius: Theme.r-sm;
+    background: active
+        ? @linear-gradient(135deg, rgba(91,141,239,0.22), rgba(191,90,242,0.14))
+        : transparent;
+    animate background { duration: Theme.motion-mid; easing: ease-in-out; }
+
+    // Active side-rail indicator
+    if (active) : Rectangle {
+        x: 0;
+        y: parent.height * 25%;
+        height: parent.height * 50%;
+        width: 3px;
+        background: @linear-gradient(180deg, Theme.accent, Theme.purple);
+        border-radius: 2px;
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        alignment: start;
+        ico := Rectangle {
+            width: 30px;
+            height: 30px;
+            border-radius: 9px;
+            background: active ? rgba(91,141,239,0.24) : rgba(255,255,255,0.05);
+            animate background { duration: Theme.motion-mid; }
+            Text {
+                text: icon;
+                font-size: 15px;
+                color: active ? Theme.accent : Theme.text2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: name;
+            font-size: 14px;
+            font-weight: active ? 600 : 400;
+            color: active ? Theme.text1 : Theme.text2;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Rectangle {
+            height: 22px;
+            width: 52px;
+            border-radius: Theme.r-pill;
+            background: active ? rgba(91,141,239,0.22) : rgba(255,255,255,0.05);
+            y: (parent.height - self.height) / 2;
+            Text {
+                text: "\{on-count}/\{total-count}";
+                font-size: 10px;
+                color: active ? Theme.text1 : Theme.text4;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}

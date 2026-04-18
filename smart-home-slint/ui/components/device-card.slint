@@ -1,0 +1,124 @@
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+
+// DeviceCard — mirrors Flutter _DeviceCard.
+// Taps call `toggled()`. Uses state machine for ON/OFF visual states
+// which gives us automatic property interpolation — equivalent to
+// Flutter AnimatedContainer but zero-GC and compile-time optimized.
+export component DeviceCard inherits Rectangle {
+    in property <string> name;
+    in property <string> value-label;
+    in property <bool> is-on: false;
+    in property <string> icon: "◉";
+    callback toggled();
+
+    min-width: 180px;
+    min-height: 128px;
+
+    // Layered: GlassCard (with animated tint) + content
+    card := GlassCard {
+        width: 100%;
+        height: 100%;
+        tint: Theme.glass-card;
+        active: is-on;
+        shadow-blur: is-on ? 36px : 28px;
+        shadow-color: is-on ? rgba(91, 141, 239, 0.25) : rgba(0, 0, 0, 0.45);
+        animate shadow-blur, shadow-color { duration: Theme.motion-mid; easing: ease-out; }
+
+        // ON gradient overlay (fades in when is-on)
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: parent.border-radius;
+            background: @linear-gradient(135deg,
+                rgba(91, 141, 239, 0.24) 0%,
+                rgba(20, 27, 47, 0.0) 70%);
+            opacity: is-on ? 1.0 : 0.0;
+            animate opacity { duration: Theme.motion-mid; easing: ease-in-out; }
+        }
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 0;
+
+        // Top row: icon + toggle
+        HorizontalLayout {
+            alignment: space-between;
+            ico-box := Rectangle {
+                width: 42px;
+                height: 42px;
+                border-radius: 13px;
+                background: is-on ? rgba(91, 141, 239, 0.30) : rgba(255, 255, 255, 0.05);
+                drop-shadow-blur: is-on ? 20px : 0;
+                drop-shadow-color: is-on ? rgba(91, 141, 239, 0.40) : transparent;
+                animate background, drop-shadow-blur, drop-shadow-color {
+                    duration: Theme.motion-mid;
+                    easing: ease-out;
+                }
+                Text {
+                    text: icon;
+                    font-size: 20px;
+                    color: is-on ? Theme.accent : Theme.text3;
+                    animate color { duration: Theme.motion-mid; }
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            toggle := Rectangle {
+                width: 40px;
+                height: 22px;
+                border-radius: 11px;
+                background: is-on
+                    ? rgba(50, 213, 131, 0.85)
+                    : rgba(255, 255, 255, 0.08);
+                animate background { duration: Theme.motion-mid; easing: ease-in-out; }
+                y: 10px;  // visual center in the row
+
+                // Slider thumb with spring
+                thumb := Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    y: 2px;
+                    x: is-on ? 20px : 2px;
+                    border-radius: 9px;
+                    background: white;
+                    animate x {
+                        duration: 300ms;
+                        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+                    }
+                }
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; }  // spacer pushes text to bottom
+
+        // Bottom: name + value label
+        name-t := Text {
+            text: name;
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.text1;
+            overflow: elide;
+        }
+        value-t := Text {
+            text: value-label;
+            font-size: 12px;
+            color: Theme.text3;
+        }
+    }
+
+    // Tap handler (covers the whole card, including toggle area)
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.toggled(); }
+        // Press feedback: scale down slightly
+        root.scale-x: self.pressed ? 0.98 : 1.0;
+        root.scale-y: self.pressed ? 0.98 : 1.0;
+        root.y: self.has-hover ? -3px : 0px;
+    }
+    animate scale-x, scale-y { duration: 120ms; easing: ease-out; }
+    animate y { duration: 200ms; easing: ease-out; }
+}
