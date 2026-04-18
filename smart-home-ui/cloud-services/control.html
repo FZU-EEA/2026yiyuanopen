@@ -7,260 +7,506 @@
 <title>智能家居 · 远程控制</title>
 <style>
 /* =============================================================
-   Palette matches board Flutter AppColors — glass / ambient / text
+   Design tokens — ported from board lib/theme.dart AppColors.
+   Keeping naming parity so visuals match the qsm368 Flutter app.
    ============================================================= */
 :root{
-  --bg1:#0a0f1e; --bg2:#121a32; --bg3:#0b1022;
-  --card:rgba(20,27,47,.72);
-  --card-active:rgba(32,44,76,.85);
-  --border:rgba(255,255,255,.08);
-  --border-active:rgba(91,141,239,.55);
-  --stroke:rgba(255,255,255,.14);
-  --text1:#e8ecf5; --text2:#b5bfd1; --text3:#8491a6; --text4:#5b6680;
-  --accent:#5B8DEF; --warm:#FF9F0A; --teal:#34C7E6;
-  --purple:#BF5AF2; --green:#30D158; --rose:#FF375F;
-  --amb-gold:rgba(255,180,60,.14);
-  --amb-sky:rgba(80,160,255,.18);
-  --amb-mint:rgba(80,255,170,.12);
-  --shadow-card:0 16px 40px rgba(0,0,0,.45), 0 2px 8px rgba(0,0,0,.3);
-  --shadow-lift:0 24px 60px rgba(0,0,0,.6), 0 4px 16px rgba(91,141,239,.25);
-  --blur:18px;
-  --radius-sm:12px; --radius-md:18px; --radius-lg:24px; --radius-xl:32px;
-  --ease:cubic-bezier(.2,.8,.2,1);
+  /* Background gradient stack */
+  --bg1:#0a0f1e; --bg2:#11172d; --bg3:#0b1022;
+  /* Glass surfaces */
+  --glass-card:rgba(20,27,47,.72);
+  --glass-card-strong:rgba(32,44,76,.85);
+  --glass-card-soft:rgba(255,255,255,.04);
+  --glass-stroke:rgba(255,255,255,.08);
+  --glass-stroke-hi:rgba(255,255,255,.14);
+  --stroke-active:rgba(91,141,239,.55);
+  /* Text */
+  --text1:#f4f6fb; --text2:#c7cfdf; --text3:#8c97ad; --text4:#5a667e;
+  /* Accents — match board */
+  --accent:#5B8DEF;    /* primary blue */
+  --warm:#FFB845;      /* amber */
+  --teal:#34C7E6;      /* cyan */
+  --purple:#BF5AF2;    /* violet */
+  --green:#32D583;     /* success */
+  --rose:#FF5975;      /* alert */
+  --gold:#F7C872;      /* gold */
+  --mint:#6EE8AE;      /* mint */
+  /* Ambient glows */
+  --amb-gold:rgba(255,184,70,.13);
+  --amb-sky:rgba(91,141,239,.17);
+  --amb-mint:rgba(110,232,174,.10);
+  /* Effects */
+  --shadow-sm:0 8px 24px rgba(0,0,0,.35);
+  --shadow-md:0 18px 44px rgba(0,0,0,.45), 0 2px 8px rgba(0,0,0,.25);
+  --shadow-lg:0 28px 72px rgba(0,0,0,.55), 0 4px 18px rgba(91,141,239,.22);
+  --shadow-tint:0 14px 28px rgba(91,141,239,.22);
+  --blur:22px;
+  /* Radii */
+  --r-sm:12px; --r-md:18px; --r-lg:24px; --r-xl:28px; --r-pill:999px;
+  /* Motion */
+  --ease:cubic-bezier(.2,.85,.2,1);
   --ease-spring:cubic-bezier(.34,1.56,.64,1);
+  --ease-out:cubic-bezier(.16,1,.3,1);
 }
 
+/* Reset + base */
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
 body{
-  background:
-    radial-gradient(1200px 800px at 10% -10%,var(--amb-gold) 0%,transparent 60%),
-    radial-gradient(1000px 700px at 110% 10%,var(--amb-sky) 0%,transparent 55%),
-    radial-gradient(1400px 900px at 50% 120%,var(--amb-mint) 0%,transparent 50%),
-    linear-gradient(135deg,var(--bg1) 0%,var(--bg2) 50%,var(--bg3) 100%);
+  min-height:100vh;overflow-x:hidden;
   color:var(--text1);
-  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans","Microsoft YaHei",Roboto,"Helvetica Neue",Arial,sans-serif;
-  font-feature-settings:"tnum","ss01";
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans",
+    "Microsoft YaHei",Roboto,"Helvetica Neue",Arial,sans-serif;
+  font-feature-settings:"tnum","ss01","ss02";
   font-variant-numeric:tabular-nums;
-  min-height:100vh;
-  overflow-x:hidden;
+  background:
+    radial-gradient(900px 700px at 8% -6%,var(--amb-gold) 0%,transparent 60%),
+    radial-gradient(900px 650px at 108% 12%,var(--amb-sky) 0%,transparent 55%),
+    radial-gradient(1200px 800px at 50% 125%,var(--amb-mint) 0%,transparent 50%),
+    linear-gradient(148deg,var(--bg1) 0%,var(--bg2) 52%,var(--bg3) 100%);
+  background-attachment:fixed;
 }
-
+/* Drifting glow orbs for depth */
 body::before,body::after{
-  content:"";position:fixed;width:600px;height:600px;
-  border-radius:50%;filter:blur(120px);pointer-events:none;z-index:0;
+  content:"";position:fixed;width:640px;height:640px;border-radius:50%;
+  filter:blur(130px);pointer-events:none;z-index:0;will-change:transform;
 }
-body::before{top:-200px;left:-200px;background:var(--amb-sky);animation:drift1 22s ease-in-out infinite}
-body::after{bottom:-200px;right:-200px;background:var(--amb-gold);animation:drift2 28s ease-in-out infinite}
-@keyframes drift1{0%,100%{transform:translate(0,0)}50%{transform:translate(100px,60px)}}
-@keyframes drift2{0%,100%{transform:translate(0,0)}50%{transform:translate(-140px,-80px)}}
+body::before{top:-220px;left:-220px;background:var(--amb-sky);animation:drift1 24s ease-in-out infinite}
+body::after{bottom:-220px;right:-220px;background:var(--amb-gold);animation:drift2 30s ease-in-out infinite}
+@keyframes drift1{0%,100%{transform:translate(0,0)}50%{transform:translate(110px,70px) scale(1.1)}}
+@keyframes drift2{0%,100%{transform:translate(0,0)}50%{transform:translate(-130px,-90px) scale(1.05)}}
 
+/* =============================================================
+   App layout  (board Flutter: Row[ Sidebar, RoomView ])
+   ============================================================= */
 .app{
-  position:relative;z-index:1;display:grid;
-  grid-template-columns:320px 1fr;gap:24px;
-  padding:24px;max-width:1600px;margin:0 auto;min-height:100vh;
+  position:relative;z-index:1;
+  display:grid;grid-template-columns:340px 1fr;gap:22px;
+  padding:22px;max-width:1680px;margin:0 auto;min-height:100vh;
 }
-@media (max-width:900px){.app{grid-template-columns:1fr;gap:16px;padding:16px}}
+@media (max-width:960px){
+  .app{grid-template-columns:1fr;gap:14px;padding:14px}
+}
 
+/* =============================================================
+   Glass card primitive — mirrors _FrostedPanel
+   ============================================================= */
 .glass{
   position:relative;
-  background:var(--card);
-  backdrop-filter:blur(var(--blur)) saturate(140%);
-  -webkit-backdrop-filter:blur(var(--blur)) saturate(140%);
-  border:1px solid var(--border);
-  border-radius:var(--radius-lg);
-  box-shadow:var(--shadow-card);
-  transition:transform .35s var(--ease),border-color .35s var(--ease),box-shadow .35s var(--ease);
+  background:var(--glass-card);
+  backdrop-filter:blur(var(--blur)) saturate(150%);
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(150%);
+  border:1px solid var(--glass-stroke);
+  border-radius:var(--r-lg);
+  box-shadow:var(--shadow-md);
+  transition:transform .35s var(--ease),border-color .35s var(--ease),
+             box-shadow .35s var(--ease),background .35s var(--ease);
 }
 .glass::before{
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-  background:linear-gradient(135deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 40%);
+  background:linear-gradient(145deg,rgba(255,255,255,.07) 0%,rgba(255,255,255,0) 35%);
 }
 
-/* ===== Sidebar ===== */
+/* =============================================================
+   Sidebar
+   ============================================================= */
 .sidebar{
-  position:sticky;top:24px;align-self:start;
-  display:flex;flex-direction:column;gap:16px;
-  max-height:calc(100vh - 48px);overflow-y:auto;padding-right:4px;
-  animation:slideRight .6s var(--ease) both;
+  position:sticky;top:22px;align-self:start;
+  display:flex;flex-direction:column;gap:14px;
+  max-height:calc(100vh - 44px);overflow-y:auto;padding-right:4px;
+  animation:slideRight .55s var(--ease-out) both;
+  scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.1) transparent;
 }
 .sidebar::-webkit-scrollbar{width:6px}
 .sidebar::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:3px}
 @keyframes slideRight{from{opacity:0;transform:translateX(-24px)}to{opacity:1;transform:translateX(0)}}
 
-.clock-card{padding:24px;text-align:center;overflow:hidden}
-.clock-card .greeting{font-size:13px;color:var(--text3);margin-bottom:6px;letter-spacing:.5px}
-.clock-card .time{font-size:44px;font-weight:700;letter-spacing:-1px;line-height:1;
-  background:linear-gradient(180deg,#fff,#bcd0ff);-webkit-background-clip:text;
-  background-clip:text;-webkit-text-fill-color:transparent}
-.clock-card .date{font-size:12px;color:var(--text3);margin-top:8px}
-.clock-card .status-row{display:flex;justify-content:center;gap:12px;margin-top:14px;font-size:11px;color:var(--text3);flex-wrap:wrap}
-.clock-card .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;
-  background:rgba(255,255,255,.05);border:1px solid var(--border);border-radius:10px}
-.dot{width:7px;height:7px;border-radius:50%;background:var(--text4);transition:background .3s,box-shadow .3s}
-.dot.on{background:var(--green);box-shadow:0 0 0 0 rgba(48,209,88,.5);animation:pulse 2.2s ease-out infinite}
+/* Briefing card — clock + greeting + weather */
+.briefing{padding:22px;text-align:center;overflow:hidden;position:relative}
+.briefing::after{
+  content:"";position:absolute;top:-40%;right:-20%;width:220px;height:220px;
+  border-radius:50%;background:radial-gradient(circle,var(--amb-gold),transparent 70%);
+  pointer-events:none;
+}
+.briefing .greeting{font-size:13px;color:var(--text3);letter-spacing:.4px;margin-bottom:4px}
+.briefing .time{
+  font-size:46px;font-weight:700;letter-spacing:-1.2px;line-height:1;
+  background:linear-gradient(180deg,#ffffff 20%,#b5c7ff 100%);
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+  font-feature-settings:"ss01";
+}
+.briefing .date{font-size:12px;color:var(--text3);margin-top:6px;letter-spacing:.3px}
+.briefing .chips{display:flex;justify-content:center;gap:8px;margin-top:14px;flex-wrap:wrap}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;padding:5px 12px;
+  font-size:11px;color:var(--text2);
+  background:rgba(255,255,255,.06);border:1px solid var(--glass-stroke);
+  border-radius:var(--r-pill);
+}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--text4);
+  transition:background .3s,box-shadow .3s}
+.dot.on{background:var(--green);box-shadow:0 0 0 0 rgba(50,213,131,.6);animation:pulse 2.2s ease-out infinite}
 .dot.off{background:var(--rose)}
-@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(48,209,88,.6)}100%{box-shadow:0 0 0 10px rgba(48,209,88,0)}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(50,213,131,.6)}100%{box-shadow:0 0 0 11px rgba(50,213,131,0)}}
 
-.rooms-card{padding:16px}
-.section-title{font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;
-  color:var(--text3);margin-bottom:12px;display:flex;align-items:center;gap:8px}
-.section-title .bar{flex:1;height:1px;background:linear-gradient(90deg,var(--border) 0%,transparent 100%)}
+/* Section title */
+.sect{padding:16px 18px 14px}
+.sect-title{
+  font-size:11px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;
+  color:var(--text3);margin-bottom:12px;display:flex;align-items:center;gap:8px;
+}
+.sect-title .bar{flex:1;height:1px;background:linear-gradient(90deg,var(--glass-stroke),transparent)}
+.sect-title .badge{
+  display:inline-flex;align-items:center;gap:5px;font-size:10px;color:var(--text2);
+  background:rgba(91,141,239,.2);border:1px solid rgba(91,141,239,.35);
+  padding:2px 8px;border-radius:var(--r-pill);letter-spacing:0;text-transform:none;font-weight:600;
+}
 
-.room-item{display:flex;align-items:center;gap:12px;padding:10px 12px;
-  border-radius:var(--radius-sm);cursor:pointer;color:var(--text2);font-size:14px;
-  transition:all .28s var(--ease);position:relative;overflow:hidden}
-.room-item:hover{background:rgba(255,255,255,.04);color:var(--text1)}
-.room-item.active{background:linear-gradient(135deg,rgba(91,141,239,.22),rgba(191,90,242,.12));
-  color:var(--text1);font-weight:600}
-.room-item.active::before{content:"";position:absolute;left:0;top:25%;bottom:25%;width:3px;
-  background:linear-gradient(180deg,var(--accent),var(--purple));border-radius:0 2px 2px 0}
-.room-item .ico{width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;
-  background:rgba(255,255,255,.05);font-size:14px}
-.room-item.active .ico{background:rgba(91,141,239,.22)}
-.room-item .count{margin-left:auto;font-size:11px;color:var(--text4)}
+/* Rooms list (sidebar) */
+.rooms-list{display:flex;flex-direction:column;gap:6px}
+.room-row{
+  display:flex;align-items:center;gap:12px;padding:10px 12px;
+  border-radius:var(--r-sm);cursor:pointer;color:var(--text2);font-size:14px;
+  transition:all .28s var(--ease);position:relative;overflow:hidden;
+}
+.room-row:hover{background:rgba(255,255,255,.04);color:var(--text1)}
+.room-row.active{
+  background:linear-gradient(135deg,rgba(91,141,239,.22),rgba(191,90,242,.14));
+  color:var(--text1);font-weight:600;
+}
+.room-row.active::before{
+  content:"";position:absolute;left:0;top:22%;bottom:22%;width:3px;
+  background:linear-gradient(180deg,var(--accent),var(--purple));border-radius:0 3px 3px 0;
+}
+.room-row .ico{
+  width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,.05);font-size:15px;
+}
+.room-row.active .ico{background:rgba(91,141,239,.24);color:var(--accent)}
+.room-row .count{
+  margin-left:auto;font-size:10.5px;color:var(--text4);
+  background:rgba(255,255,255,.05);padding:2px 8px;border-radius:var(--r-pill);
+  font-variant-numeric:tabular-nums;
+}
+.room-row.active .count{background:rgba(91,141,239,.22);color:var(--text1)}
 
-.scene-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px}
-.scene-pill{padding:12px 10px;border-radius:var(--radius-sm);background:rgba(255,255,255,.04);
-  border:1px solid var(--border);cursor:pointer;font-size:12px;color:var(--text2);text-align:center;
-  transition:all .3s var(--ease);position:relative;overflow:hidden}
-.scene-pill::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at center,rgba(91,141,239,.3),transparent 60%);
-  opacity:0;transition:opacity .4s;pointer-events:none}
-.scene-pill:hover{transform:translateY(-2px);border-color:var(--border-active);color:var(--text1)}
+/* Scene grid (sidebar) */
+.scene-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.scene-pill{
+  position:relative;overflow:hidden;padding:14px 10px;
+  border-radius:var(--r-md);background:rgba(255,255,255,.04);
+  border:1px solid var(--glass-stroke);
+  cursor:pointer;text-align:center;color:var(--text2);
+  transition:all .28s var(--ease);
+}
+.scene-pill::after{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:0;
+  background:radial-gradient(circle at center,rgba(91,141,239,.3),transparent 60%);
+  transition:opacity .35s;
+}
+.scene-pill:hover{transform:translateY(-2px);border-color:var(--stroke-active);color:var(--text1)}
 .scene-pill:hover::after{opacity:1}
-.scene-pill:active{transform:translateY(0) scale(.97)}
-.scene-pill.active{background:linear-gradient(135deg,var(--accent),var(--purple));color:white;font-weight:600;
-  border-color:transparent;box-shadow:0 8px 24px rgba(91,141,239,.4)}
-.scene-pill .ico{display:block;font-size:18px;margin-bottom:4px}
+.scene-pill:active{transform:translateY(0) scale(.96)}
+.scene-pill.active{
+  background:linear-gradient(135deg,var(--accent),var(--purple));color:#fff;
+  border-color:transparent;font-weight:600;
+  box-shadow:0 10px 28px rgba(91,141,239,.35);
+}
+.scene-pill .ico{display:block;font-size:22px;margin-bottom:5px;line-height:1}
+.scene-pill .nm{font-size:11.5px;font-weight:600}
 
-.ec-summary{padding:14px 16px}
-.ec-summary .title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:10px}
-.ec-summary .title .ico{width:26px;height:26px;border-radius:7px;background:rgba(48,209,88,.18);
-  display:flex;align-items:center;justify-content:center}
-.ec-summary .rows{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;font-size:11px;color:var(--text3)}
-.ec-summary .rows b{display:block;color:var(--text1);font-size:13px;font-weight:600;margin-top:2px}
+/* Family strip */
+.family-strip{display:flex;gap:10px;flex-wrap:wrap;padding:0}
+.fam-avatar{
+  width:48px;cursor:pointer;position:relative;
+  display:flex;flex-direction:column;align-items:center;gap:4px;
+  transition:transform .25s var(--ease);
+}
+.fam-avatar:hover{transform:translateY(-2px)}
+.fam-avatar .bubble{
+  width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:15px;font-weight:700;color:#fff;
+  box-shadow:inset 0 -6px 12px rgba(0,0,0,.22), 0 4px 14px rgba(0,0,0,.3);
+  position:relative;transition:all .25s var(--ease);
+}
+.fam-avatar.present .bubble::after{
+  content:"";position:absolute;right:-2px;bottom:-2px;
+  width:12px;height:12px;border-radius:50%;background:var(--green);
+  border:2px solid #0a0f1e;box-shadow:0 0 10px rgba(50,213,131,.7);
+  animation:famPulse 2.5s ease-out infinite;
+}
+.fam-avatar:not(.present) .bubble{filter:grayscale(.5) opacity(.7)}
+.fam-avatar .nm{font-size:10px;color:var(--text3);white-space:nowrap;max-width:52px;
+  overflow:hidden;text-overflow:ellipsis;text-align:center}
+.fam-avatar.present .nm{color:var(--text1)}
+@keyframes famPulse{0%,100%{box-shadow:0 0 0 0 rgba(50,213,131,.5)}50%{box-shadow:0 0 0 6px rgba(50,213,131,0)}}
 
-/* ===== Main ===== */
-.main{display:flex;flex-direction:column;gap:20px;min-width:0;animation:slideUp .7s var(--ease) both}
-@keyframes slideUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
-
-.tabs{position:relative;display:flex;gap:4px;padding:6px;background:var(--card);
-  border:1px solid var(--border);border-radius:var(--radius-md);backdrop-filter:blur(16px);
-  -webkit-backdrop-filter:blur(16px);width:fit-content}
-.tab{position:relative;padding:10px 22px;border-radius:12px;cursor:pointer;font-size:13px;
-  font-weight:600;color:var(--text3);transition:color .3s;z-index:1;white-space:nowrap}
-.tab.active{color:var(--text1)}
-.tab-indicator{position:absolute;top:6px;bottom:6px;border-radius:12px;
-  background:linear-gradient(135deg,rgba(91,141,239,.28),rgba(191,90,242,.2));
-  border:1px solid rgba(91,141,239,.4);transition:all .45s var(--ease-spring);z-index:0;left:6px;width:100px}
-
-.favorites{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
-.fav-tile{padding:14px;cursor:pointer;position:relative;overflow:hidden;
-  animation:tileIn .5s var(--ease-spring) both}
-.fav-tile:nth-child(1){animation-delay:.02s} .fav-tile:nth-child(2){animation-delay:.06s}
-.fav-tile:nth-child(3){animation-delay:.10s} .fav-tile:nth-child(4){animation-delay:.14s}
-.fav-tile:nth-child(5){animation-delay:.18s} .fav-tile:nth-child(6){animation-delay:.22s}
-.fav-tile:hover{transform:translateY(-3px);border-color:var(--border-active)}
-.fav-tile:active{transform:translateY(-1px) scale(.98)}
-.fav-tile.on{background:linear-gradient(135deg,rgba(91,141,239,.18),rgba(191,90,242,.08))}
-.fav-tile .ico{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;
-  background:rgba(255,255,255,.05);font-size:16px;margin-bottom:10px;transition:all .3s}
-.fav-tile.on .ico{background:rgba(91,141,239,.22);color:var(--accent)}
-.fav-tile .nm{font-size:12px;color:var(--text2);font-weight:600;margin-bottom:2px;
+/* Now Playing music */
+.music-card{padding:14px;display:flex;align-items:center;gap:12px;overflow:hidden;position:relative}
+.music-card .cover{
+  width:48px;height:48px;border-radius:12px;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;font-size:20px;color:#fff;
+  background:linear-gradient(135deg,#5b8def,#bf5af2);
+  box-shadow:0 8px 20px rgba(91,141,239,.35);
+  position:relative;
+}
+.music-card .cover.playing::before{
+  content:"";position:absolute;inset:-3px;border-radius:15px;
+  border:2px solid rgba(91,141,239,.55);
+  animation:musicSpin 3s linear infinite;
+}
+@keyframes musicSpin{0%{transform:rotate(0)}100%{transform:rotate(360deg)}}
+.music-card .info{flex:1;min-width:0}
+.music-card .title{font-size:13px;font-weight:600;color:var(--text1);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fav-tile .vl{font-size:10px;color:var(--text4);font-variant-numeric:tabular-nums}
-@keyframes tileIn{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+.music-card .artist{font-size:11px;color:var(--text3);margin-top:2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.music-card .progress{height:3px;background:rgba(255,255,255,.08);border-radius:2px;margin-top:8px;overflow:hidden}
+.music-card .progress > i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--purple));
+  border-radius:inherit;transition:width .5s var(--ease)}
+.music-card .playbtn{
+  width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:rgba(91,141,239,.18);color:var(--accent);cursor:pointer;flex-shrink:0;
+  transition:all .25s var(--ease);font-size:14px;
+}
+.music-card .playbtn:hover{background:rgba(91,141,239,.3);transform:scale(1.06)}
 
-.ec-hero{padding:20px;overflow:hidden;animation:tileIn .5s var(--ease-spring) .25s both}
-.ec-hero .hdr{display:flex;align-items:center;gap:12px;margin-bottom:16px}
-.ec-hero .hdr .ico{width:40px;height:40px;border-radius:12px;
-  background:linear-gradient(135deg,rgba(48,209,88,.25),rgba(52,199,230,.15));
-  display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--green)}
-.ec-hero .hdr h3{font-size:16px;font-weight:700}
-.ec-hero .hdr .sub{font-size:11px;color:var(--text3);margin-top:2px}
-.ec-hero .asr-badge{margin-left:auto;padding:6px 12px;border-radius:10px;
-  background:rgba(255,159,10,.16);color:var(--warm);font-size:11px;font-weight:600;
-  display:flex;align-items:center;gap:6px;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  animation:asrPulse 2.5s ease-in-out infinite}
-@keyframes asrPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,159,10,.3)}50%{box-shadow:0 0 0 8px rgba(255,159,10,0)}}
+/* Compact status tile (BLE / EC200U) */
+.kv-card{padding:12px 14px}
+.kv-card .hdr{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--text2);margin-bottom:8px}
+.kv-card .hdr .ico{
+  width:24px;height:24px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:12px;
+}
+.kv-card .hdr .badge{
+  margin-left:auto;font-size:10px;font-weight:600;color:var(--text3);
+  padding:2px 8px;border-radius:var(--r-pill);background:rgba(255,255,255,.05);
+}
+.kv-card .hdr .badge.on{background:rgba(50,213,131,.18);color:var(--green)}
+.kv-card .kv-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-size:10.5px;color:var(--text4)}
+.kv-card .kv-grid b{display:block;color:var(--text1);font-size:12px;font-weight:600;margin-top:1px}
 
-.ec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
-.ec-metric{padding:14px;border-radius:var(--radius-sm);background:rgba(255,255,255,.03);
-  border:1px solid var(--border);display:flex;align-items:center;gap:12px;transition:all .3s}
-.ec-metric:hover{background:rgba(255,255,255,.05);border-color:var(--border-active)}
-.ec-metric .ico{width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:14px}
+/* Forecast pills */
+.wx-forecast{display:flex;gap:6px;padding:8px 14px 14px}
+.wx-day{flex:1;padding:8px 4px;text-align:center;font-size:10px;color:var(--text3);
+  background:rgba(255,255,255,.03);border-radius:var(--r-sm);border:1px solid var(--glass-stroke)}
+.wx-day .d{font-weight:600;color:var(--text2);margin-bottom:2px}
+.wx-day .t{font-size:12px;color:var(--text1);font-weight:700;margin-top:2px}
+
+/* =============================================================
+   Main area
+   ============================================================= */
+.main{display:flex;flex-direction:column;gap:18px;min-width:0;animation:slideUp .65s var(--ease-out) both}
+@keyframes slideUp{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:translateY(0)}}
+
+/* Top bar: title + tabs */
+.topbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.page-title{display:flex;align-items:baseline;gap:10px}
+.page-title h1{font-size:28px;font-weight:700;letter-spacing:-.3px}
+.page-title .sub{font-size:13px;color:var(--text3)}
+
+.tabs{
+  position:relative;display:flex;gap:4px;padding:5px;
+  background:var(--glass-card);border:1px solid var(--glass-stroke);
+  border-radius:var(--r-md);backdrop-filter:blur(var(--blur));
+  -webkit-backdrop-filter:blur(var(--blur));
+  margin-left:auto;
+}
+.tab{
+  position:relative;padding:9px 20px;border-radius:12px;cursor:pointer;
+  font-size:13px;font-weight:600;color:var(--text3);
+  transition:color .3s;z-index:1;white-space:nowrap;
+  display:inline-flex;align-items:center;gap:6px;
+}
+.tab .t-ico{font-size:15px}
+.tab.active{color:var(--text1)}
+.tab-indicator{
+  position:absolute;top:5px;bottom:5px;border-radius:12px;
+  background:linear-gradient(135deg,rgba(91,141,239,.32),rgba(191,90,242,.22));
+  border:1px solid rgba(91,141,239,.4);z-index:0;
+  transition:left .42s var(--ease-spring),width .42s var(--ease-spring);
+  box-shadow:0 4px 14px rgba(91,141,239,.3);
+}
+
+/* Room header: big title + stats */
+.room-hero{
+  display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;
+}
+.room-hero h2{font-size:30px;font-weight:700;letter-spacing:-.5px;line-height:1.1}
+.room-hero .hint{font-size:13px;color:var(--text3);margin-top:4px}
+.room-hero .stats{display:flex;gap:10px;flex-wrap:wrap}
+.stat-pill{
+  padding:8px 14px;border-radius:var(--r-pill);
+  background:rgba(255,255,255,.05);border:1px solid var(--glass-stroke);
+  font-size:12px;color:var(--text2);display:inline-flex;align-items:center;gap:8px;
+}
+.stat-pill b{font-size:13px;color:var(--text1);font-weight:700}
+.stat-pill.accent{background:rgba(91,141,239,.15);border-color:rgba(91,141,239,.35);color:var(--text1)}
+
+/* Favorites grid */
+.favorites{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
+.fav-tile{
+  padding:14px;cursor:pointer;position:relative;overflow:hidden;
+  animation:tileIn .5s var(--ease-spring) both;
+  display:flex;flex-direction:column;justify-content:space-between;min-height:92px;
+}
+.fav-tile:nth-child(1){animation-delay:.02s} .fav-tile:nth-child(2){animation-delay:.05s}
+.fav-tile:nth-child(3){animation-delay:.08s} .fav-tile:nth-child(4){animation-delay:.11s}
+.fav-tile:nth-child(5){animation-delay:.14s} .fav-tile:nth-child(6){animation-delay:.17s}
+.fav-tile:hover{transform:translateY(-3px);border-color:var(--stroke-active);box-shadow:var(--shadow-lg)}
+.fav-tile:active{transform:translateY(-1px) scale(.98)}
+.fav-tile.on{background:linear-gradient(135deg,rgba(91,141,239,.22) 0%,rgba(32,44,76,.75) 80%);
+  border-color:rgba(91,141,239,.4)}
+.fav-tile .ico{
+  width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,.05);font-size:16px;transition:all .3s;color:var(--text3);
+}
+.fav-tile.on .ico{background:rgba(91,141,239,.26);color:var(--accent);
+  box-shadow:0 0 20px rgba(91,141,239,.35)}
+.fav-tile .nm{font-size:13px;color:var(--text1);font-weight:600;margin-top:10px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fav-tile .vl{font-size:11px;color:var(--text3);margin-top:1px;font-variant-numeric:tabular-nums}
+@keyframes tileIn{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+
+/* EC200U hero panel */
+.ec-hero{padding:22px;overflow:hidden;animation:tileIn .5s var(--ease-spring) .2s both}
+.ec-hero .hdr{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+.ec-hero .hdr .logo{
+  width:44px;height:44px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:20px;
+  background:linear-gradient(135deg,rgba(50,213,131,.3),rgba(52,199,230,.18));
+  color:var(--green);box-shadow:0 6px 16px rgba(50,213,131,.18);
+}
+.ec-hero .hdr h3{font-size:17px;font-weight:700}
+.ec-hero .hdr .sub{font-size:11.5px;color:var(--text3);margin-top:2px}
+.ec-hero .asr-badge{
+  margin-left:auto;padding:7px 14px;border-radius:var(--r-pill);
+  background:rgba(255,184,70,.18);color:var(--warm);font-size:11.5px;font-weight:600;
+  display:inline-flex;align-items:center;gap:6px;max-width:240px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  animation:asrPulse 2.5s ease-in-out infinite;
+}
+@keyframes asrPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,184,70,.35)}50%{box-shadow:0 0 0 10px rgba(255,184,70,0)}}
+.ec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.ec-metric{
+  padding:14px;border-radius:var(--r-md);background:rgba(255,255,255,.03);
+  border:1px solid var(--glass-stroke);display:flex;align-items:center;gap:12px;
+  transition:all .3s var(--ease);
+}
+.ec-metric:hover{background:rgba(255,255,255,.05);border-color:var(--stroke-active)}
+.ec-metric .ico{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:15px}
 .ec-metric .lbl{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--text4)}
 .ec-metric .vl{font-size:15px;font-weight:700;color:var(--text1);margin-top:2px;font-variant-numeric:tabular-nums}
 
-.sensor-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
-.sensor-card{padding:18px;display:flex;align-items:center;gap:14px;
-  animation:tileIn .5s var(--ease-spring) both;overflow:hidden;position:relative}
-.sensor-card:nth-child(1){animation-delay:.30s} .sensor-card:nth-child(2){animation-delay:.34s}
-.sensor-card:nth-child(3){animation-delay:.38s} .sensor-card:nth-child(4){animation-delay:.42s}
-.sensor-card .ico{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;
-  font-size:18px;flex-shrink:0}
+/* Sensor strip — large cards with big numbers */
+.sensor-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+.sensor-card{
+  padding:18px;display:flex;align-items:center;gap:14px;
+  animation:tileIn .5s var(--ease-spring) both;overflow:hidden;position:relative;
+}
+.sensor-card:nth-child(1){animation-delay:.28s} .sensor-card:nth-child(2){animation-delay:.31s}
+.sensor-card:nth-child(3){animation-delay:.34s} .sensor-card:nth-child(4){animation-delay:.37s}
+.sensor-card .ico{width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;
+  font-size:20px;flex-shrink:0;box-shadow:inset 0 -4px 8px rgba(0,0,0,.15)}
 .sensor-card .content{flex:1;min-width:0}
-.sensor-card .lbl{font-size:11px;color:var(--text3);margin-bottom:4px}
-.sensor-card .vl{font-size:22px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.sensor-card .lbl{font-size:11px;color:var(--text3);margin-bottom:5px;letter-spacing:.4px}
+.sensor-card .vl{font-size:24px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
 .sensor-card .vl span{font-size:12px;color:var(--text3);font-weight:500;margin-left:2px}
 
-.room-title{font-size:22px;font-weight:700;margin-top:8px;margin-bottom:-4px;letter-spacing:-.3px}
+/* Device grid — matches board _DeviceCard */
 .dev-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
-.dev-card{padding:16px;cursor:pointer;position:relative;overflow:hidden;
-  animation:tileIn .5s var(--ease-spring) both;min-height:120px;display:flex;flex-direction:column}
-.dev-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-lift);border-color:var(--border-active)}
+.dev-card{
+  padding:16px;cursor:pointer;position:relative;overflow:hidden;
+  animation:tileIn .5s var(--ease-spring) both;
+  min-height:128px;display:flex;flex-direction:column;justify-content:space-between;
+}
+.dev-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-lg);border-color:var(--stroke-active)}
 .dev-card:active{transform:translateY(-1px) scale(.98)}
-.dev-card.on{background:linear-gradient(135deg,rgba(91,141,239,.2) 0%,rgba(20,27,47,.6) 70%);
-  border-color:rgba(91,141,239,.35)}
-.dev-card .ico{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;
-  font-size:16px;background:rgba(255,255,255,.05);color:var(--text3);transition:all .35s}
-.dev-card.on .ico{background:rgba(91,141,239,.28);color:var(--accent);box-shadow:0 0 20px rgba(91,141,239,.35)}
-.dev-card .nm{font-size:14px;font-weight:600;color:var(--text1);margin-top:12px;
+.dev-card.on{
+  background:linear-gradient(135deg,rgba(91,141,239,.24) 0%,rgba(20,27,47,.65) 70%);
+  border-color:rgba(91,141,239,.4);
+}
+.dev-card .row{display:flex;align-items:flex-start;justify-content:space-between}
+.dev-card .ico{
+  width:42px;height:42px;border-radius:13px;display:flex;align-items:center;justify-content:center;
+  font-size:18px;background:rgba(255,255,255,.05);color:var(--text3);transition:all .35s;
+}
+.dev-card.on .ico{background:rgba(91,141,239,.3);color:var(--accent);box-shadow:0 0 22px rgba(91,141,239,.4)}
+.dev-card .toggle{width:40px;height:22px;background:rgba(255,255,255,.08);border-radius:11px;
+  position:relative;transition:background .3s;flex-shrink:0}
+.dev-card .toggle::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;
+  border-radius:50%;background:var(--text3);transition:all .35s var(--ease-spring);
+  box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.dev-card.on .toggle{background:rgba(50,213,131,.85)}
+.dev-card.on .toggle::after{left:20px;background:#fff;box-shadow:0 2px 10px rgba(50,213,131,.5)}
+.dev-card .text{margin-top:auto}
+.dev-card .nm{font-size:14px;font-weight:600;color:var(--text1);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dev-card .vl{font-size:12px;color:var(--text3);margin-top:2px;font-variant-numeric:tabular-nums}
-.dev-card .toggle{position:absolute;top:14px;right:14px;width:36px;height:20px;
-  background:rgba(255,255,255,.08);border-radius:11px;transition:background .3s;flex-shrink:0}
-.dev-card .toggle::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
-  background:var(--text3);transition:all .35s var(--ease-spring);box-shadow:0 2px 4px rgba(0,0,0,.3)}
-.dev-card.on .toggle{background:rgba(48,209,88,.8)}
-.dev-card.on .toggle::after{left:18px;background:white;box-shadow:0 2px 8px rgba(48,209,88,.5)}
+.dev-card .vl{font-size:11.5px;color:var(--text3);margin-top:3px;font-variant-numeric:tabular-nums}
 
-.dev-card .ripple,.scene-pill .ripple,.fav-tile .ripple{position:absolute;border-radius:50%;
-  background:rgba(91,141,239,.35);pointer-events:none;transform:translate(-50%,-50%);
-  animation:ripple .6s ease-out forwards;mix-blend-mode:screen}
-@keyframes ripple{0%{width:0;height:0;opacity:1}100%{width:500px;height:500px;opacity:0}}
+/* Ripple effect */
+.ripple{
+  position:absolute;border-radius:50%;
+  background:rgba(91,141,239,.35);pointer-events:none;
+  transform:translate(-50%,-50%);
+  animation:ripple .7s ease-out forwards;mix-blend-mode:screen;
+}
+@keyframes ripple{0%{width:0;height:0;opacity:1}100%{width:520px;height:520px;opacity:0}}
 
-.toast-host{position:fixed;top:24px;right:24px;z-index:100;display:flex;flex-direction:column;gap:10px;pointer-events:none}
-.toast{padding:12px 18px;background:var(--card);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-  border:1px solid var(--border);border-radius:var(--radius-md);font-size:13px;color:var(--text1);
-  box-shadow:var(--shadow-card);animation:toastIn .35s var(--ease-spring),toastOut .3s var(--ease) forwards 2.5s;
-  display:flex;align-items:center;gap:10px;pointer-events:auto}
-.toast.ok{border-color:rgba(48,209,88,.5)}
-.toast.ok::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
-.toast.err{border-color:rgba(255,55,95,.5)}
-.toast.err::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--rose)}
+/* Activity feed */
+.activity{display:flex;flex-direction:column;gap:6px;padding:0 4px}
+.act-row{
+  display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:var(--r-sm);
+  font-size:12px;color:var(--text3);transition:background .2s;
+  animation:actIn .3s ease-out both;
+}
+.act-row:hover{background:rgba(255,255,255,.04)}
+.act-row .ico{width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;
+  font-size:12px;flex-shrink:0}
+.act-row .txt{flex:1;min-width:0}
+.act-row .title{color:var(--text1);font-size:12.5px;font-weight:500;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act-row .sub{font-size:10.5px;color:var(--text4);margin-top:1px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act-row .time{font-size:10px;color:var(--text4);flex-shrink:0;font-variant-numeric:tabular-nums}
+@keyframes actIn{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:translateX(0)}}
+
+/* Toast */
+.toast-host{position:fixed;top:22px;right:22px;z-index:100;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.toast{
+  padding:11px 16px;background:var(--glass-card);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border:1px solid var(--glass-stroke);border-radius:var(--r-md);font-size:12.5px;color:var(--text1);
+  box-shadow:var(--shadow-md);
+  animation:toastIn .3s var(--ease-spring),toastOut .25s var(--ease) forwards 2.4s;
+  display:flex;align-items:center;gap:8px;pointer-events:auto;
+}
+.toast.ok{border-color:rgba(50,213,131,.5)}
+.toast.ok::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+.toast.err{border-color:rgba(255,89,117,.5)}
+.toast.err::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--rose)}
 @keyframes toastIn{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:translateX(0)}}
 @keyframes toastOut{to{opacity:0;transform:translateX(40px)}}
 
-.log-panel{padding:16px 20px;font-size:11px;color:var(--text4);font-family:"SF Mono","Menlo",monospace;
-  max-height:160px;overflow-y:auto}
-.log-panel::-webkit-scrollbar{width:6px}
-.log-panel::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:3px}
-.log-line{padding:3px 0;display:flex;gap:10px;opacity:.7;animation:logIn .3s ease}
-.log-line b{color:var(--text2);font-weight:600}
-.log-line.ok b{color:var(--green)}
-.log-line.err b{color:var(--rose)}
-@keyframes logIn{from{opacity:0;transform:translateX(-8px)}to{opacity:.7;transform:translateX(0)}}
-
-.offline-banner{padding:14px 20px;background:linear-gradient(90deg,rgba(255,55,95,.15),rgba(255,159,10,.1));
-  border:1px solid rgba(255,55,95,.3);border-radius:var(--radius-md);font-size:13px;
-  color:var(--text1);display:flex;align-items:center;gap:10px;animation:slideUp .4s var(--ease)}
-
-.spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.2);border-top-color:var(--accent);
-  border-radius:50%;animation:spin 1s linear infinite;display:inline-block}
+/* Offline banner */
+.offline-banner{
+  padding:12px 18px;border-radius:var(--r-md);
+  background:linear-gradient(90deg,rgba(255,89,117,.18),rgba(255,184,70,.10));
+  border:1px solid rgba(255,89,117,.35);
+  font-size:13px;display:flex;align-items:center;gap:10px;
+  animation:slideUp .4s var(--ease) both;
+}
+.spin{width:13px;height:13px;border:2px solid rgba(255,255,255,.2);
+  border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite;display:inline-block}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-.hidden{display:none!important}
+/* Utility */
+.hidden{display:none !important}
+.section-title{
+  font-size:13px;font-weight:700;color:var(--text2);margin-top:6px;margin-bottom:2px;
+  display:flex;align-items:center;gap:10px;
+}
+.section-title .bar{flex:1;height:1px;background:linear-gradient(90deg,var(--glass-stroke),transparent)}
+.section-title .badge{font-size:10px;font-weight:600;color:var(--text3);
+  padding:2px 8px;background:rgba(255,255,255,.04);border:1px solid var(--glass-stroke);border-radius:var(--r-pill)}
+
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 </style>
 </head>
@@ -269,150 +515,263 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 <div class="toast-host" id="toasts"></div>
 
 <div class="app">
+
+  <!-- ======================= SIDEBAR ======================= -->
   <aside class="sidebar">
-    <div class="glass clock-card">
+
+    <div class="glass briefing">
       <div class="greeting" id="greeting">你好，主人</div>
       <div class="time" id="clock">--:--</div>
-      <div class="date" id="date">加载中...</div>
-      <div class="status-row">
+      <div class="date" id="date">—</div>
+      <div class="chips">
         <span class="chip"><span class="dot" id="statusDot"></span><span id="statusText">连接中</span></span>
-        <span class="chip">☀️ <span id="weather">—</span></span>
+        <span class="chip" id="wxChip" style="display:none">☀️ <span id="weather">—</span></span>
+        <span class="chip" id="secChip"><span id="secIco">🛡</span><span id="secText">撤防</span></span>
       </div>
     </div>
 
-    <div class="glass rooms-card">
-      <div class="section-title">房间 <span class="bar"></span></div>
-      <div id="rooms-nav"></div>
+    <div class="glass sect">
+      <div class="sect-title">房间 <span class="bar"></span><span class="badge" id="roomCountBadge">—</span></div>
+      <div class="rooms-list" id="roomsList"></div>
     </div>
 
-    <div class="glass">
-      <div class="section-title" style="padding:14px 16px 0">场景 <span class="bar"></span></div>
-      <div class="scene-grid" id="scenes"></div>
+    <div class="glass sect">
+      <div class="sect-title">场景 <span class="bar"></span></div>
+      <div class="scene-grid" id="scenesGrid"></div>
     </div>
 
-    <div class="glass ec-summary">
-      <div class="title"><span class="ico">🛰</span>EC200U 采集</div>
-      <div class="rows">
-        <div>位置 <b id="ec-pos">—</b></div>
-        <div>温度 <b id="ec-temp">—</b></div>
-        <div>湿度 <b id="ec-humi">—</b></div>
-        <div>速度 <b id="ec-spd">—</b></div>
+    <div class="glass sect">
+      <div class="sect-title">家人 <span class="bar"></span><span class="badge" id="famOnline">—/—</span></div>
+      <div class="family-strip" id="familyStrip"></div>
+    </div>
+
+    <div class="glass music-card" id="musicCard" style="display:none">
+      <div class="cover" id="musicCover">♪</div>
+      <div class="info">
+        <div class="title" id="musicTitle">—</div>
+        <div class="artist" id="musicArtist">—</div>
+        <div class="progress"><i id="musicBar"></i></div>
+      </div>
+      <div class="playbtn" id="musicPlay">▶</div>
+    </div>
+
+    <div class="glass kv-card">
+      <div class="hdr">
+        <span class="ico" style="background:rgba(50,213,131,.18);color:var(--green)">🛰</span>
+        <span>EC200U 采集</span>
+        <span class="badge" id="ecBadge">等待</span>
+      </div>
+      <div class="kv-grid">
+        <div>位置<b id="ec-pos">—</b></div>
+        <div>温度<b id="ec-temp">—</b></div>
+        <div>湿度<b id="ec-humi">—</b></div>
+        <div>速度<b id="ec-spd">—</b></div>
       </div>
     </div>
 
-    <div class="glass log-panel" id="logPanel"></div>
+    <div class="glass kv-card">
+      <div class="hdr">
+        <span class="ico" style="background:rgba(91,141,239,.18);color:var(--accent)">📡</span>
+        <span>FCM360 BLE</span>
+        <span class="badge" id="bleBadge">离线</span>
+      </div>
+    </div>
+
   </aside>
 
+  <!-- ======================= MAIN ======================= -->
   <main class="main">
+
     <div id="offline" class="hidden"></div>
 
-    <div class="tabs">
-      <span class="tab-indicator" id="tabInd"></span>
-      <div class="tab active" data-tab="home">🏠 主页</div>
-      <div class="tab" data-tab="energy">⚡ 能源</div>
-      <div class="tab" data-tab="security">🛡 安防</div>
-      <div class="tab" data-tab="settings">⚙ 设置</div>
+    <div class="topbar">
+      <div class="page-title">
+        <h1 id="roomTitle">加载中</h1>
+        <span class="sub" id="roomSub"></span>
+      </div>
+      <div class="tabs">
+        <span class="tab-indicator" id="tabInd"></span>
+        <div class="tab active" data-tab="home"><span class="t-ico">🏠</span>主页</div>
+        <div class="tab" data-tab="energy"><span class="t-ico">⚡</span>能源</div>
+        <div class="tab" data-tab="security"><span class="t-ico">🛡</span>安防</div>
+        <div class="tab" data-tab="activity"><span class="t-ico">📋</span>动态</div>
+      </div>
     </div>
 
-    <div id="roomTitle" class="room-title">加载中...</div>
+    <!-- Tab: Home -->
+    <div class="tab-content" data-tabpanel="home">
 
-    <div class="glass ec-hero">
-      <div class="hdr">
-        <div class="ico">🛰</div>
+      <div class="room-hero">
         <div>
-          <h3>EC200U 采集终端</h3>
-          <div class="sub" id="ecStatus">等待数据...</div>
+          <h2 id="roomHeroTitle">—</h2>
+          <div class="hint" id="roomHeroHint">—</div>
         </div>
-        <div id="asrBadge" class="asr-badge hidden">🎤 <span id="asrText"></span></div>
+        <div class="stats" id="roomHeroStats"></div>
       </div>
-      <div class="ec-grid">
-        <div class="ec-metric"><div class="ico" style="background:rgba(48,209,88,.18);color:var(--green)">📍</div>
-          <div><div class="lbl">位置</div><div class="vl" id="m-gps">—</div></div></div>
-        <div class="ec-metric"><div class="ico" style="background:rgba(52,199,230,.18);color:var(--teal)">⛰</div>
-          <div><div class="lbl">海拔 / 速度</div><div class="vl" id="m-alt">—</div></div></div>
-        <div class="ec-metric"><div class="ico" style="background:rgba(255,159,10,.18);color:var(--warm)">🌡</div>
-          <div><div class="lbl">温湿度</div><div class="vl" id="m-env">—</div></div></div>
-        <div class="ec-metric"><div class="ico" style="background:rgba(91,141,239,.18);color:var(--accent)">📳</div>
-          <div><div class="lbl">加速度</div><div class="vl" id="m-acc">—</div></div></div>
+
+      <div style="height:8px"></div>
+
+      <div class="section-title">收藏 <span class="bar"></span></div>
+      <div class="favorites" id="favorites"></div>
+
+      <div class="glass ec-hero" style="margin-top:8px">
+        <div class="hdr">
+          <div class="logo">🛰</div>
+          <div>
+            <h3>EC200U 采集终端</h3>
+            <div class="sub" id="ecStatus">等待数据...</div>
+          </div>
+          <div id="asrBadge" class="asr-badge hidden">🎤 <span id="asrText"></span></div>
+        </div>
+        <div class="ec-grid">
+          <div class="ec-metric"><div class="ico" style="background:rgba(50,213,131,.18);color:var(--green)">📍</div>
+            <div><div class="lbl">位置</div><div class="vl" id="m-gps">—</div></div></div>
+          <div class="ec-metric"><div class="ico" style="background:rgba(52,199,230,.18);color:var(--teal)">⛰</div>
+            <div><div class="lbl">海拔 / 速度</div><div class="vl" id="m-alt">—</div></div></div>
+          <div class="ec-metric"><div class="ico" style="background:rgba(255,184,70,.18);color:var(--warm)">🌡</div>
+            <div><div class="lbl">温湿度</div><div class="vl" id="m-env">—</div></div></div>
+          <div class="ec-metric"><div class="ico" style="background:rgba(91,141,239,.18);color:var(--accent)">📳</div>
+            <div><div class="lbl">加速度</div><div class="vl" id="m-acc">—</div></div></div>
+        </div>
       </div>
+
+      <div class="sensor-strip">
+        <div class="glass sensor-card">
+          <div class="ico" style="background:rgba(255,184,70,.18);color:var(--warm)">🌡</div>
+          <div class="content"><div class="lbl">室温</div><div class="vl" id="s-temp">—<span>°C</span></div></div>
+        </div>
+        <div class="glass sensor-card">
+          <div class="ico" style="background:rgba(52,199,230,.18);color:var(--teal)">💧</div>
+          <div class="content"><div class="lbl">湿度</div><div class="vl" id="s-humi">—<span>%</span></div></div>
+        </div>
+        <div class="glass sensor-card">
+          <div class="ico" style="background:rgba(191,90,242,.18);color:var(--purple)">⚡</div>
+          <div class="content"><div class="lbl">功耗</div><div class="vl" id="s-pow">—<span>W</span></div></div>
+        </div>
+        <div class="glass sensor-card">
+          <div class="ico" style="background:rgba(50,213,131,.18);color:var(--green)">🌿</div>
+          <div class="content"><div class="lbl">舒适度</div><div class="vl" id="s-aq">—<span>/100</span></div></div>
+        </div>
+      </div>
+
+      <div class="section-title" style="margin-top:10px">设备 <span class="bar"></span><span class="badge" id="devCount">—</span></div>
+      <div class="dev-grid" id="devGrid"></div>
     </div>
 
-    <div class="sensor-strip" id="sensorStrip">
-      <div class="glass sensor-card"><div class="ico" style="background:rgba(255,159,10,.18);color:var(--warm)">🌡</div>
-        <div class="content"><div class="lbl">室温</div><div class="vl" id="s-temp">—<span>°C</span></div></div></div>
-      <div class="glass sensor-card"><div class="ico" style="background:rgba(52,199,230,.18);color:var(--teal)">💧</div>
-        <div class="content"><div class="lbl">湿度</div><div class="vl" id="s-humi">—<span>%</span></div></div></div>
-      <div class="glass sensor-card"><div class="ico" style="background:rgba(191,90,242,.18);color:var(--purple)">⚡</div>
-        <div class="content"><div class="lbl">功耗</div><div class="vl" id="s-pow">—<span>W</span></div></div></div>
-      <div class="glass sensor-card"><div class="ico" style="background:rgba(48,209,88,.18);color:var(--green)">🌿</div>
-        <div class="content"><div class="lbl">舒适度</div><div class="vl" id="s-aq">—<span>/100</span></div></div></div>
+    <!-- Tab: Energy -->
+    <div class="tab-content hidden" data-tabpanel="energy">
+      <div class="sensor-strip" id="energyStrip"></div>
     </div>
 
-    <div class="section-title" style="margin-top:8px">收藏 <span class="bar"></span></div>
-    <div class="favorites" id="favorites"></div>
+    <!-- Tab: Security -->
+    <div class="tab-content hidden" data-tabpanel="security">
+      <div class="section-title">安防模式 <span class="bar"></span></div>
+      <div class="scene-grid" id="secModes" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));max-width:720px"></div>
+    </div>
 
-    <div class="section-title" style="margin-top:8px">设备 <span class="bar"></span></div>
-    <div class="dev-grid" id="devGrid"></div>
+    <!-- Tab: Activity -->
+    <div class="tab-content hidden" data-tabpanel="activity">
+      <div class="glass sect">
+        <div class="sect-title">最近活动 <span class="bar"></span></div>
+        <div class="activity" id="activityFeed"></div>
+      </div>
+    </div>
 
   </main>
 </div>
 
 <script>
-const API = { state:'/api/board/state', cmd:'/api/board/cmd', sens:'/data/latest', asr:'/latest' };
+/* =============================================================
+   Constants
+   ============================================================= */
+const API = { state:'/api/board/state', cmd:'/api/board/cmd', sens:'/data/latest', asr:'/latest', events:'/api/board/events' };
 
-async function apiCmd(method, path, body){
-  toast('发送中...', 'info', 800);
-  try{
-    const r = await fetch(API.cmd, {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({method, path, body}),
-    });
-    const j = await r.json();
-    if(j.ok && (j.status===200 || j.status===201)){
-      log('✓', `${method} ${path}`, 'ok');
-      toast('已执行', 'ok');
-      setTimeout(refreshState, 300);
-      return j;
-    }
-    log('✗', `${j.error||j.status} ${path}`, 'err');
-    toast(j.error || `HTTP ${j.status}`, 'err');
-  }catch(e){
-    log('✗', e.message, 'err');
-    toast('网络错误', 'err');
+const DEV_ICONS = {
+  light:'💡', lamp:'💡', bulb:'💡', pendant:'💡',
+  ac:'❄️', aircon:'❄️', heater:'🔥',
+  fan:'🌀', curtain:'🪟', blind:'🪟',
+  tv:'📺', speaker:'🔊', music:'🎵',
+  lock:'🔒', door:'🚪', camera:'📷',
+  sensor:'📡', robot:'🤖',
+  plug:'🔌', outlet:'🔌', kettle:'☕',
+};
+const ROOM_ICONS = { living:'🛋', bedroom:'🛏', kitchen:'🍳', bathroom:'🛁',
+  study:'📚', balcony:'🌿', entrance:'🚪', dining:'🍽', master:'🛏' };
+const SCENE_EMOJI = { home:'🏠', away:'🚪', night:'🌙', morning:'☀️', movie:'🎬',
+  sleep:'😴', work:'💼', party:'🎉', reading:'📖', relax:'🧘' };
+const ACT_ICONS = { scene:'🎬', device:'🔧', motion:'🚶', system:'⚙', camera:'📷',
+  doorbell:'🔔', lock:'🔒', weather:'☁', timer:'⏰', automation:'🤖' };
+
+const SEC_MODES = [
+  { id:'disarm', name:'撤防', ico:'🔓', color:'var(--text3)' },
+  { id:'home',   name:'在家', ico:'🏡', color:'var(--green)' },
+  { id:'away',   name:'离家', ico:'🚪', color:'var(--rose)' },
+  { id:'sleep',  name:'睡眠', ico:'🌙', color:'var(--purple)' },
+];
+
+function devIco(d){ return DEV_ICONS[d.type] || DEV_ICONS[d.id?.split('.').pop()] || '◉'; }
+function fmtTime(ts){
+  const dt = new Date(ts * 1000);
+  const now = new Date();
+  const delta = (now - dt) / 1000;
+  if(delta < 60) return Math.floor(delta) + '秒前';
+  if(delta < 3600) return Math.floor(delta/60) + '分钟前';
+  if(dt.toDateString() === now.toDateString()){
+    return dt.toTimeString().slice(0,5);
   }
+  return (dt.getMonth()+1) + '/' + dt.getDate();
+}
+function argbToRgba(argb){
+  if(typeof argb !== 'number') return 'rgba(91,141,239,.6)';
+  const a = ((argb>>24)&0xff)/255;
+  const r = (argb>>16)&0xff;
+  const g = (argb>>8)&0xff;
+  const b = argb&0xff;
+  return `rgba(${r},${g},${b},${a.toFixed(2)})`;
 }
 
+/* =============================================================
+   Generic fetch + toast + log
+   ============================================================= */
+async function apiCmd(method, path, body){
+  try{
+    const r = await fetch(API.cmd, { method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({method, path, body})});
+    const j = await r.json();
+    if(j.ok && (j.status===200 || j.status===201)){ toast('已执行', 'ok'); return j; }
+    toast(j.error || `HTTP ${j.status}`, 'err');
+  }catch(e){ toast('网络错误', 'err'); }
+}
+
+const toastHost = document.getElementById('toasts');
+function toast(msg, kind='info'){
+  const el = document.createElement('div');
+  el.className = `toast ${kind}`;
+  el.textContent = msg;
+  toastHost.appendChild(el);
+  setTimeout(()=>el.remove(), 2700);
+}
+
+/* =============================================================
+   Clock
+   ============================================================= */
 function tickClock(){
   const d = new Date();
   const hh = String(d.getHours()).padStart(2,'0');
   const mm = String(d.getMinutes()).padStart(2,'0');
   document.getElementById('clock').textContent = `${hh}:${mm}`;
-  const wd = ['日','一','二','三','四','五','六'][d.getDay()];
-  document.getElementById('date').textContent = `${d.getMonth()+1}月${d.getDate()}日 · 周${wd}`;
+  const wd = ['周日','周一','周二','周三','周四','周五','周六'][d.getDay()];
+  document.getElementById('date').textContent = `${d.getMonth()+1}月${d.getDate()}日 · ${wd}`;
   const h = d.getHours();
   const g = h<6?'夜深了':h<11?'早安':h<14?'午安':h<18?'下午好':h<22?'晚上好':'夜深了';
   document.getElementById('greeting').textContent = `${g}，主人`;
 }
 setInterval(tickClock, 10000); tickClock();
 
-const toastHost = document.getElementById('toasts');
-function toast(msg, kind='info', lifespan=2600){
-  const el = document.createElement('div');
-  el.className = `toast ${kind}`;
-  el.textContent = msg;
-  toastHost.appendChild(el);
-  setTimeout(()=>el.remove(), lifespan + 100);
-}
-const logPanel = document.getElementById('logPanel');
-function log(glyph, msg, kind=''){
-  const row = document.createElement('div');
-  row.className = `log-line ${kind}`;
-  const t = new Date().toLocaleTimeString('zh-CN', {hour12:false});
-  row.innerHTML = `<b>${glyph}</b><span>${t}</span><span>${msg}</span>`;
-  logPanel.insertBefore(row, logPanel.firstChild);
-  while(logPanel.childElementCount > 60) logPanel.removeChild(logPanel.lastChild);
-}
-
+/* =============================================================
+   Tabs
+   ============================================================= */
 const tabs = document.querySelectorAll('.tab');
 const tabInd = document.getElementById('tabInd');
 function moveIndicator(el){
@@ -422,14 +781,19 @@ function moveIndicator(el){
   tabInd.style.left = (rect.left - parent.left) + 'px';
   tabInd.style.width = rect.width + 'px';
 }
-tabs.forEach(t => t.addEventListener('click', () => {
-  tabs.forEach(x=>x.classList.remove('active'));
-  t.classList.add('active');
-  moveIndicator(t);
-}));
-setTimeout(() => moveIndicator(document.querySelector('.tab.active')), 60);
+function switchTab(name){
+  tabs.forEach(t=>t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('[data-tabpanel]').forEach(p =>
+    p.classList.toggle('hidden', p.dataset.tabpanel !== name));
+  moveIndicator(document.querySelector('.tab.active'));
+}
+tabs.forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+setTimeout(() => moveIndicator(document.querySelector('.tab.active')), 40);
 window.addEventListener('resize', () => moveIndicator(document.querySelector('.tab.active')));
 
+/* =============================================================
+   Ripple effect
+   ============================================================= */
 function addRipple(e, el){
   const r = document.createElement('span');
   r.className = 'ripple';
@@ -437,16 +801,19 @@ function addRipple(e, el){
   r.style.left = (e.clientX - rect.left) + 'px';
   r.style.top  = (e.clientY - rect.top)  + 'px';
   el.appendChild(r);
-  setTimeout(()=>r.remove(), 700);
+  setTimeout(()=>r.remove(), 720);
 }
 
+/* =============================================================
+   Number tween
+   ============================================================= */
 const _tweens = new Map();
 function tweenNum(id, next, fmt){
   const el = typeof id === 'string' ? document.getElementById(id) : id;
   if(!el) return;
   const prev = _tweens.get(el) ?? (parseFloat(el.dataset.val || '0') || 0);
   if(Math.abs(prev - next) < 0.01){ _tweens.set(el, next); return; }
-  const start = performance.now(); const dur = 500;
+  const start = performance.now(); const dur = 450;
   const render = now => {
     const p = Math.min(1, (now - start) / dur);
     const eased = 1 - Math.pow(1-p, 3);
@@ -459,62 +826,11 @@ function tweenNum(id, next, fmt){
   requestAnimationFrame(render);
 }
 
-const DEV_ICONS = {
-  light:'💡', lamp:'💡', ac:'❄️', aircon:'❄️', heater:'🔥',
-  fan:'🌀', curtain:'🪟', blind:'🪟', tv:'📺', speaker:'🔊',
-  lock:'🔒', door:'🚪', camera:'📷', sensor:'📡', robot:'🤖',
-  plug:'🔌', outlet:'🔌', kettle:'☕',
-};
-const devIco = d => DEV_ICONS[d.type] || DEV_ICONS[d.id?.split('.').pop()] || '◉';
-const ROOM_ICONS = { living:'🛋', bedroom:'🛏', kitchen:'🍳', bathroom:'🛁',
-  study:'📚', balcony:'🌿', entrance:'🚪', dining:'🍽' };
-
-let state = { rooms:[], scenes:[], telemetry:{}, activeRoom:null, online:false };
-let asrSeen = '';
-
-async function refreshState(){
-  try{
-    const r = await fetch(API.state + '?t=' + Date.now(), {cache:'no-store'});
-    const s = await r.json();
-    state.rooms = s.rooms || [];
-    state.scenes = s.scenes || [];
-    state.telemetry = s.telemetry || {};
-    state.favorites = s.favorites || [];
-    state.online = s.online === true;
-    state.weather = s.weather;
-
-    const off = document.getElementById('offline');
-    if(!state.online){
-      off.className = 'offline-banner';
-      off.innerHTML = '⚠️ 板子离线 · 正在自动重连 <span class="spin"></span>';
-    } else { off.className='hidden'; off.innerHTML=''; }
-
-    const d = document.getElementById('statusDot');
-    d.className = 'dot ' + (state.online ? 'on' : 'off');
-    document.getElementById('statusText').textContent = state.online ? '板子在线' : '板子离线';
-
-    if(state.weather){
-      const w = state.weather;
-      const t = w.current?.temperature ?? w.tempC;
-      document.getElementById('weather').textContent = (t != null) ? `${Math.round(t)}°C` : '—';
-    }
-
-    if(!state.activeRoom && state.rooms.length){
-      state.activeRoom = state.rooms[0].id;
-    }
-    renderRooms(); renderScenes(); renderFavorites(); renderDevices(); renderSensors();
-  }catch(e){
-    document.getElementById('statusText').textContent = '服务器错误';
-    document.getElementById('statusDot').className = 'dot off';
-  }
-}
-
-/* Diff-based list renderer: key→DOM map, update in place, only
- * attach/detach on actual structural changes so animations + ripples
- * are preserved and the page no longer flickers on every poll. */
+/* =============================================================
+   Diff list upserter
+   ============================================================= */
 function upsertList(host, items, keyFn, createFn, updateFn){
   const keep = new Set();
-  // Build key → existing child map
   const prev = new Map();
   for(const el of host.children){
     const k = el.dataset.key;
@@ -530,67 +846,200 @@ function upsertList(host, items, keyFn, createFn, updateFn){
     } else {
       updateFn(el, item);
     }
-    // Position at idx
     const atIdx = host.children[idx];
     if(atIdx !== el) host.insertBefore(el, atIdx || null);
   });
-  // Remove stale
-  for(const [k, el] of prev){
-    if(!keep.has(k)) el.remove();
-  }
+  for(const [k, el] of prev){ if(!keep.has(k)) el.remove(); }
 }
-
 function setClass(el, cls, on){ el.classList.toggle(cls, !!on); }
 function setText(el, sel, text){
   const n = el.querySelector(sel);
   if(n && n.textContent !== text) n.textContent = text;
 }
 
+/* =============================================================
+   Optimistic UI
+   ============================================================= */
+function optimisticToggle(devId){
+  for(const r of state.rooms){
+    for(const d of (r.devices||[])){
+      if(d.id === devId){ d.on = !d.on; break; }
+    }
+  }
+  renderDevices(); renderFavorites(); renderRooms();
+}
+function optimisticScene(scId){
+  state.scenes.forEach(s => s.active = s.id === scId);
+  renderScenes();
+}
+
+/* =============================================================
+   State + renderers
+   ============================================================= */
+let state = { rooms:[], scenes:[], telemetry:{}, activeRoom:null, online:false,
+              family:[], nowPlaying:null, cost:null, recentActivity:[], securityMode:'disarm' };
+let asrSeen = '';
+
+async function refreshState(){
+  try{
+    const r = await fetch(API.state + '?t=' + Date.now(), {cache:'no-store'});
+    const s = await r.json();
+    state.rooms = s.rooms || [];
+    state.scenes = s.scenes || [];
+    state.telemetry = s.telemetry || {};
+    state.favorites = s.favorites || [];
+    state.family = s.family || [];
+    state.nowPlaying = s.nowPlaying || s.now_playing || null;
+    state.cost = s.cost || null;
+    state.recentActivity = s.recentActivity || [];
+    state.securityMode = s.securityMode || 'disarm';
+    state.online = s.online === true;
+    state.weather = s.weather;
+
+    // Offline banner
+    const off = document.getElementById('offline');
+    if(!state.online){
+      off.className = 'offline-banner';
+      off.innerHTML = '<span class="spin"></span><span>板子离线 · 自动重连中</span>';
+    } else { off.className='hidden'; off.innerHTML=''; }
+
+    // Status chip
+    const d = document.getElementById('statusDot');
+    d.className = 'dot ' + (state.online ? 'on' : 'off');
+    document.getElementById('statusText').textContent = state.online ? '板子在线' : '板子离线';
+
+    // Security chip
+    const sec = SEC_MODES.find(m => m.id === state.securityMode) || SEC_MODES[0];
+    document.getElementById('secIco').textContent = sec.ico;
+    document.getElementById('secText').textContent = sec.name;
+
+    // Pick active room
+    if(!state.activeRoom || !state.rooms.some(r=>r.id===state.activeRoom)){
+      state.activeRoom = state.rooms[0]?.id || null;
+    }
+
+    document.getElementById('roomCountBadge').textContent = state.rooms.length;
+
+    renderRooms();
+    renderScenes();
+    renderFamily();
+    renderMusic();
+    renderFavorites();
+    renderDevices();
+    renderSensors();
+    renderActivity();
+    renderSecurityModes();
+    renderEnergy();
+  }catch(e){
+    document.getElementById('statusText').textContent = '服务器错误';
+    document.getElementById('statusDot').className = 'dot off';
+  }
+}
+
 function renderRooms(){
-  const host = document.getElementById('rooms-nav');
-  upsertList(host, state.rooms,
+  upsertList(document.getElementById('roomsList'), state.rooms,
     r => r.id,
     r => {
-      const ico = ROOM_ICONS[r.id] || '📍';
       const el = document.createElement('div');
-      el.className = 'room-item';
-      el.innerHTML = `<span class="ico">${ico}</span><span class="nm"></span><span class="count"></span>`;
-      el.onclick = () => { state.activeRoom = el.dataset.key; renderRooms(); renderDevices(); };
-      updateRoom(el, r);
-      return el;
+      el.className = 'room-row';
+      el.innerHTML = `<span class="ico">${ROOM_ICONS[r.id]||'📍'}</span><span class="nm"></span><span class="count"></span>`;
+      el.onclick = () => { state.activeRoom = el.dataset.key; renderRooms(); renderDevices(); renderRoomHero(); };
+      updateRoom(el, r); return el;
     },
-    (el, r) => updateRoom(el, r),
+    (el, r) => updateRoom(el, r)
   );
+  renderRoomHero();
 }
 function updateRoom(el, r){
-  const onCnt = (r.devices||[]).filter(d=>d.on).length;
-  const total = (r.devices||[]).length;
+  const on = (r.devices||[]).filter(d=>d.on).length;
+  const tot = (r.devices||[]).length;
   setClass(el, 'active', r.id === state.activeRoom);
   setText(el, '.nm', r.name);
-  setText(el, '.count', `${onCnt}/${total}`);
+  setText(el, '.count', `${on}/${tot}`);
 }
 
-const SCENE_EMOJI = { home:'🏠', away:'🚪', night:'🌙', morning:'☀️',
-    movie:'🎬', sleep:'😴', work:'💼', party:'🎉', reading:'📖' };
+function renderRoomHero(){
+  const room = state.rooms.find(r => r.id === state.activeRoom);
+  document.getElementById('roomTitle').textContent = room?.name || '—';
+  document.getElementById('roomSub').textContent = room ? '当前房间' : '';
+  document.getElementById('roomHeroTitle').textContent = room?.name || '—';
+  const on = (room?.devices||[]).filter(d=>d.on).length;
+  const tot = (room?.devices||[]).length;
+  document.getElementById('roomHeroHint').textContent =
+    tot ? `${on} / ${tot} 设备开启中` : '暂无设备';
+  document.getElementById('devCount').textContent = tot;
+
+  const t = state.telemetry?.rooms?.[state.activeRoom];
+  const stats = document.getElementById('roomHeroStats');
+  const chips = [];
+  if(t){
+    if(t.temperature != null) chips.push(`<div class="stat-pill"><b>${t.temperature.toFixed(1)}</b>°C</div>`);
+    if(t.humidity != null) chips.push(`<div class="stat-pill"><b>${Math.round(t.humidity)}</b>%</div>`);
+    if(t.powerW != null) chips.push(`<div class="stat-pill accent"><b>${Math.round(t.powerW)}</b>W</div>`);
+  }
+  stats.innerHTML = chips.join('');
+}
 
 function renderScenes(){
-  const host = document.getElementById('scenes');
-  upsertList(host, state.scenes,
+  upsertList(document.getElementById('scenesGrid'), state.scenes,
     sc => sc.id,
     sc => {
       const el = document.createElement('div');
       el.className = 'scene-pill';
       el.innerHTML = `<span class="ico">${SCENE_EMOJI[sc.id]||'✨'}</span><span class="nm"></span>`;
-      el.onclick = e => { addRipple(e, el); apiCmd('POST', `/api/scenes/${el.dataset.key}/activate`); };
-      updateScene(el, sc);
-      return el;
+      el.onclick = e => { addRipple(e, el); optimisticScene(el.dataset.key);
+        apiCmd('POST', `/api/scenes/${el.dataset.key}/activate`); };
+      updateScene(el, sc); return el;
     },
-    (el, sc) => updateScene(el, sc),
+    (el, sc) => updateScene(el, sc)
   );
 }
 function updateScene(el, sc){
   setClass(el, 'active', !!sc.active);
   setText(el, '.nm', sc.name);
+}
+
+function renderFamily(){
+  const host = document.getElementById('familyStrip');
+  upsertList(host, state.family,
+    m => m.id,
+    m => {
+      const el = document.createElement('div');
+      el.className = 'fam-avatar';
+      el.innerHTML = `<div class="bubble"></div><div class="nm"></div>`;
+      el.onclick = () => apiCmd('PUT', `/api/family/${m.id}/presence`, { present: !m.present });
+      updateFamily(el, m); return el;
+    },
+    (el, m) => updateFamily(el, m)
+  );
+  const on = state.family.filter(m => m.present).length;
+  document.getElementById('famOnline').textContent = `${on}/${state.family.length}`;
+}
+function updateFamily(el, m){
+  setClass(el, 'present', !!m.present);
+  setText(el, '.nm', m.name);
+  const bubble = el.querySelector('.bubble');
+  bubble.textContent = (m.name || '?')[0];
+  bubble.style.background = argbToRgba(m.avatarColor);
+}
+
+function renderMusic(){
+  const np = state.nowPlaying;
+  const card = document.getElementById('musicCard');
+  if(!np || !np.title){ card.style.display='none'; return; }
+  card.style.display = '';
+  setText(card, '.title', np.title);
+  setText(card, '.artist', np.artist || np.album || '');
+  const cover = document.getElementById('musicCover');
+  cover.style.background = np.coverColor
+    ? `linear-gradient(135deg,${argbToRgba(np.coverColor)},var(--purple))`
+    : 'linear-gradient(135deg,var(--accent),var(--purple))';
+  setClass(cover, 'playing', !!np.playing);
+  const pct = (np.positionS && np.durationS) ? (np.positionS / np.durationS * 100) : 0;
+  document.getElementById('musicBar').style.width = pct + '%';
+  document.getElementById('musicPlay').textContent = np.playing ? '⏸' : '▶';
+  document.getElementById('musicPlay').onclick = () =>
+    apiCmd('POST', '/api/music/command', { action: np.playing ? 'pause' : 'play' });
 }
 
 function renderFavorites(){
@@ -602,9 +1051,7 @@ function renderFavorites(){
     return allDevs.find(x => x.id === fid);
   }).filter(Boolean);
   if(!resolved.length){
-    if(host.firstChild?.className !== 'empty-hint'){
-      host.innerHTML = '<div class="empty-hint" style="color:var(--text4);font-size:13px">（无收藏设备）</div>';
-    }
+    host.innerHTML = '<div style="color:var(--text4);font-size:13px;padding:8px">（无收藏设备）</div>';
     return;
   }
   upsertList(host, resolved,
@@ -612,12 +1059,12 @@ function renderFavorites(){
     d => {
       const el = document.createElement('div');
       el.className = 'glass fav-tile';
-      el.innerHTML = `<div class="ico">${devIco(d)}</div><div class="nm"></div><div class="vl"></div>`;
-      el.onclick = e => { addRipple(e, el); optimisticToggle(d.id); apiCmd('POST', `/api/devices/${d.id}/toggle`); };
-      updateFav(el, d);
-      return el;
+      el.innerHTML = `<div class="ico">${devIco(d)}</div><div><div class="nm"></div><div class="vl"></div></div>`;
+      el.onclick = e => { addRipple(e, el); optimisticToggle(d.id);
+        apiCmd('POST', `/api/devices/${d.id}/toggle`); };
+      updateFav(el, d); return el;
     },
-    (el, d) => updateFav(el, d),
+    (el, d) => updateFav(el, d)
   );
 }
 function updateFav(el, d){
@@ -630,8 +1077,6 @@ function updateFav(el, d){
 
 function renderDevices(){
   const room = state.rooms.find(r => r.id === state.activeRoom);
-  const title = document.getElementById('roomTitle');
-  if(title.textContent !== (room?.name || '—')) title.textContent = room?.name || '—';
   const host = document.getElementById('devGrid');
   const devs = (room?.devices) || [];
   upsertList(host, devs,
@@ -639,58 +1084,37 @@ function renderDevices(){
     d => {
       const el = document.createElement('div');
       el.className = 'glass dev-card';
-      el.innerHTML = `<div class="ico">${devIco(d)}</div><div class="nm"></div><div class="vl"></div><div class="toggle"></div>`;
-      el.onclick = e => { addRipple(e, el); optimisticToggle(d.id); apiCmd('POST', `/api/devices/${d.id}/toggle`); };
-      updateDev(el, d);
-      return el;
+      el.innerHTML = `<div class="row"><div class="ico">${devIco(d)}</div><div class="toggle"></div></div>
+        <div class="text"><div class="nm"></div><div class="vl"></div></div>`;
+      el.onclick = e => { addRipple(e, el); optimisticToggle(d.id);
+        apiCmd('POST', `/api/devices/${d.id}/toggle`); };
+      updateDev(el, d); return el;
     },
-    (el, d) => updateDev(el, d),
+    (el, d) => updateDev(el, d)
   );
 }
 function updateDev(el, d){
   setClass(el, 'on', !!d.on);
   setText(el, '.nm', d.name);
   const label = d.value != null
-    ? `${Math.round(d.value)}${d.unit||''}`
+    ? `${Math.round(d.value)}${d.unit||''}${d.valueLabel ? ' · ' + d.valueLabel : ''}`
     : (d.on ? '已开启' : '关闭');
   setText(el, '.vl', label);
 }
 
-/* Optimistic UI: flip the device on/off immediately in local state
- * so the toggle animates right away, then let the next poll reconcile. */
-function optimisticToggle(devId){
-  for(const r of state.rooms){
-    for(const d of (r.devices||[])){
-      if(d.id === devId){ d.on = !d.on; break; }
-    }
-  }
-  renderDevices(); renderFavorites(); renderRooms();
-}
-
-function avg(arr, k){ const vs = arr.map(x=>x?.[k]).filter(v=>typeof v==='number'); return vs.length ? vs.reduce((a,b)=>a+b,0)/vs.length : 0; }
+function avg(arr, k){ const vs = arr.map(x=>x?.[k]).filter(v=>typeof v==='number');
+  return vs.length ? vs.reduce((a,b)=>a+b,0)/vs.length : 0; }
 function sum(arr, k){ return arr.map(x=>x?.[k]).filter(v=>typeof v==='number').reduce((a,b)=>a+b,0); }
 
 function renderSensors(){
   const t = state.telemetry || {};
-  let agg = null;
-  if(t.temperature != null) {
-    agg = t;
-  } else {
-    // telemetry shape on Pi5: { rooms: { living:{...}, bedroom:{...} }, weather:{} }
-    const perRoom = (t.rooms && typeof t.rooms === 'object') ? Object.values(t.rooms) : [];
-    // fallback: telemetry might be directly { living:{...}, bedroom:{...} }
-    const rooms = perRoom.length
-      ? perRoom
-      : Object.values(t).filter(v => v && typeof v === 'object' && v.temperature !== undefined);
-    if(rooms.length){
-      agg = {
-        temperature: avg(rooms, 'temperature'),
-        humidity:    avg(rooms, 'humidity'),
-        powerW:      sum(rooms, 'powerW'),
-        comfortScore:avg(rooms, 'comfortScore'),
-      };
-    }
-  }
+  const perRoom = (t.rooms && typeof t.rooms === 'object') ? Object.values(t.rooms) : [];
+  const agg = perRoom.length ? {
+    temperature: avg(perRoom, 'temperature'),
+    humidity:    avg(perRoom, 'humidity'),
+    powerW:      sum(perRoom, 'powerW'),
+    comfortScore:avg(perRoom, 'comfortScore'),
+  } : null;
   if(!agg) return;
   tweenNum('s-temp', agg.temperature || 0, v => v.toFixed(1) + '<span>°C</span>');
   tweenNum('s-humi', agg.humidity || 0, v => Math.round(v) + '<span>%</span>');
@@ -698,12 +1122,88 @@ function renderSensors(){
   tweenNum('s-aq',   agg.comfortScore || 0, v => Math.round(v) + '<span>/100</span>');
 }
 
+function renderActivity(){
+  const host = document.getElementById('activityFeed');
+  const acts = (state.recentActivity || []).slice(0, 40);
+  upsertList(host, acts,
+    a => String(a.id || a.timestamp),
+    a => {
+      const el = document.createElement('div');
+      el.className = 'act-row';
+      el.innerHTML = `<div class="ico"></div><div class="txt"><div class="title"></div><div class="sub"></div></div><div class="time"></div>`;
+      updateAct(el, a); return el;
+    },
+    (el, a) => updateAct(el, a)
+  );
+}
+function updateAct(el, a){
+  const ico = ACT_ICONS[a.category] || ACT_ICONS[a.icon] || '•';
+  const bg = {
+    scene:'rgba(191,90,242,.22)', device:'rgba(91,141,239,.22)',
+    motion:'rgba(255,184,70,.22)', system:'rgba(140,151,173,.18)',
+    camera:'rgba(52,199,230,.22)', doorbell:'rgba(255,89,117,.22)',
+    lock:'rgba(50,213,131,.22)', timer:'rgba(255,184,70,.22)'
+  }[a.category] || 'rgba(255,255,255,.06)';
+  const icoEl = el.querySelector('.ico');
+  icoEl.textContent = ico;
+  icoEl.style.background = bg;
+  setText(el, '.title', a.title || '');
+  setText(el, '.sub', a.subtitle || '');
+  setText(el, '.time', fmtTime(a.timestamp));
+}
+
+function renderSecurityModes(){
+  const host = document.getElementById('secModes');
+  upsertList(host, SEC_MODES,
+    m => m.id,
+    m => {
+      const el = document.createElement('div');
+      el.className = 'scene-pill';
+      el.style.padding = '18px 14px';
+      el.innerHTML = `<span class="ico" style="font-size:28px">${m.ico}</span><span class="nm" style="font-size:14px">${m.name}</span>`;
+      el.onclick = e => { addRipple(e, el); apiCmd('PUT', '/api/security/mode', { mode: m.id }); };
+      setClass(el, 'active', state.securityMode === m.id);
+      return el;
+    },
+    (el, m) => setClass(el, 'active', state.securityMode === m.id)
+  );
+}
+
+function renderEnergy(){
+  const host = document.getElementById('energyStrip');
+  const c = state.cost;
+  if(!c){ host.innerHTML = ''; return; }
+  host.innerHTML = `
+    <div class="glass sensor-card">
+      <div class="ico" style="background:rgba(191,90,242,.2);color:var(--purple)">⚡</div>
+      <div class="content"><div class="lbl">今日用电</div><div class="vl">${c.todayKwh.toFixed(2)}<span>kWh</span></div></div>
+    </div>
+    <div class="glass sensor-card">
+      <div class="ico" style="background:rgba(255,184,70,.2);color:var(--warm)">¥</div>
+      <div class="content"><div class="lbl">今日费用</div><div class="vl">${c.todayYuan.toFixed(2)}<span>元</span></div></div>
+    </div>
+    <div class="glass sensor-card">
+      <div class="ico" style="background:rgba(50,213,131,.2);color:var(--green)">🌿</div>
+      <div class="content"><div class="lbl">碳排</div><div class="vl">${c.co2Kg.toFixed(2)}<span>kg</span></div></div>
+    </div>
+    <div class="glass sensor-card">
+      <div class="ico" style="background:rgba(52,199,230,.2);color:var(--teal)">📊</div>
+      <div class="content"><div class="lbl">电价</div><div class="vl">${c.rateYuanPerKwh.toFixed(2)}<span>元/kWh</span></div></div>
+    </div>`;
+}
+
+/* =============================================================
+   EC200U sensor + ASR
+   ============================================================= */
 async function refreshEc(){
   try{
     const r = await fetch(API.sens + '?t=' + Date.now(), {cache:'no-store'});
     const d = await r.json();
     const hasData = (d.ts || 0) > 0;
     document.getElementById('ecStatus').textContent = hasData ? '接收中' : '等待数据...';
+    document.getElementById('ecBadge').textContent = hasData ? '接收中' : '等待';
+    document.getElementById('ecBadge').className = 'badge' + (hasData ? ' on' : '');
+
     document.getElementById('m-gps').textContent = (d.lat && d.lon) ? `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}` : '—';
     document.getElementById('m-alt').textContent = `${d.alt?.toFixed(0) || '—'}m · ${d.spd?.toFixed(1) || '—'}km/h`;
     document.getElementById('m-env').textContent = `${d.temp?.toFixed(1) || '—'}°C · ${d.humi?.toFixed(0) || '—'}%`;
@@ -723,45 +1223,35 @@ async function refreshEc(){
       asrSeen = t;
       document.getElementById('asrText').textContent = t.slice(0, 24);
       badge.classList.remove('hidden');
-      log('🎤', '识别: ' + t, 'ok');
       clearTimeout(window._asrTimer);
       window._asrTimer = setTimeout(()=>badge.classList.add('hidden'), 8000);
     }
   }catch(e){}
 }
 
-refreshState();
-refreshEc();
-
-/* Server-Sent Events for instant push from cloud.
- * When the Pi5 bridge pushes state, the cloud emits an SSE 'state'
- * event → we refreshState() immediately. No poll delay. */
-let _sse = null;
-let _ssePollFallback = null;
+/* =============================================================
+   Server-Sent Events for instant push
+   ============================================================= */
+let _sse = null, _ssePollFallback = null;
 function connectSSE(){
   try{ if(_sse) _sse.close(); }catch(e){}
-  _sse = new EventSource('/api/board/events');
-  _sse.addEventListener('state', () => { refreshState(); });
+  _sse = new EventSource(API.events);
+  _sse.addEventListener('state', () => refreshState());
   _sse.onopen = () => {
-    log('✓', 'SSE 已连接', 'ok');
-    // Stop fallback polling when SSE is live
     if(_ssePollFallback){ clearInterval(_ssePollFallback); _ssePollFallback = null; }
   };
   _sse.onerror = () => {
-    // If SSE drops, spin up polling fallback until it reconnects
-    if(!_ssePollFallback){
-      _ssePollFallback = setInterval(refreshState, 2000);
-      log('⚠', 'SSE 断线，回退到轮询', 'err');
-    }
-    // EventSource auto-retries, but force it after 5s
+    if(!_ssePollFallback){ _ssePollFallback = setInterval(refreshState, 2000); }
     setTimeout(()=>connectSSE(), 5000);
   };
 }
+
+/* Boot */
+refreshState();
+refreshEc();
 connectSSE();
-// Low-frequency safety-net poll — catches state even if SSE silent
-setInterval(refreshState, 8000);
-setInterval(refreshEc, 2000);
-log('✓', '界面已加载', 'ok');
+setInterval(refreshState, 8000);  // safety-net
+setInterval(refreshEc,    2000);
 </script>
 </body>
 </html>
