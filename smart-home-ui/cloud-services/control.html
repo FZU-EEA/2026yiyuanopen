@@ -346,12 +346,14 @@ body::after{bottom:-220px;right:-220px;background:var(--amb-gold);animation:drif
 .favorites{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
 .fav-tile{
   padding:14px;cursor:pointer;position:relative;overflow:hidden;
-  animation:tileIn .5s var(--ease-spring) both;
   display:flex;flex-direction:column;justify-content:space-between;min-height:92px;
 }
-.fav-tile:nth-child(1){animation-delay:.02s} .fav-tile:nth-child(2){animation-delay:.05s}
-.fav-tile:nth-child(3){animation-delay:.08s} .fav-tile:nth-child(4){animation-delay:.11s}
-.fav-tile:nth-child(5){animation-delay:.14s} .fav-tile:nth-child(6){animation-delay:.17s}
+/* Entrance animation only on first load (body.booting) — avoids
+ * re-running the fade/scale every time upsertList moves a node. */
+body.booting .fav-tile{animation:tileIn .5s var(--ease-spring) both}
+body.booting .fav-tile:nth-child(1){animation-delay:.02s} body.booting .fav-tile:nth-child(2){animation-delay:.05s}
+body.booting .fav-tile:nth-child(3){animation-delay:.08s} body.booting .fav-tile:nth-child(4){animation-delay:.11s}
+body.booting .fav-tile:nth-child(5){animation-delay:.14s} body.booting .fav-tile:nth-child(6){animation-delay:.17s}
 .fav-tile:hover{transform:translateY(-3px);border-color:var(--stroke-active);box-shadow:var(--shadow-lg)}
 .fav-tile:active{transform:translateY(-1px) scale(.98)}
 .fav-tile.on{background:linear-gradient(135deg,rgba(91,141,239,.22) 0%,rgba(32,44,76,.75) 80%);
@@ -368,7 +370,8 @@ body::after{bottom:-220px;right:-220px;background:var(--amb-gold);animation:drif
 @keyframes tileIn{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
 
 /* EC200U hero panel */
-.ec-hero{padding:22px;overflow:hidden;animation:tileIn .5s var(--ease-spring) .2s both}
+.ec-hero{padding:22px;overflow:hidden}
+body.booting .ec-hero{animation:tileIn .5s var(--ease-spring) .2s both}
 .ec-hero .hdr{display:flex;align-items:center;gap:14px;margin-bottom:18px}
 .ec-hero .hdr .logo{
   width:44px;height:44px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:20px;
@@ -400,10 +403,11 @@ body::after{bottom:-220px;right:-220px;background:var(--amb-gold);animation:drif
 .sensor-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
 .sensor-card{
   padding:18px;display:flex;align-items:center;gap:14px;
-  animation:tileIn .5s var(--ease-spring) both;overflow:hidden;position:relative;
+  overflow:hidden;position:relative;
 }
-.sensor-card:nth-child(1){animation-delay:.28s} .sensor-card:nth-child(2){animation-delay:.31s}
-.sensor-card:nth-child(3){animation-delay:.34s} .sensor-card:nth-child(4){animation-delay:.37s}
+body.booting .sensor-card{animation:tileIn .5s var(--ease-spring) both}
+body.booting .sensor-card:nth-child(1){animation-delay:.28s} body.booting .sensor-card:nth-child(2){animation-delay:.31s}
+body.booting .sensor-card:nth-child(3){animation-delay:.34s} body.booting .sensor-card:nth-child(4){animation-delay:.37s}
 .sensor-card .ico{width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;
   font-size:20px;flex-shrink:0;box-shadow:inset 0 -4px 8px rgba(0,0,0,.15)}
 .sensor-card .content{flex:1;min-width:0}
@@ -415,9 +419,9 @@ body::after{bottom:-220px;right:-220px;background:var(--amb-gold);animation:drif
 .dev-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
 .dev-card{
   padding:16px;cursor:pointer;position:relative;overflow:hidden;
-  animation:tileIn .5s var(--ease-spring) both;
   min-height:128px;display:flex;flex-direction:column;justify-content:space-between;
 }
+body.booting .dev-card{animation:tileIn .5s var(--ease-spring) both}
 .dev-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-lg);border-color:var(--stroke-active)}
 .dev-card:active{transform:translateY(-1px) scale(.98)}
 .dev-card.on{
@@ -456,8 +460,8 @@ body::after{bottom:-220px;right:-220px;background:var(--amb-gold);animation:drif
 .act-row{
   display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:var(--r-sm);
   font-size:12px;color:var(--text3);transition:background .2s;
-  animation:actIn .3s ease-out both;
 }
+body.booting .act-row{animation:actIn .3s ease-out both}
 .act-row:hover{background:rgba(255,255,255,.04)}
 .act-row .ico{width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;
   font-size:12px;flex-shrink:0}
@@ -512,7 +516,7 @@ body::after{bottom:-220px;right:-220px;background:var(--amb-gold);animation:drif
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 </style>
 </head>
-<body>
+<body class="booting">
 
 <div class="toast-host" id="toasts"></div>
 
@@ -922,19 +926,46 @@ async function refreshState(){
   try{
     const r = await fetch(API.state + '?t=' + Date.now(), {cache:'no-store'});
     const s = await r.json();
-    state.rooms = s.rooms || [];
-    state.scenes = s.scenes || [];
-    state.telemetry = s.telemetry || {};
-    state.favorites = s.favorites || [];
-    state.family = s.family || [];
-    state.nowPlaying = s.nowPlaying || s.now_playing || null;
-    state.cost = s.cost || null;
-    state.recentActivity = s.recentActivity || [];
-    state.securityMode = s.securityMode || 'disarm';
-    state.timeSeries = s.timeSeries || [];
-    state.deviceUsage = s.deviceUsage || [];
+    // Online + security + weather are always safe to update
     state.online = s.online === true;
     state.weather = s.weather;
+    // EMPTY-DATA GUARD: if the cloud transiently returns empty arrays
+    // (bridge restart, initial SSE 'init' event, brief disconnect) —
+    // keep the existing rendered state instead of wiping it. Only
+    // apply the incoming payload once it has the core fields.
+    const hasRooms    = Array.isArray(s.rooms)    && s.rooms.length    > 0;
+    const hasScenes   = Array.isArray(s.scenes)   && s.scenes.length   > 0;
+    const hasFamily   = Array.isArray(s.family)   && s.family.length   > 0;
+    const hasFavs     = Array.isArray(s.favorites)&& s.favorites.length> 0;
+    const hasActivity = Array.isArray(s.recentActivity) && s.recentActivity.length > 0;
+    const hasTs       = Array.isArray(s.timeSeries) && s.timeSeries.length > 0;
+    const hasDu       = Array.isArray(s.deviceUsage) && s.deviceUsage.length > 0;
+
+    if(hasRooms)     state.rooms = s.rooms;
+    if(hasScenes)    state.scenes = s.scenes;
+    if(hasFamily)    state.family = s.family;
+    if(hasFavs)      state.favorites = s.favorites;
+    if(hasActivity)  state.recentActivity = s.recentActivity;
+    if(hasTs)        state.timeSeries = s.timeSeries;
+    if(hasDu)        state.deviceUsage = s.deviceUsage;
+
+    // Telemetry can be partial but object always present — accept as-is
+    if(s.telemetry && typeof s.telemetry === 'object') state.telemetry = s.telemetry;
+    // Scalar/object singletons — accept as long as present
+    if(s.nowPlaying || s.now_playing) state.nowPlaying = s.nowPlaying || s.now_playing;
+    if(s.cost) state.cost = s.cost;
+    if(s.securityMode) state.securityMode = s.securityMode;
+
+    // If we still have no rooms at all (first load + bridge never pushed),
+    // skip rendering so we don't paint an empty shell.
+    if(!state.rooms.length){
+      // Still update status chip so user sees "offline / connecting"
+      const d = document.getElementById('statusDot');
+      d.className = 'dot ' + (state.online ? 'on' : 'off');
+      document.getElementById('statusText').textContent =
+        state.online ? '等待数据...' : '板子离线';
+      return;
+    }
 
     // Offline banner
     const off = document.getElementById('offline');
@@ -1496,6 +1527,9 @@ refreshEc();
 connectSSE();
 setInterval(refreshState, 8000);  // safety-net
 setInterval(refreshEc,    2000);
+// Strip entrance animations after the initial burst so subsequent
+// SSE-driven re-renders don't replay fade+scale on every tile.
+setTimeout(() => document.body.classList.remove('booting'), 1300);
 </script>
 </body>
 </html>
