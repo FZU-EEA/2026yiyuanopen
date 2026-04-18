@@ -70,5 +70,14 @@ CUDA_VISIBLE_DEVICES=0 python3 server_ws.py  # WS 模式
 
 - 2026-04-18：按键模式 + 本地 VAD（当前稳定版）
 - 2026-04-18：WebSocket 连续监听版（实验，有 VAD 稳定性问题）
+- 2026-04-18：准备刷小智 AI 固件，两个固件已归档在 `firmware/`
 - 2026-04-17：Bert-VITS2 小菲音色集成
 - 2026-04-16：首次端到端跑通（HTTP 按键 + edge-tts）
+
+## 固件归档
+
+`firmware/` 目录下有：
+- `QPY_OCPU_V0004_EC800M_CNLF_FW.zip` — 官方稳定版（当前板子装的，回滚用）
+- `EC800MCNLER06A01M08_AI_OCPU_QPY_TEST04181526.zip` — 小智 AI 特供（含 KWS+VAD 硬件 API，将要刷入）
+
+具体刷机说明见 [firmware/README.md](firmware/README.md)。
