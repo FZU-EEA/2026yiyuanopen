@@ -1,4 +1,11 @@
-# Smart Home UI (Flutter / flutter-pi)
+# ⚠️ DEPRECATED — 请使用 [`smart-home-slint/`](../smart-home-slint/)
+
+此 Flutter 实现已停止维护。详见 [DEPRECATED.md](./DEPRECATED.md)。
+继任项目以 Rust + Slint 重写，在 64Hz 面板上稳定跑满 60fps（原 Flutter ~20fps）。
+
+---
+
+# Smart Home UI (Flutter / flutter-pi) — 已归档
 
 A full-featured smart-home control panel that runs on a
 QSM368ZP-WF development board (RK3568 + Mali G52, 800×1280 LVDS,

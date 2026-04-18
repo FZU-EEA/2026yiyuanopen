@@ -1,0 +1,57 @@
+[package]
+name = "smart_home_slint"
+version = "0.1.0"
+edition = "2021"
+description = "Slint port of the QSM368ZP smart home Flutter UI"
+
+[dependencies]
+slint = { version = "1.8", default-features = false, features = [
+  "backend-linuxkms-noseat",  # DRM+KMS for flutter-pi replacement on board
+  "backend-winit",            # desktop dev
+  "renderer-femtovg",         # OpenGL ES 2.0, ideal for Mali G52
+  "std",
+  "compat-1-2",
+] }
+anyhow = "1"
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+futures-util = "0.3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# JPEG decode for the MJPEG camera stream. `jpeg` feature keeps this
+# to just what we need — no PNG/WebP/etc baggage in the binary.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# bytes crate is already an indirect dep via reqwest; used explicitly
+# in the MJPEG parser to slice frame chunks without extra copies.
+bytes = "1"
+
+[build-dependencies]
+slint-build = "1.8"
+
+[profile.release]
+# Optimize for build speed on 40-core server: no LTO (single-threaded
+# bottleneck), 16 codegen units (parallelism across units). Saves
+# ~70% of wall time at cost of ~10-15% runtime perf — acceptable for
+# embedded UI since bottleneck is GPU, not CPU-bound Rust code.
+lto = false
+codegen-units = 16
+strip = true
+opt-level = 3
+panic = "abort"
+incremental = true
+
+# Fast dev-iter profile: debug info kept, opts at -O1 for tolerable perf
+[profile.release-dev]
+inherits = "release"
+lto = false
+codegen-units = 256
+opt-level = 1
+strip = false
+incremental = true
+
+[[bin]]
+name = "smart_home"
+path = "src/main.rs"

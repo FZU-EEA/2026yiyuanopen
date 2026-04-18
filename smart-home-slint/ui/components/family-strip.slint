@@ -1,0 +1,76 @@
+import { Theme } from "../theme.slint";
+
+export struct FamilyMemberData {
+    id: string,
+    name: string,
+    initial: string,
+    color: color,
+    present: bool,
+}
+
+export component FamilyStrip inherits Rectangle {
+    in property <[FamilyMemberData]> members;
+    callback toggle-presence(string);
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+
+        for m in members: Rectangle {
+            width: 48px;
+            height: 68px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: m.present ? m.color : m.color.with-alpha(0.45);
+                    opacity: m.present ? 1.0 : 0.6;
+                    drop-shadow-blur: m.present ? 12px : 4px;
+                    drop-shadow-color: Theme.card-shadow-strong;
+                    drop-shadow-offset-y: 4px;
+                    animate background, opacity { duration: Theme.motion-mid; }
+
+                    Text {
+                        text: m.initial;
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: white;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    // Static presence dot (removed breathing pulse — it was
+                    // forcing continuous 60fps redraw and eating Mali fillrate)
+                    if (m.present) : Rectangle {
+                        width: 12px;
+                        height: 12px;
+                        x: parent.width - self.width / 2;
+                        y: parent.height - self.height / 2;
+                        border-radius: 6px;
+                        background: Theme.green;
+                        border-width: 2px;
+                        border-color: Theme.bg1;
+                    }
+                }
+
+                Text {
+                    text: m.name;
+                    font-size: 10px;
+                    color: m.present ? Theme.text1 : Theme.text3;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            ta := TouchArea {
+                clicked => { root.toggle-presence(m.id); }
+            }
+            y: ta.pressed ? 2px : 0;
+            animate y { duration: 150ms; }
+        }
+    }
+}

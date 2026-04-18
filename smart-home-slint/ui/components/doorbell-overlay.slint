@@ -1,0 +1,212 @@
+import { Theme } from "../theme.slint";
+
+// Full-screen blocking modal when a doorbell event arrives. Presents
+// the live camera feed, plus 接听 / 开门 / 挂断 actions.
+//
+// Performance notes:
+//   * Outer scrim + card chrome are cached — they never change while
+//     the overlay is visible.
+//   * The live `frame` Image is explicitly NOT cached (MJPEG invalidates
+//     every frame; see camera-dialog.slint for the same rationale).
+//   * No pulsing halo animation — it would force a repaint every frame
+//     even when the camera frame is static between updates.
+export component DoorbellOverlay inherits Rectangle {
+    in property <bool> show-flag: false;
+    in property <string> zone-text: "门口";
+    in property <string> time-text: "刚刚";
+    in property <bool> camera-online: false;
+    in property <image> frame;
+
+    callback answered();   // "接听" — just dismiss
+    callback unlocked();   // "开门" — unlock door lock + dismiss
+    callback dismissed();  // "挂断" — just dismiss
+
+    visible: show-flag;
+    opacity: show-flag ? 1.0 : 0.0;
+    animate opacity { duration: 220ms; easing: ease-out; }
+    background: rgba(0, 0, 0, 0.78);
+
+    // Scrim tap-through blocker (does NOT auto-dismiss — doorbell needs
+    // a deliberate action).
+    TouchArea { }
+
+    // Centered card.
+    Rectangle {
+        width: 620px;
+        height: 520px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 28px;
+        background: Theme.glass-card-strong;
+        border-width: 2px;
+        border-color: Theme.accent.with-alpha(0.45);
+        clip: true;
+
+        // Static header chrome — cache.
+        Rectangle {
+            cache-rendering-hint: true;
+            x: 0; y: 0;
+            width: parent.width;
+            height: 64px;
+            background: rgba(0,0,0,0.06);
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 10px;
+                alignment: start;
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 12px;
+                    background: Theme.accent.with-alpha(0.22);
+                    Text {
+                        text: "🔔";
+                        font-size: 20px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    Text {
+                        text: "门铃响起";
+                        font-size: 16px;
+                        font-weight: 800;
+                        color: Theme.text1;
+                    }
+                    Text {
+                        text: "有访客在 " + zone-text + " · " + time-text;
+                        font-size: 11.5px;
+                        color: Theme.text3;
+                    }
+                }
+            }
+        }
+
+        // Camera feed area (or offline placeholder). NOT cached — the
+        // Image repaints ~15fps when online.
+        Rectangle {
+            x: 16px;
+            y: 76px;
+            width: parent.width - 32px;
+            height: 300px;
+            border-radius: 18px;
+            background: Theme.bg2;
+            clip: true;
+            if (camera-online) : Image {
+                x: 0; y: 0;
+                width: 100%;
+                height: 100%;
+                source: frame;
+                image-fit: contain;
+            }
+            if (!camera-online) : Rectangle {
+                cache-rendering-hint: true;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Text {
+                        text: "📷";
+                        font-size: 48px;
+                        horizontal-alignment: center;
+                        color: Theme.text4;
+                    }
+                    Text {
+                        text: "摄像头连接中…";
+                        font-size: 13px;
+                        color: Theme.text3;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // Action buttons row.
+        HorizontalLayout {
+            x: 20px;
+            y: 396px;
+            width: parent.width - 40px;
+            height: 62px;
+            spacing: 12px;
+
+            // 接听 — dismiss only.
+            ans-btn := Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 16px;
+                background: ans-ta.pressed
+                    ? rgba(0,0,0,0.14)
+                    : rgba(0,0,0,0.08);
+                animate background { duration: 120ms; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Text {
+                        text: "📞";
+                        font-size: 18px;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "接听";
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: Theme.text1;
+                        vertical-alignment: center;
+                    }
+                }
+                ans-ta := TouchArea {
+                    clicked => { root.answered(); }
+                }
+            }
+
+            // 开门 — unlock + dismiss. Green.
+            unlock-btn := Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 16px;
+                background: un-ta.pressed
+                    ? Theme.green.with-alpha(0.85)
+                    : Theme.green;
+                animate background { duration: 120ms; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Text {
+                        text: "🔓";
+                        font-size: 18px;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "开门";
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: white;
+                        vertical-alignment: center;
+                    }
+                }
+                un-ta := TouchArea {
+                    clicked => { root.unlocked(); }
+                }
+            }
+        }
+
+        // Dismiss / auto-close hint.
+        Text {
+            x: 0;
+            y: parent.height - 34px;
+            width: parent.width;
+            text: "忽略 (15 秒后自动关闭)";
+            font-size: 11.5px;
+            color: Theme.text3;
+            horizontal-alignment: center;
+        }
+        ignore-ta := TouchArea {
+            x: parent.width / 2 - 100px;
+            y: parent.height - 40px;
+            width: 200px;
+            height: 26px;
+            clicked => { root.dismissed(); }
+        }
+    }
+}

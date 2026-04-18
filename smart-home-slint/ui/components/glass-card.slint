@@ -1,0 +1,36 @@
+import { Theme } from "../theme.slint";
+
+// Reusable glass-surface primitive matching board _FrostedPanel.
+// Provides the tinted translucent background, subtle border, inner
+// highlight overlay, and soft drop shadow.
+export component GlassCard inherits Rectangle {
+    in property <length> radius: Theme.r-lg;
+    in property <color> tint: Theme.glass-card;
+    in property <color> border-color-override: Theme.glass-stroke;
+    in property <bool> active: false;
+    // Shadow params (pre-rendered via Slint drop-shadow which is
+    // hardware-accelerated unlike Flutter's Gaussian blur).
+    // Shadows heavily impact Mali G52 fill rate — default 0 so callers
+    // opt in only where needed. A subtle border + tint already gives
+    // sufficient visual separation without blur cost.
+    in property <length> shadow-y: 0px;
+    in property <length> shadow-blur: 0px;
+    in property <color> shadow-color: Theme.card-shadow;
+
+    background: tint;
+    border-radius: radius;
+    border-width: 1px;
+    border-color: active ? Theme.stroke-active : border-color-override;
+    drop-shadow-offset-x: 0;
+    drop-shadow-offset-y: shadow-y;
+    drop-shadow-blur: shadow-blur;
+    drop-shadow-color: shadow-color;
+    clip: false;
+
+    // Inner highlight overlay removed — every GlassCard previously drew
+    // an extra linear-gradient rectangle on top of itself, multiplying
+    // pixel-shader work by ~30 across the full screen. The tint +
+    // border already provides enough visual layering.
+
+    @children
+}

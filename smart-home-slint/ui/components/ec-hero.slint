@@ -1,0 +1,135 @@
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+
+export struct EcMetric {
+    label: string,
+    value: string,
+    icon: string,
+    accent: color,
+}
+
+export component EcHero inherits GlassCard {
+    in property <bool> has-data;
+    in property <string> asr-text: "";
+    in property <[EcMetric]> metrics;
+
+    VerticalLayout {
+        padding: 22px;
+        spacing: 16px;
+
+        HorizontalLayout {
+            spacing: 14px;
+            alignment: start;
+
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 13px;
+                // Flat tint instead of gradient+shadow — those cost 2
+                // extra pixel passes on Mali and the icon reads fine
+                // against the hero's glass background.
+                background: rgba(52,199,89,0.22);
+                Text {
+                    text: "\u{f322}";            // satellite_alt
+                    font-family: "Material Icons";
+                    font-size: 22px;
+                    color: Theme.green;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: "EC200U 采集终端";
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                }
+                Text {
+                    text: has-data ? "数据接收中" : "等待数据...";
+                    font-size: 11.5px;
+                    color: Theme.text3;
+                }
+            }
+
+            if (asr-text != "") : Rectangle {
+                height: 28px;
+                border-radius: Theme.r-pill;
+                background: rgba(255,149,0,0.18);
+                HorizontalLayout {
+                    padding: 6px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 6px;
+                    Text {
+                        text: "\u{e3c9}";        // mic
+                        font-family: "Material Icons";
+                        vertical-alignment: center;
+                        font-size: 13px;
+                        color: Theme.warm;
+                    }
+                    Text {
+                        text: asr-text;
+                        font-size: 11.5px;
+                        font-weight: 600;
+                        color: Theme.warm;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        // Metrics grid 2x2
+        GridLayout {
+            spacing: 10px;
+            for m[i] in metrics : Rectangle {
+                col: mod(i, 2);
+                row: floor(i / 2);
+                height: 64px;
+                border-radius: Theme.r-md;
+                background: rgba(0,0,0,0.03);
+                border-width: 1px;
+                border-color: Theme.separator;
+                HorizontalLayout {
+                    padding: 14px;
+                    spacing: 12px;
+                    alignment: start;
+                    Rectangle {
+                        width: 34px;
+                        height: 34px;
+                        border-radius: 10px;
+                        background: m.accent.with-alpha(0.18);
+                        Text {
+                            text: m.icon;
+                            font-family: "Material Icons";
+                            font-size: 16px;
+                            color: m.accent;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: m.label;
+                            font-size: 10px;
+                            color: Theme.text4;
+                            letter-spacing: 1px;
+                        }
+                        Text {
+                            text: m.value;
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: Theme.text1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

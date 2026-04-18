@@ -1,0 +1,998 @@
+// Bundle the Material Icons font so every Text element with
+// font-family: "Material Icons" resolves to our glyph set without
+// depending on system-installed fonts. Slint picks up the import
+// at build time via the include path (build.rs sets it to the
+// project root / ui; the assets/ folder is just one up).
+import "../assets/MaterialIcons-Regular.otf";
+
+import { Theme } from "theme.slint";
+import { GlassCard } from "components/glass-card.slint";
+import { DeviceCard } from "components/device-card.slint";
+import { SensorCard } from "components/sensor-card.slint";
+import { RoomRow } from "components/room-row.slint";
+import { SceneTile } from "components/scene-tile.slint";
+import { FavoriteTile } from "components/favorite-tile.slint";
+import { EcHero, EcMetric } from "components/ec-hero.slint";
+import { FamilyStrip, FamilyMemberData } from "components/family-strip.slint";
+import { MusicCard } from "components/music-card.slint";
+import { StatusPill } from "components/status-pill.slint";
+import { ActivityRow } from "components/activity-row.slint";
+import { AutomationRow } from "components/automation-row.slint";
+import { NotificationBanner } from "components/notification-banner.slint";
+import { TimerSheet } from "components/timer-sheet.slint";
+import { SceneDetailDialog, SceneActionData } from "components/scene-detail-dialog.slint";
+import { DeviceDetailDialog } from "components/device-detail-dialog.slint";
+import { SecurityPage, MotionEventData } from "components/security-page.slint";
+import { TvRemoteDialog } from "components/tv-remote-dialog.slint";
+import { AcPanelDialog } from "components/ac-panel-dialog.slint";
+import { BleDetailDialog, BleMessageData } from "components/ble-detail-dialog.slint";
+import { CameraDialog } from "components/camera-dialog.slint";
+import { EnergyPage, RoomBarData, DeviceUsageData } from "components/energy-page.slint";
+import { LockScreen } from "components/lock-screen.slint";
+import { DoorbellOverlay } from "components/doorbell-overlay.slint";
+import { BottomNavBar, BottomNavItem } from "components/bottom-nav-bar.slint";
+import { AqAdviceBar } from "components/aq-advice-bar.slint";
+
+// =============================================================
+// Data structures exported to Rust
+// =============================================================
+export struct DeviceData {
+    id: string,
+    name: string,
+    icon: string,
+    is-on: bool,
+    value: float,
+    unit: string,
+    value-label: string,
+}
+export struct RoomData {
+    id: string,
+    name: string,
+    icon: string,
+    on-count: int,
+    total-count: int,
+    devices: [DeviceData],
+}
+export struct SceneData {
+    id: string,
+    name: string,
+    icon: string,
+    active: bool,
+    // New: sidebar renders a small colored dot next to the scene name
+    // (mirrors Flutter _SidebarSceneTile). `dot-color` is set from Rust.
+    dot-color: color,
+}
+export struct SensorData {
+    temperature: float,
+    humidity: float,
+    power-w: float,
+    comfort: float,
+}
+export struct FavoriteData {
+    device-id: string,
+    name: string,
+    icon: string,
+    value-text: string,
+    is-on: bool,
+}
+export struct ActivityData {
+    id: int,
+    title: string,
+    subtitle: string,
+    relative-time: string,
+    icon-emoji: string,
+    accent: color,
+}
+export struct AutomationData {
+    id: string,
+    name: string,
+    description: string,
+    trigger: string,
+    icon-emoji: string,
+    enabled: bool,
+}
+
+export component AppWindow inherits Window {
+    title: "智能家居 · Smart Home";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    // Solid background — a fullscreen 1280x800 gradient costs ~1M
+    // gradient texels per frame on Mali G52, which was capping FPS.
+    background: Theme.bg1;
+
+    // ==== State: core from backend ====
+    in property <[RoomData]> rooms: [];
+    in property <[SceneData]> scenes: [];
+    in property <SensorData> sensors: { temperature: 0, humidity: 0, power-w: 0, comfort: 0 };
+    in property <string> active-room-id: "";
+    in property <string> current-room-name: "—";
+    in property <int> current-on-count: 0;
+    in property <int> current-total-count: 0;
+    in property <[DeviceData]> current-devices: [];
+    in property <bool> online: false;
+    in property <string> clock-time: "--:--";
+    in property <string> clock-hour: "--";
+    in property <string> clock-minute: "--";
+    in property <string> clock-date: "—";
+    in property <string> weekday-label: "";
+    in property <string> greeting: "你好，主人";
+
+    // ==== Phase 1 additions ====
+    in property <[FavoriteData]> favorites: [];
+    in property <[FamilyMemberData]> family: [];
+    in property <[EcMetric]> ec-metrics: [];
+    in property <bool> ec-has-data: false;
+    in property <string> asr-text: "";
+    in property <string> music-title: "未在播放";
+    in property <string> music-artist: "";
+    in property <float> music-progress: 0.0;
+    in property <bool> music-playing: false;
+    in property <color> music-cover-color: Theme.accent;
+    in property <bool> ble-online: false;
+    in property <string> ble-status-text: "离线";
+
+    // Tabs
+    in-out property <string> active-tab: "home";
+
+    // ==== Batch 1 additions ====
+    in property <[ActivityData]> activities: [];
+    in property <[AutomationData]> automations: [];
+
+    // Notification banner — Rust sets these when a new activity arrives
+    // and clears `banner-visible` after ~4s.
+    in property <bool> banner-visible: false;
+    in property <string> banner-title;
+    in property <string> banner-subtitle;
+    in property <string> banner-icon-emoji;
+    in property <color> banner-accent: Theme.accent;
+
+    // Timer sheet — show-timer-sheet toggles visibility; the device
+    // fields give the sheet context.
+    in-out property <bool> show-timer-sheet: false;
+    in property <string> timer-device-id;
+    in property <string> timer-device-name;
+    in property <bool> timer-device-is-on: false;
+
+    // Scene detail dialog — show-scene-dialog toggles visibility; Rust
+    // populates scene-dialog-* and scene-dialog-actions.
+    in-out property <bool> show-scene-dialog: false;
+    in property <string> scene-dialog-id;
+    in property <string> scene-dialog-name;
+    in property <string> scene-dialog-icon;
+    in property <string> scene-dialog-description;
+    in property <[SceneActionData]> scene-dialog-actions: [];
+
+    // ==== Batch 2 additions ====
+    // Device detail dialog state — all populated by Rust before flipping `show`.
+    in-out property <bool> show-device-dialog: false;
+    in property <string> device-dialog-id;
+    in property <string> device-dialog-name;
+    in property <string> device-dialog-icon;
+    in property <string> device-dialog-type-label;
+    in property <string> device-dialog-room;
+    in property <bool> device-dialog-is-on: false;
+    in property <float> device-dialog-value: 0;
+    in property <string> device-dialog-value-label;
+    in property <string> device-dialog-value-unit;
+    in property <bool> device-dialog-has-range: false;
+    in property <bool> device-dialog-show-advanced: false;
+    in property <string> device-dialog-advanced-label: "高级面板";
+
+    // Security page state
+    in property <string> security-mode: "disarm";
+    in property <[MotionEventData]> motion-events: [];
+
+    // TV remote dialog state
+    in-out property <bool> show-tv-dialog: false;
+    in property <string> tv-device-id;
+    in property <string> tv-device-name;
+    in property <bool> tv-device-is-on: false;
+    in property <float> tv-volume: 0;
+
+    // AC panel dialog state
+    in-out property <bool> show-ac-dialog: false;
+    in property <string> ac-device-id;
+    in property <string> ac-device-name;
+    in property <bool> ac-device-is-on: false;
+    in property <float> ac-set-temp: 24;
+    in property <float> ac-room-temp: 0;
+    in property <float> ac-room-humidity: 0;
+
+    // BLE detail dialog state
+    in-out property <bool> show-ble-dialog: false;
+    in property <bool> ble-detail-connected: false;
+    in property <int> ble-rx-count: 0;
+    in property <int> ble-tx-count: 0;
+    in property <string> ble-last-rx-hex;
+    in property <[BleMessageData]> ble-messages: [];
+
+    // Camera dialog state
+    in-out property <bool> show-camera-dialog: false;
+    in property <string> camera-name: "摄像头";
+    in property <string> camera-room: "";
+    in property <bool> camera-online: false;
+    in property <image> camera-frame;
+
+    // ==== Batch 3 additions ====
+    // Energy tab state.
+    in property <string> energy-today-kwh: "—";
+    in property <string> energy-today-yuan: "—";
+    in property <string> energy-today-co2: "—";
+    in property <string> energy-total-power: "—";
+    in property <string> power-curve-commands;
+    in property <string> power-curve-max-label;
+    in property <string> power-curve-mid-label;
+    in property <string> power-curve-low-label;
+    in property <string> power-curve-x-first;
+    in property <string> power-curve-x-mid;
+    in property <string> power-curve-x-last;
+    in property <bool> power-curve-has-data: false;
+    in property <[RoomBarData]> room-bars: [];
+    in property <[DeviceUsageData]> top-usage: [];
+
+    // Lock screen state (driven by idle-timer in Rust).
+    in-out property <bool> show-lock-screen: false;
+    in property <color> lock-bg-color: #F5EEE6;
+    in property <color> lock-bg-top: #1E63A8;
+    in property <color> lock-bg-mid: #2A8FC8;
+    in property <color> lock-bg-bot: #7CC5E7;
+    in property <color> lock-accent-warm: #FFD099;
+    in property <color> lock-accent-cool: #C4D5FF;
+    in property <string> lock-outdoor-text: "—°C";
+    in property <string> lock-aqi-text: "AQI —";
+    in property <string> lock-avg-temp-text: "—°";
+    in property <string> lock-power-text: "— W";
+    in property <string> lock-active-devices-text: "—";
+    in property <string> lock-pm25-text: "—";
+
+    // AQ advice bar (home tab). When `aq-message` is empty the bar is
+    // hidden. Rust picks severity-color + icon char.
+    in property <string> aq-icon-char;
+    in property <string> aq-message;
+    in property <color> aq-color: Theme.warm;
+
+    // Doorbell overlay state (triggered from apply_state).
+    in-out property <bool> show-doorbell-overlay: false;
+    in property <string> doorbell-zone: "门口";
+    in property <string> doorbell-time: "刚刚";
+    in property <bool> doorbell-camera-online: false;
+    in property <image> doorbell-frame;
+
+    // Material-Icon glyph chars for hard-coded UI chrome that Rust
+    // cannot easily inject (sensor strip, sidebar pills). Setting
+    // defaults here ensures the UI renders even before Rust populates
+    // them on first state push.
+    in property <string> icon-thermostat: "\u{e656}";     // thermostat
+    in property <string> icon-water-drop: "\u{f0695}";    // water_drop_outlined
+    in property <string> icon-bolt: "\u{e0ee}";           // bolt
+    in property <string> icon-eco: "\u{f005}";            // eco_outlined
+    in property <string> icon-ble: "\u{e0e4}";            // bluetooth
+    in property <string> icon-camera: "\u{f48c}";         // videocam_outlined
+    in property <string> icon-history: "\u{e314}";        // history
+
+    // Bottom-nav items (Rust injects the glyph chars).
+    in property <[BottomNavItem]> bottom-nav-items: [];
+
+    // ==== Callbacks ====
+    callback device-toggled(string);
+    callback scene-activated(string);
+    callback room-selected(string);
+    callback family-toggle(string);
+    callback music-toggle();
+    callback tab-changed(string);
+    callback automation-toggled(string);
+    callback schedule-timer(string /*device_id*/, string /*action*/, int /*seconds*/);
+    callback open-scene-detail(string /*scene_id*/);
+    callback open-timer-sheet(string /*device_id*/);
+    callback banner-dismissed();
+
+    // Batch 2 callbacks
+    callback open-device-detail(string /*device_id*/);
+    callback device-value-set(string /*device_id*/, float /*0..100*/);
+    callback device-command(string /*device_id*/, string /*command*/);
+    callback open-tv-remote(string /*device_id*/);
+    callback open-ac-panel(string /*device_id*/);
+    callback open-ble-detail();
+    callback ble-send(string /*cmd*/);
+    callback security-mode-set(string /*mode*/);
+    callback open-camera(string /*room_id*/);
+    callback close-camera();
+
+    // Batch 3 callbacks
+    callback user-interacted();        // fires on any touch inside app
+    callback lock-screen-dismissed();  // lock screen tapped → dismiss
+    callback doorbell-answered();      // "接听"
+    callback doorbell-unlocked();      // "开门"
+    callback doorbell-dismissed();     // "挂断" / auto 15s
+
+    // ================= Root layout =================
+    // Main app content — HorizontalLayout of sidebar + main area.
+    // The bottom-nav bar floats over the main content at the bottom
+    // via explicit y positioning so the Flickable device list above
+    // it can still scroll. Modals/overlays render above via absolute
+    // positioning after this block.
+    HorizontalLayout {
+        padding: 28px;
+        spacing: 20px;
+
+        // ============ SIDEBAR — single frosted panel ============
+        // Mirrors Flutter _Sidebar (main.dart ~750). Top clock block
+        // is fixed; middle rooms+scenes scroll; bottom BLE + family +
+        // music + connection line is fixed.
+        sidebar-panel := GlassCard {
+            width: 240px;
+            cache-rendering-hint: true;
+            tint: Theme.glass-card;
+
+            VerticalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 16px;
+                padding-bottom: 16px;
+                spacing: 0;
+
+                // -------- Top: clock block (fixed) --------
+                VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 4px;
+                    padding-top: 6px;
+                    spacing: 2px;
+                    alignment: start;
+                    Text {
+                        text: greeting;
+                        font-size: 13px;
+                        color: Theme.text4;
+                        letter-spacing: 0.5px;
+                    }
+                    Text {
+                        text: clock-time;
+                        font-size: 44px;
+                        font-weight: 700;
+                        color: Theme.text1;
+                    }
+                    Text {
+                        text: clock-date + (weekday-label != "" ? ("  ·  " + weekday-label) : "");
+                        font-size: 13px;
+                        color: Theme.text3;
+                    }
+                }
+                Rectangle { height: 16px; background: transparent;
+                    Rectangle { x: 0; y: 7px; width: parent.width; height: 1px; background: Theme.separator; }
+                }
+
+                // -------- Middle: rooms + scenes (scrollable) --------
+                Flickable {
+                    vertical-stretch: 1;
+                    viewport-height: sidebar-scroll.preferred-height;
+                    sidebar-scroll := VerticalLayout {
+                        spacing: 0;
+
+                        for r[i] in rooms: RoomRow {
+                            name: r.name;
+                            icon: r.icon;
+                            on-count: r.on-count;
+                            total-count: r.total-count;
+                            active: r.id == active-room-id;
+                            clicked => { root.room-selected(r.id); }
+                        }
+
+                        // Divider before scenes
+                        Rectangle { height: 16px; background: transparent;
+                            Rectangle { x: 0; y: 7px; width: parent.width; height: 1px; background: Theme.separator; }
+                        }
+
+                        Text {
+                            text: "场景";
+                            font-size: 13px;
+                            color: Theme.text3;
+                        }
+                        Rectangle { height: 6px; }
+
+                        // Vertical list of scenes (NOT 2x2). Matches
+                        // Flutter _SidebarSceneTile: colored dot + name.
+                        for s[i] in scenes: Rectangle {
+                            height: 38px;
+                            border-radius: 12px;
+                            background: s.active
+                                ? Theme.pill-off.with-alpha(0.95)
+                                : Theme.pill-off.with-alpha(0.72);
+                            border-width: 1px;
+                            border-color: s.active ? s.dot-color.with-alpha(0.35) : transparent;
+                            animate background, border-color { duration: 180ms; }
+
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                spacing: 10px;
+                                alignment: start;
+                                Rectangle {
+                                    width: 10px;
+                                    height: 10px;
+                                    border-radius: 5px;
+                                    background: s.dot-color;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                Text {
+                                    text: s.name;
+                                    font-size: 15px;
+                                    color: Theme.text2;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            TouchArea {
+                                clicked => { root.scene-activated(s.id); }
+                            }
+                        }
+                    }
+                }
+
+                // -------- Bottom: BLE + family + music + connection --------
+                Rectangle { height: 16px; background: transparent;
+                    Rectangle { x: 0; y: 7px; width: parent.width; height: 1px; background: Theme.separator; }
+                }
+
+                StatusPill {
+                    title: "FCM360 BLE";
+                    icon: icon-ble;
+                    status-text: ble-status-text;
+                    online: ble-online;
+                    accent: Theme.accent;
+                    clicked => { root.open-ble-detail(); }
+                }
+
+                Rectangle { height: 10px; }
+
+                FamilyStrip {
+                    members: family;
+                    toggle-presence(id) => { root.family-toggle(id); }
+                }
+
+                Rectangle { height: 10px; }
+
+                MusicCard {
+                    title: music-title;
+                    artist: music-artist;
+                    progress: music-progress;
+                    playing: music-playing;
+                    cover-color: music-cover-color;
+                    play-toggle => { root.music-toggle(); }
+                }
+
+                Rectangle { height: 10px; }
+
+                // Connection indicator row + weather line
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 6px;
+                    spacing: 6px;
+                    alignment: start;
+                    Rectangle {
+                        width: 8px; height: 8px;
+                        border-radius: 4px;
+                        background: online ? Theme.green : Theme.text4;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: online ? "在线" : "离线";
+                        font-size: 13px;
+                        color: Theme.text4;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    // Camera quick access + history — kept as tiny
+                    // Material-Icon buttons to match Flutter's history
+                    // shortcut + our existing camera entry point.
+                    Rectangle {
+                        width: 28px; height: 28px;
+                        border-radius: 14px;
+                        background: cam-ta.pressed ? rgba(0,0,0,0.08) : transparent;
+                        animate background { duration: 120ms; }
+                        Text {
+                            text: icon-camera;
+                            font-family: "Material Icons";
+                            font-size: 18px;
+                            color: Theme.text3;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        cam-ta := TouchArea {
+                            clicked => { root.open-camera("living"); }
+                        }
+                    }
+                    Rectangle {
+                        width: 28px; height: 28px;
+                        border-radius: 14px;
+                        background: hist-ta.pressed ? rgba(0,0,0,0.08) : transparent;
+                        animate background { duration: 120ms; }
+                        Text {
+                            text: icon-history;
+                            font-family: "Material Icons";
+                            font-size: 18px;
+                            color: Theme.text3;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        hist-ta := TouchArea {
+                            clicked => { root.tab-changed("automations"); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============ MAIN ============
+        main-col := VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 14px;
+
+            // -------- Room header (title 38px weight 800 + inline subtitle) --------
+            HorizontalLayout {
+                cache-rendering-hint: true;
+                spacing: 14px;
+                alignment: start;
+                Text {
+                    text: current-room-name;
+                    font-size: 38px;
+                    font-weight: 800;
+                    color: Theme.text1;
+                }
+                Rectangle { width: 4px; }
+                Text {
+                    text: current-on-count + " 个设备运行中";
+                    font-size: 15px;
+                    color: Theme.text3;
+                    vertical-alignment: bottom;
+                    y: 12px;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+
+            // ============ HOME TAB ============
+            if (active-tab == "home") : VerticalLayout {
+                spacing: 14px;
+                vertical-stretch: 1;
+
+                // Favorites row
+                if (favorites.length > 0) : HorizontalLayout {
+                    cache-rendering-hint: true;
+                    spacing: 10px;
+                    for f[i] in favorites: FavoriteTile {
+                        horizontal-stretch: 1;
+                        name: f.name;
+                        icon: f.icon;
+                        value-text: f.value-text;
+                        is-on: f.is-on;
+                        clicked => { root.device-toggled(f.device-id); }
+                    }
+                }
+
+                // EC200U hero
+                EcHero {
+                    cache-rendering-hint: true;
+                    has-data: ec-has-data;
+                    asr-text: asr-text;
+                    metrics: ec-metrics;
+                }
+
+                // AQ advice bar — conditional; auto-hidden when message empty.
+                AqAdviceBar {
+                    icon-char: aq-icon-char;
+                    message: aq-message;
+                    accent: aq-color;
+                }
+
+                // Sensor strip (4)
+                Rectangle {
+                    cache-rendering-hint: true;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        SensorCard {
+                            horizontal-stretch: 1;
+                            label: "室温";
+                            icon: icon-thermostat;
+                            accent-color: Theme.warm;
+                            value: round(sensors.temperature * 10) / 10;
+                            unit: "°C";
+                        }
+                        SensorCard {
+                            horizontal-stretch: 1;
+                            label: "湿度";
+                            icon: icon-water-drop;
+                            accent-color: Theme.teal;
+                            value: round(sensors.humidity);
+                            unit: "%";
+                        }
+                        SensorCard {
+                            horizontal-stretch: 1;
+                            label: "功耗";
+                            icon: icon-bolt;
+                            accent-color: Theme.purple;
+                            value: round(sensors.power-w);
+                            unit: "W";
+                        }
+                        SensorCard {
+                            horizontal-stretch: 1;
+                            label: "舒适度";
+                            icon: icon-eco;
+                            accent-color: Theme.green;
+                            value: round(sensors.comfort);
+                            unit: "/100";
+                        }
+                    }
+                }
+
+                // Devices grid: 3 columns, 148px tall per card (Flutter parity).
+                Flickable {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
+                    viewport-height: dev-wrap.preferred-height;
+                    dev-wrap := VerticalLayout {
+                        spacing: 16px;
+                        for chunk[i] in [ 0, 1, 2, 3, 4, 5, 6, 7 ]: HorizontalLayout {
+                            spacing: 16px;
+                            if (chunk * 3 + 0 < current-devices.length): DeviceCard {
+                                horizontal-stretch: 1;
+                                height: 148px;
+                                name: current-devices[chunk * 3 + 0].name;
+                                icon: current-devices[chunk * 3 + 0].icon;
+                                is-on: current-devices[chunk * 3 + 0].is-on;
+                                value-label: current-devices[chunk * 3 + 0].value-label;
+                                toggled => { root.device-toggled(current-devices[chunk * 3 + 0].id); }
+                                timer-pressed => { root.open-timer-sheet(current-devices[chunk * 3 + 0].id); }
+                                details-pressed => { root.open-device-detail(current-devices[chunk * 3 + 0].id); }
+                            }
+                            if (chunk * 3 + 1 < current-devices.length): DeviceCard {
+                                horizontal-stretch: 1;
+                                height: 148px;
+                                name: current-devices[chunk * 3 + 1].name;
+                                icon: current-devices[chunk * 3 + 1].icon;
+                                is-on: current-devices[chunk * 3 + 1].is-on;
+                                value-label: current-devices[chunk * 3 + 1].value-label;
+                                toggled => { root.device-toggled(current-devices[chunk * 3 + 1].id); }
+                                timer-pressed => { root.open-timer-sheet(current-devices[chunk * 3 + 1].id); }
+                                details-pressed => { root.open-device-detail(current-devices[chunk * 3 + 1].id); }
+                            }
+                            if (chunk * 3 + 2 < current-devices.length): DeviceCard {
+                                horizontal-stretch: 1;
+                                height: 148px;
+                                name: current-devices[chunk * 3 + 2].name;
+                                icon: current-devices[chunk * 3 + 2].icon;
+                                is-on: current-devices[chunk * 3 + 2].is-on;
+                                value-label: current-devices[chunk * 3 + 2].value-label;
+                                toggled => { root.device-toggled(current-devices[chunk * 3 + 2].id); }
+                                timer-pressed => { root.open-timer-sheet(current-devices[chunk * 3 + 2].id); }
+                                details-pressed => { root.open-device-detail(current-devices[chunk * 3 + 2].id); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ============ ACTIVITY TAB ============
+            if (active-tab == "activity") : GlassCard {
+                cache-rendering-hint: true;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 12px;
+                    Text { text: "活动记录"; font-size: 22px; font-weight: 800; color: Theme.text1; }
+                    Text {
+                        text: "共 " + activities.length + " 条事件 · 实时更新";
+                        font-size: 12.5px;
+                        color: Theme.text3;
+                    }
+                    Rectangle { height: 1px; background: Theme.glass-stroke; }
+                    Flickable {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        viewport-height: act-col.preferred-height;
+                        act-col := VerticalLayout {
+                            spacing: 2px;
+                            if (activities.length == 0) : Rectangle {
+                                height: 80px;
+                                Text {
+                                    text: "暂无活动记录";
+                                    font-size: 12.5px;
+                                    color: Theme.text3;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            for a[i] in activities : ActivityRow {
+                                title: a.title;
+                                subtitle: a.subtitle;
+                                relative-time: a.relative-time;
+                                icon-emoji: a.icon-emoji;
+                                accent: a.accent;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ============ AUTOMATIONS TAB ============
+            if (active-tab == "automations") : GlassCard {
+                cache-rendering-hint: true;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 14px;
+                    Text { text: "自动化"; font-size: 24px; font-weight: 800; color: Theme.text1; }
+                    Text {
+                        text: automations.length + " 条规则";
+                        font-size: 12.5px;
+                        color: Theme.text3;
+                    }
+                    Flickable {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        viewport-height: auto-col.preferred-height;
+                        auto-col := VerticalLayout {
+                            spacing: 12px;
+                            if (automations.length == 0) : Rectangle {
+                                height: 120px;
+                                Text {
+                                    text: "尚未配置任何自动化";
+                                    font-size: 12.5px;
+                                    color: Theme.text3;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            for a[i] in automations : AutomationRow {
+                                id: a.id;
+                                name: a.name;
+                                description: a.description;
+                                trigger: a.trigger;
+                                icon-emoji: a.icon-emoji;
+                                enabled: a.enabled;
+                                toggled(id) => { root.automation-toggled(id); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ============ SECURITY TAB ============
+            if (active-tab == "security") : SecurityPage {
+                vertical-stretch: 1;
+                security-mode: security-mode;
+                motion-events: motion-events;
+                mode-selected(m) => { root.security-mode-set(m); }
+            }
+
+            // ============ ENERGY TAB ============
+            if (active-tab == "energy") : EnergyPage {
+                vertical-stretch: 1;
+                today-kwh-text: energy-today-kwh;
+                today-yuan-text: energy-today-yuan;
+                today-co2-text: energy-today-co2;
+                total-power-text: energy-total-power;
+                power-curve-commands: power-curve-commands;
+                power-curve-max-label: power-curve-max-label;
+                power-curve-mid-label: power-curve-mid-label;
+                power-curve-low-label: power-curve-low-label;
+                power-curve-x-first: power-curve-x-first;
+                power-curve-x-mid: power-curve-x-mid;
+                power-curve-x-last: power-curve-x-last;
+                power-curve-has-data: power-curve-has-data;
+                room-bars: room-bars;
+                top-usage: top-usage;
+            }
+
+            // ============ SETTINGS TAB ============
+            if (active-tab == "settings") : GlassCard {
+                cache-rendering-hint: true;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 16px;
+                    alignment: start;
+                    Text { text: "设置"; font-size: 24px; font-weight: 800; color: Theme.text1; }
+                    Text {
+                        text: "设置项将在后续版本开放";
+                        font-size: 13px;
+                        color: Theme.text3;
+                    }
+                }
+            }
+
+            // Spacer so content does not sit under the bottom nav bar.
+            Rectangle { height: 76px; background: transparent; }
+        }
+    }
+
+    // ============ BOTTOM NAV BAR (fixed, above content) ============
+    BottomNavBar {
+        x: 268px + 80px;                       // after sidebar (240 + 28 padding) + Flutter's 80px inset
+        width: root.width - (268px + 80px + 80px + 28px);
+        y: root.height - 72px - 16px;          // 64px height + 16px margin, matching Flutter fromLTRB(80,0,80,16)
+        height: 64px;
+        items: bottom-nav-items;
+        active-id: active-tab;
+        changed(id) => { root.tab-changed(id); }
+    }
+
+    // ============ OVERLAYS ============
+    Rectangle {
+        x: 268px;
+        y: 0;
+        width: root.width - 296px;
+        height: 100px;
+        NotificationBanner {
+            x: 0;
+            width: parent.width - 20px;
+            visible-flag: banner-visible;
+            title: banner-title;
+            subtitle: banner-subtitle;
+            icon-emoji: banner-icon-emoji;
+            accent: banner-accent;
+            dismissed => { root.banner-dismissed(); }
+        }
+    }
+
+    if (show-timer-sheet) : TimerSheet {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-timer-sheet;
+        device-id: timer-device-id;
+        device-name: timer-device-name;
+        device-is-on: timer-device-is-on;
+        closed => { root.show-timer-sheet = false; }
+        submitted(id, action, seconds) => {
+            root.schedule-timer(id, action, seconds);
+            root.show-timer-sheet = false;
+        }
+    }
+
+    if (show-scene-dialog) : SceneDetailDialog {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-scene-dialog;
+        scene-id: scene-dialog-id;
+        scene-name: scene-dialog-name;
+        scene-icon: scene-dialog-icon;
+        scene-description: scene-dialog-description;
+        actions: scene-dialog-actions;
+        closed => { root.show-scene-dialog = false; }
+        activated(id) => {
+            root.scene-activated(id);
+            root.show-scene-dialog = false;
+        }
+    }
+
+    if (show-device-dialog) : DeviceDetailDialog {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-device-dialog;
+        device-id: device-dialog-id;
+        device-name: device-dialog-name;
+        device-icon: device-dialog-icon;
+        device-type-label: device-dialog-type-label;
+        room-name: device-dialog-room;
+        device-is-on: device-dialog-is-on;
+        device-value: device-dialog-value;
+        value-label: device-dialog-value-label;
+        value-unit: device-dialog-value-unit;
+        has-range: device-dialog-has-range;
+        show-advanced: device-dialog-show-advanced;
+        advanced-label: device-dialog-advanced-label;
+        closed => { root.show-device-dialog = false; }
+        toggled => { root.device-toggled(device-dialog-id); }
+        value-set(v) => { root.device-value-set(device-dialog-id, v); }
+        open-advanced => {
+            if (device-dialog-advanced-label == "遥控器") {
+                root.show-device-dialog = false;
+                root.open-tv-remote(device-dialog-id);
+            }
+            if (device-dialog-advanced-label == "高级面板") {
+                root.show-device-dialog = false;
+                root.open-ac-panel(device-dialog-id);
+            }
+        }
+    }
+
+    if (show-tv-dialog) : TvRemoteDialog {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-tv-dialog;
+        device-id: tv-device-id;
+        device-name: tv-device-name;
+        device-is-on: tv-device-is-on;
+        volume: tv-volume;
+        closed => { root.show-tv-dialog = false; }
+        command(k) => {
+            if (k == "key_power") {
+                root.device-toggled(tv-device-id);
+            } else {
+                root.device-command(tv-device-id, k);
+            }
+        }
+    }
+
+    if (show-ac-dialog) : AcPanelDialog {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-ac-dialog;
+        device-id: ac-device-id;
+        device-name: ac-device-name;
+        device-is-on: ac-device-is-on;
+        set-temp: ac-set-temp;
+        room-temp: ac-room-temp;
+        room-humidity: ac-room-humidity;
+        closed => { root.show-ac-dialog = false; }
+        toggled => { root.device-toggled(ac-device-id); }
+        set-temp-changed(t) => { root.device-value-set(ac-device-id, t); }
+        command(c) => { root.device-command(ac-device-id, c); }
+    }
+
+    if (show-ble-dialog) : BleDetailDialog {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-ble-dialog;
+        connected: ble-detail-connected;
+        rx-count: ble-rx-count;
+        tx-count: ble-tx-count;
+        last-rx-hex: ble-last-rx-hex;
+        messages: ble-messages;
+        closed => { root.show-ble-dialog = false; }
+        send(c) => { root.ble-send(c); }
+    }
+
+    if (show-camera-dialog) : CameraDialog {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-camera-dialog;
+        camera-name: camera-name;
+        room-name: camera-room;
+        online: camera-online;
+        frame: camera-frame;
+        closed => {
+            root.show-camera-dialog = false;
+            root.close-camera();
+        }
+    }
+
+    if (show-doorbell-overlay) : DoorbellOverlay {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-doorbell-overlay;
+        zone-text: doorbell-zone;
+        time-text: doorbell-time;
+        camera-online: doorbell-camera-online;
+        frame: doorbell-frame;
+        answered => { root.doorbell-answered(); }
+        unlocked => { root.doorbell-unlocked(); }
+        dismissed => { root.doorbell-dismissed(); }
+    }
+
+    if (show-lock-screen) : LockScreen {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-lock-screen;
+        bg-color: lock-bg-color;
+        bg-top: lock-bg-top;
+        bg-mid: lock-bg-mid;
+        bg-bot: lock-bg-bot;
+        accent-warm: lock-accent-warm;
+        accent-cool: lock-accent-cool;
+        clock-time: clock-time;
+        clock-hour: clock-hour;
+        clock-minute: clock-minute;
+        clock-date: clock-date;
+        weekday-label: weekday-label;
+        greeting: greeting;
+        indoor-temp: sensors.temperature;
+        outdoor-text: lock-outdoor-text;
+        aqi-text: lock-aqi-text;
+        avg-temp-text: lock-avg-temp-text;
+        power-text: lock-power-text;
+        active-devices-text: lock-active-devices-text;
+        pm25-text: lock-pm25-text;
+        music-title: music-title;
+        music-artist: music-artist;
+        music-progress: music-progress;
+        music-playing: music-playing;
+        dismissed => { root.lock-screen-dismissed(); }
+    }
+}

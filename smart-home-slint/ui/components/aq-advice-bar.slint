@@ -1,0 +1,45 @@
+import { Theme } from "../theme.slint";
+
+// Compact PM2.5 / air-quality advice strip, mirrors Flutter
+// _AqAdviceBar (main.dart ~5684). Slint side keeps it dead simple:
+// Rust computes the message + severity color and passes both in.
+// When `message` is empty the bar is hidden.
+export component AqAdviceBar inherits Rectangle {
+    in property <string> icon-char;       // Material Icons glyph char
+    in property <string> message;
+    in property <color> accent: Theme.warm;
+
+    height: message == "" ? 0px : 40px;
+    visible: message != "";
+
+    border-radius: 14px;
+    background: accent.with-alpha(0.12);
+    border-width: 1px;
+    border-color: accent.with-alpha(0.35);
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 10px;
+        alignment: start;
+
+        Text {
+            text: icon-char;
+            font-family: "Material Icons";
+            font-size: 18px;
+            color: accent;
+            vertical-alignment: center;
+        }
+        Text {
+            text: message;
+            font-size: 13px;
+            font-weight: 600;
+            color: accent;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+}

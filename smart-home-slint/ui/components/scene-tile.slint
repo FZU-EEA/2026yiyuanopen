@@ -1,0 +1,51 @@
+import { Theme } from "../theme.slint";
+
+export component SceneTile inherits Rectangle {
+    in property <string> name;
+    in property <string> icon;
+    in property <bool> active: false;
+    callback clicked();
+
+    border-radius: Theme.r-md;
+    border-width: 1px;
+    border-color: active ? transparent : Theme.glass-stroke;
+    background: active
+        ? @linear-gradient(135deg, Theme.accent, Theme.purple)
+        : rgba(0, 0, 0, 0.04);
+    drop-shadow-blur: 0px;
+    drop-shadow-color: transparent;
+    drop-shadow-offset-y: 0px;
+    animate background, border-color {
+        duration: Theme.motion-mid;
+        easing: ease-in-out;
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 5px;
+        alignment: center;
+        Text {
+            text: icon;
+            font-family: "Material Icons";
+            font-size: 22px;
+            color: active ? white : Theme.text2;
+            horizontal-alignment: center;
+            animate color { duration: Theme.motion-fast; }
+        }
+        Text {
+            text: name;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: active ? white : Theme.text2;
+            horizontal-alignment: center;
+            animate color { duration: Theme.motion-fast; }
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    y: ta.pressed ? 1px : 0px;
+    opacity: ta.pressed ? 0.9 : 1.0;
+    animate y, opacity { duration: 150ms; easing: ease-out; }
+}

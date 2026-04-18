@@ -1,0 +1,8 @@
+target/
+.omc/
+*.log
+dist/
+/tmp/
+.cargo/registry
+.cargo/git
+**/*.rs.bk

@@ -1,0 +1,65 @@
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+
+export component FavoriteTile inherits Rectangle {
+    in property <string> name;
+    in property <string> icon;
+    in property <string> value-text;
+    in property <bool> is-on: false;
+    callback clicked();
+
+    min-width: 140px;
+    min-height: 96px;
+
+    card := GlassCard {
+        width: 100%;
+        height: 100%;
+        active: is-on;
+        tint: is-on ? rgba(0,122,255,0.14) : Theme.glass-card;
+        animate tint { duration: Theme.motion-mid; }
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 0;
+
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            background: is-on ? rgba(0,122,255,0.18) : rgba(0,0,0,0.05);
+            animate background { duration: Theme.motion-mid; }
+            Text {
+                text: icon;
+                font-family: "Material Icons";
+                font-size: 16px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: is-on ? Theme.accent : Theme.text3;
+                animate color { duration: Theme.motion-mid; }
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; }
+
+        Text {
+            text: name;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: Theme.text1;
+            overflow: elide;
+        }
+        Text {
+            text: value-text;
+            font-size: 10.5px;
+            color: Theme.text3;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    y: ta.pressed ? 2px : (ta.has-hover ? -3px : 0px);
+    opacity: ta.pressed ? 0.9 : 1.0;
+    animate y, opacity { duration: 180ms; easing: ease-out; }
+}

@@ -1,0 +1,307 @@
+import { Theme } from "../theme.slint";
+
+// Centered modal showing a single device's detail + controls.
+// Mirrors Flutter _DeviceDetailDialog (main.dart 1320-1523).
+//
+// Performance: the whole dialog card is static until the user
+// interacts, so it lives under `cache-rendering-hint: true`. The
+// slider-thumb animation is driven by the slider value binding
+// itself, which invalidates only the thumb rectangle.
+export component DeviceDetailDialog inherits Rectangle {
+    in property <bool> show-flag: false;
+    in property <string> device-id;
+    in property <string> device-name;
+    in property <string> device-icon;
+    in property <string> device-type-label;
+    in property <string> room-name;
+    in property <bool> device-is-on: false;
+    in property <float> device-value: 0;
+    in property <string> value-label;   // "亮度" etc. Empty = hide slider.
+    in property <string> value-unit;
+    in property <bool> has-range: false;
+    in property <bool> show-advanced: false; // true for tv/ac
+    in property <string> advanced-label: "高级面板";
+
+    callback closed();
+    callback toggled();
+    callback value-set(float);         // slider released at value (0..100)
+    callback open-advanced();
+
+    visible: show-flag;
+    background: rgba(0,0,0,0.5);
+    opacity: show-flag ? 1.0 : 0.0;
+    animate opacity { duration: 220ms; easing: ease-out; }
+
+    // Scrim tap to close.
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.closed(); }
+    }
+
+    card := Rectangle {
+        width: 520px;
+        height: min(520px, parent.height - 80px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        // Block scrim clicks from reaching the outer TouchArea.
+        TouchArea { }
+
+        cache-rendering-hint: true;
+        border-radius: Theme.r-xl;
+        background: Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: device-is-on
+            ? Theme.stroke-active
+            : Theme.glass-stroke-hi;
+
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+
+            // Header: big icon chip + name + close
+            HorizontalLayout {
+                spacing: 14px;
+                Rectangle {
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 16px;
+                    background: device-is-on
+                        ? Theme.accent.with-alpha(0.24)
+                        : rgba(0,0,0,0.05);
+                    Text {
+                        text: device-icon;
+                        font-size: 26px;
+                        color: device-is-on ? Theme.accent : Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: device-name;
+                        font-size: 22px;
+                        font-weight: 800;
+                        color: Theme.text1;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: (room-name != "" ? room-name + " · " : "")
+                            + device-type-label;
+                        font-size: 12.5px;
+                        color: Theme.text3;
+                    }
+                }
+                close-btn := Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    y: 0;
+                    border-radius: 16px;
+                    background: close-ta.pressed
+                        ? rgba(0,0,0,0.10)
+                        : rgba(0,0,0,0.05);
+                    animate background { duration: 150ms; }
+                    Text {
+                        text: "×";
+                        font-size: 18px;
+                        color: Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    close-ta := TouchArea {
+                        clicked => { root.closed(); }
+                    }
+                }
+            }
+
+            // Status chips row
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle {
+                    width: 120px;
+                    height: 64px;
+                    border-radius: 14px;
+                    background: device-is-on
+                        ? Theme.accent.with-alpha(0.18)
+                        : rgba(0,0,0,0.05);
+                    border-width: 1px;
+                    border-color: device-is-on
+                        ? Theme.stroke-active
+                        : Theme.separator;
+                    animate background, border-color {
+                        duration: Theme.motion-mid;
+                    }
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 2px;
+                        Text {
+                            text: "状态";
+                            font-size: 11px;
+                            color: Theme.text3;
+                        }
+                        Text {
+                            text: device-is-on ? "开启" : "关闭";
+                            font-size: 18px;
+                            font-weight: 700;
+                            color: device-is-on ? Theme.accent : Theme.text1;
+                        }
+                    }
+                }
+                if (has-range) : Rectangle {
+                    horizontal-stretch: 1;
+                    height: 64px;
+                    border-radius: 14px;
+                    background: rgba(0,0,0,0.05);
+                    border-width: 1px;
+                    border-color: Theme.separator;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 2px;
+                        Text {
+                            text: value-label;
+                            font-size: 11px;
+                            color: Theme.text3;
+                        }
+                        Text {
+                            text: round(device-value) + value-unit;
+                            font-size: 18px;
+                            font-weight: 700;
+                            color: Theme.text1;
+                        }
+                    }
+                }
+            }
+
+            // Big on/off button row
+            HorizontalLayout {
+                spacing: 10px;
+                power-btn := Rectangle {
+                    horizontal-stretch: 1;
+                    height: 56px;
+                    border-radius: 16px;
+                    background: device-is-on
+                        ? Theme.rose.with-alpha(0.28)
+                        : Theme.accent.with-alpha(0.28);
+                    border-width: 1px;
+                    border-color: device-is-on
+                        ? Theme.rose.with-alpha(0.5)
+                        : Theme.accent.with-alpha(0.5);
+                    animate background, border-color {
+                        duration: Theme.motion-mid;
+                    }
+                    opacity: power-ta.pressed ? 0.82 : 1.0;
+                    animate opacity { duration: 120ms; }
+                    Text {
+                        text: device-is-on ? "⏻ 关闭电源" : "⏻ 开启电源";
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: device-is-on ? Theme.rose : Theme.accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    power-ta := TouchArea {
+                        clicked => { root.toggled(); }
+                    }
+                }
+
+                if (show-advanced) : Rectangle {
+                    width: 160px;
+                    height: 56px;
+                    border-radius: 16px;
+                    background: rgba(0,0,0,0.05);
+                    border-width: 1px;
+                    border-color: Theme.separator;
+                    opacity: adv-ta.pressed ? 0.8 : 1.0;
+                    animate opacity { duration: 120ms; }
+                    Text {
+                        text: advanced-label;
+                        font-size: 13px;
+                        font-weight: 700;
+                        color: Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    adv-ta := TouchArea {
+                        clicked => { root.open-advanced(); }
+                    }
+                }
+            }
+
+            // Slider (only for devices with a continuous range)
+            if (has-range) : VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: value-label;
+                    font-size: 12px;
+                    color: Theme.text3;
+                }
+                // Custom slider: track + thumb, driven by a TouchArea
+                // reading pointer-event. Slint's built-in Slider would
+                // work but doesn't theme cleanly against glass.
+                slider-track := Rectangle {
+                    height: 8px;
+                    border-radius: 4px;
+                    background: rgba(0,0,0,0.08);
+
+                    fill := Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width * slider-ta.fraction;
+                        height: parent.height;
+                        border-radius: 4px;
+                        background: Theme.accent;
+                    }
+                    thumb := Rectangle {
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 11px;
+                        background: white;
+                        x: (parent.width - self.width) * slider-ta.fraction;
+                        y: (parent.height - self.height) / 2;
+                    }
+
+                    slider-ta := TouchArea {
+                        // Scratch property driven by pointer-event; clamped 0..1.
+                        property <float> fraction: device-value / 100;
+                        moved => {
+                            if (self.pressed) {
+                                self.fraction = clamp(
+                                    self.mouse-x / self.width,
+                                    0.0, 1.0
+                                );
+                            }
+                        }
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.up) {
+                                root.value-set(self.fraction * 100);
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text {
+                        text: "0" + value-unit;
+                        font-size: 10.5px;
+                        color: Theme.text4;
+                    }
+                    Text {
+                        text: round(slider-ta.fraction * 100) + value-unit;
+                        font-size: 11px;
+                        font-weight: 600;
+                        color: Theme.text2;
+                    }
+                    Text {
+                        text: "100" + value-unit;
+                        font-size: 10.5px;
+                        color: Theme.text4;
+                    }
+                }
+            }
+        }
+    }
+}

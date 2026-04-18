@@ -1,0 +1,93 @@
+import { Theme } from "../theme.slint";
+
+// Top-of-content slide-in banner. Rust drives `visible-flag`, the
+// slide/opacity are purely in-Slint via animate blocks. One-shot
+// transitions only — no continuous animation.
+//
+// Flutter parity: AnimatedSlide from y=-1.4*h to 0, 320ms easeOutCubic;
+// AnimatedOpacity 0→1 over 260ms. Auto-hide timing (4s) is handled in
+// Rust by clearing visible-flag.
+export component NotificationBanner inherits Rectangle {
+    in property <bool> visible-flag: false;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> icon-emoji;
+    in property <color> accent;
+    callback dismissed();
+
+    // Static cached frame: banner contents don't change while visible.
+    cache-rendering-hint: true;
+
+    // Slide: hidden sits above the top edge (-80px).
+    y: visible-flag ? 20px : -80px;
+    opacity: visible-flag ? 1.0 : 0.0;
+    animate y { duration: 320ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate opacity { duration: 260ms; easing: ease-out; }
+
+    height: 64px;
+    border-radius: 18px;
+    background: Theme.glass-card-strong;
+    border-width: 1px;
+    border-color: Theme.glass-stroke-hi;
+
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 14px;
+        alignment: start;
+
+        // Icon chip
+        Rectangle {
+            width: 38px;
+            height: 38px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 12px;
+            background: accent.with-alpha(0.18);
+            Text {
+                text: icon-emoji;
+                font-size: 18px;
+                color: accent;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+            Text {
+                text: title;
+                font-size: 14px;
+                font-weight: 700;
+                color: Theme.text1;
+                overflow: elide;
+            }
+            Text {
+                text: subtitle;
+                font-size: 11.5px;
+                color: Theme.text3;
+                overflow: elide;
+            }
+        }
+
+        // Dismiss button
+        close-btn := Rectangle {
+            width: 28px;
+            height: 28px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 14px;
+            background: ta.pressed ? rgba(0,0,0,0.10) : rgba(0,0,0,0.05);
+            animate background { duration: 150ms; }
+            Text {
+                text: "×";
+                font-size: 16px;
+                color: Theme.text2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            ta := TouchArea {
+                clicked => { root.dismissed(); }
+            }
+        }
+    }
+}

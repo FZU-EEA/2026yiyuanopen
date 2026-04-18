@@ -1,0 +1,160 @@
+import { Theme } from "../theme.slint";
+
+// Near-full-screen camera modal. The `frame` image is updated from
+// Rust at ~15fps via invoke_from_event_loop. We deliberately DO NOT
+// cache the image region — it invalidates every frame. The header and
+// close button are split into their own sibling Rectangles with
+// `cache-rendering-hint: true` so they do not resample the camera
+// frame on each repaint.
+export component CameraDialog inherits Rectangle {
+    in property <bool> show-flag: false;
+    in property <string> camera-name: "摄像头";
+    in property <string> room-name: "";
+    in property <bool> online: false;
+    in property <image> frame;
+
+    callback closed();
+
+    visible: show-flag;
+    background: rgba(0,0,0,0.85);
+    opacity: show-flag ? 1.0 : 0.0;
+    animate opacity { duration: 240ms; easing: ease-out; }
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.closed(); }
+    }
+
+    // Centered 4:3 camera frame
+    frame-box := Rectangle {
+        width: min(parent.width - 80px, (parent.height - 80px) * 4 / 3);
+        height: self.width * 3 / 4;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: Theme.r-lg;
+        background: Theme.glass-card-strong;
+        clip: true;
+
+        // Block scrim tap through.
+        TouchArea { }
+
+        // Camera image OR offline placeholder. The if-branch avoids
+        // drawing the image element at all while we're unreachable.
+        if (online) : Image {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            source: frame;
+            image-fit: contain;
+        }
+        if (!online) : Rectangle {
+            cache-rendering-hint: true;
+            background: Theme.glass-card-strong;
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: "📷";
+                    font-size: 48px;
+                    horizontal-alignment: center;
+                    color: Theme.text4;
+                }
+                Text {
+                    text: "摄像头离线";
+                    font-size: 14px;
+                    color: Theme.text3;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        // Header chrome (LIVE badge + room + name). Cache — it's static.
+        Rectangle {
+            cache-rendering-hint: true;
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: 52px;
+            background: rgba(255,255,255,0.75);
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 10px;
+                alignment: start;
+
+                Rectangle {
+                    width: 64px;
+                    height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 6px;
+                    background: online
+                        ? Theme.green.with-alpha(0.22)
+                        : Theme.text4.with-alpha(0.22);
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 4px;
+                        alignment: center;
+                        Rectangle {
+                            width: 7px;
+                            height: 7px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 4px;
+                            background: online ? Theme.green : Theme.text4;
+                        }
+                        Text {
+                            text: online ? "LIVE" : "OFF";
+                            font-size: 11px;
+                            font-weight: 800;
+                            color: Theme.text1;
+                            letter-spacing: 1px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 0;
+                    Text {
+                        text: camera-name;
+                        font-size: 16px;
+                        font-weight: 800;
+                        color: Theme.text1;
+                        overflow: elide;
+                    }
+                    if (room-name != "") : Text {
+                        text: room-name;
+                        font-size: 10.5px;
+                        color: Theme.text3;
+                        overflow: elide;
+                    }
+                }
+
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 18px;
+                    background: close-ta.pressed
+                        ? rgba(0,0,0,0.14)
+                        : rgba(0,0,0,0.08);
+                    animate background { duration: 150ms; }
+                    Text {
+                        text: "×";
+                        font-size: 20px;
+                        color: Theme.text1;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    close-ta := TouchArea {
+                        clicked => { root.closed(); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,360 @@
+import { Theme } from "../theme.slint";
+
+component ChipPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <color> accent: Theme.accent;
+    callback clicked();
+
+    height: 42px;
+    border-radius: 18px;
+    background: active ? accent.with-alpha(0.22) : rgba(0,0,0,0.05);
+    border-width: active ? 2px : 1px;
+    border-color: active ? accent.with-alpha(0.55) : Theme.glass-stroke;
+    animate background, border-color, border-width { duration: Theme.motion-fast; }
+    opacity: ta.pressed ? 0.82 : 1.0;
+    animate opacity { duration: 120ms; }
+
+    Text {
+        text: label;
+        font-size: 13px;
+        font-weight: 700;
+        color: active ? accent : Theme.text2;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// AC control dialog. Mirrors Flutter _AcPanelDialog (main.dart 8727).
+// `mode` and `fan-speed` are local state; commands go out via the
+// generic /api/devices/{id}/command endpoint.
+export component AcPanelDialog inherits Rectangle {
+    in property <bool> show-flag: false;
+    in property <string> device-id;
+    in property <string> device-name;
+    in property <bool> device-is-on: false;
+    in property <float> set-temp: 24;
+    in property <float> room-temp: 0;
+    in property <float> room-humidity: 0;
+
+    callback closed();
+    callback toggled();
+    callback set-temp-changed(float);
+    callback command(string);
+
+    in-out property <string> mode: "cool";   // cool/heat/dry/fan/auto
+    in-out property <string> fan: "auto";    // high/mid/low/auto
+
+    visible: show-flag;
+    background: rgba(0,0,0,0.5);
+    opacity: show-flag ? 1.0 : 0.0;
+    animate opacity { duration: 220ms; easing: ease-out; }
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.closed(); }
+    }
+
+    card := Rectangle {
+        width: 520px;
+        height: min(620px, parent.height - 60px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        TouchArea { }
+        cache-rendering-hint: true;
+        border-radius: Theme.r-xl;
+        background: Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: Theme.glass-stroke-hi;
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+
+            // Header
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    background: Theme.accent;
+                    Text {
+                        text: "❄";
+                        font-size: 22px;
+                        color: white;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: device-name;
+                        font-size: 20px;
+                        font-weight: 800;
+                        color: Theme.text1;
+                    }
+                    Text {
+                        text: device-is-on
+                            ? "已开启 · " + round(set-temp) + "°C"
+                            : "已关闭";
+                        font-size: 12px;
+                        color: Theme.text3;
+                    }
+                }
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    y: 4px;
+                    border-radius: 18px;
+                    background: close-ta.pressed
+                        ? rgba(0,0,0,0.10)
+                        : rgba(0,0,0,0.05);
+                    animate background { duration: 150ms; }
+                    Text {
+                        text: "×";
+                        font-size: 20px;
+                        color: Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    close-ta := TouchArea { clicked => { root.closed(); } }
+                }
+            }
+
+            // Big temp + -/+ buttons
+            Rectangle {
+                height: 160px;
+                border-radius: 20px;
+                background: Theme.accent.with-alpha(0.14);
+                border-width: 1px;
+                border-color: Theme.accent.with-alpha(0.35);
+                HorizontalLayout {
+                    padding: 20px;
+                    alignment: space-around;
+
+                    Rectangle {
+                        width: 56px;
+                        height: 56px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 28px;
+                        background: rgba(0,0,0,0.06);
+                        opacity: dec-ta.pressed ? 0.8 : 1.0;
+                        animate opacity { duration: 120ms; }
+                        Text {
+                            text: "−";
+                            font-size: 28px;
+                            color: Theme.text1;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        dec-ta := TouchArea {
+                            clicked => {
+                                if (set-temp > 16) {
+                                    root.set-temp-changed(set-temp - 1);
+                                }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        Text {
+                            text: round(set-temp) + "°";
+                            font-size: 64px;
+                            font-weight: 200;
+                            color: Theme.text1;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "目标温度";
+                            font-size: 11px;
+                            color: Theme.text3;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    Rectangle {
+                        width: 56px;
+                        height: 56px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 28px;
+                        background: rgba(0,0,0,0.06);
+                        opacity: inc-ta.pressed ? 0.8 : 1.0;
+                        animate opacity { duration: 120ms; }
+                        Text {
+                            text: "+";
+                            font-size: 28px;
+                            color: Theme.text1;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        inc-ta := TouchArea {
+                            clicked => {
+                                if (set-temp < 30) {
+                                    root.set-temp-changed(set-temp + 1);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Current room temp + humidity row
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 56px;
+                    border-radius: 14px;
+                    background: rgba(0,0,0,0.04);
+                    border-width: 1px;
+                    border-color: Theme.separator;
+                    HorizontalLayout {
+                        padding: 12px;
+                        alignment: space-between;
+                        Text { text: "🌡 室温"; font-size: 12.5px; color: Theme.text3; vertical-alignment: center; }
+                        Text {
+                            text: round(room-temp * 10) / 10 + "°C";
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: Theme.text1;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 56px;
+                    border-radius: 14px;
+                    background: rgba(0,0,0,0.04);
+                    border-width: 1px;
+                    border-color: Theme.separator;
+                    HorizontalLayout {
+                        padding: 12px;
+                        alignment: space-between;
+                        Text { text: "💧 湿度"; font-size: 12.5px; color: Theme.text3; vertical-alignment: center; }
+                        Text {
+                            text: round(room-humidity) + "%";
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: Theme.text1;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            // Mode chips
+            Text {
+                text: "模式";
+                font-size: 11px;
+                color: Theme.text3;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                ChipPill {
+                    horizontal-stretch: 1;
+                    label: "制冷";
+                    active: mode == "cool";
+                    accent: Theme.accent;
+                    clicked => { mode = "cool"; root.command("mode_cool"); }
+                }
+                ChipPill {
+                    horizontal-stretch: 1;
+                    label: "制热";
+                    active: mode == "heat";
+                    accent: Theme.warm;
+                    clicked => { mode = "heat"; root.command("mode_heat"); }
+                }
+                ChipPill {
+                    horizontal-stretch: 1;
+                    label: "除湿";
+                    active: mode == "dry";
+                    accent: Theme.purple;
+                    clicked => { mode = "dry"; root.command("mode_dry"); }
+                }
+                ChipPill {
+                    horizontal-stretch: 1;
+                    label: "送风";
+                    active: mode == "fan";
+                    accent: Theme.teal;
+                    clicked => { mode = "fan"; root.command("mode_fan"); }
+                }
+                ChipPill {
+                    horizontal-stretch: 1;
+                    label: "自动";
+                    active: mode == "auto";
+                    accent: Theme.green;
+                    clicked => { mode = "auto"; root.command("mode_auto"); }
+                }
+            }
+
+            // Fan chips
+            Text {
+                text: "风速";
+                font-size: 11px;
+                color: Theme.text3;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                ChipPill {
+                    horizontal-stretch: 1;
+                    label: "高";
+                    active: fan == "high";
+                    clicked => { fan = "high"; root.command("fan_high"); }
+                }
+                ChipPill {
+                    horizontal-stretch: 1;
+                    label: "中";
+                    active: fan == "mid";
+                    clicked => { fan = "mid"; root.command("fan_mid"); }
+                }
+                ChipPill {
+                    horizontal-stretch: 1;
+                    label: "低";
+                    active: fan == "low";
+                    clicked => { fan = "low"; root.command("fan_low"); }
+                }
+                ChipPill {
+                    horizontal-stretch: 1;
+                    label: "自动";
+                    active: fan == "auto";
+                    clicked => { fan = "auto"; root.command("fan_auto"); }
+                }
+            }
+
+            // Power row
+            Rectangle {
+                height: 48px;
+                border-radius: 14px;
+                background: device-is-on
+                    ? Theme.rose.with-alpha(0.28)
+                    : Theme.accent;
+                border-width: 1px;
+                border-color: device-is-on
+                    ? Theme.rose.with-alpha(0.5)
+                    : Theme.accent;
+                animate background, border-color { duration: Theme.motion-mid; }
+                opacity: pow-ta.pressed ? 0.85 : 1.0;
+                animate opacity { duration: 120ms; }
+                Text {
+                    text: device-is-on ? "⏻ 关机" : "⏻ 开机";
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: device-is-on ? Theme.rose : white;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                pow-ta := TouchArea {
+                    clicked => { root.toggled(); }
+                }
+            }
+        }
+    }
+}

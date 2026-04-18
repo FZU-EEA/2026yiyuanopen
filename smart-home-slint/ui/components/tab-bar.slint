@@ -1,0 +1,58 @@
+import { Theme } from "../theme.slint";
+
+export struct TabItem {
+    id: string,
+    name: string,
+    icon: string,
+}
+
+export component TabBar inherits Rectangle {
+    in property <[TabItem]> tabs;
+    in-out property <string> active-id;
+    callback changed(string);
+
+    height: 48px;
+    background: Theme.glass-card;
+    border-radius: Theme.r-md;
+    border-width: 1px;
+    border-color: Theme.glass-stroke;
+
+    HorizontalLayout {
+        padding: 5px;
+        spacing: 4px;
+
+        for t[i] in tabs: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 12px;
+            background: t.id == active-id
+                ? @linear-gradient(135deg, rgba(0,122,255,0.22), rgba(175,82,222,0.16))
+                : transparent;
+            border-width: t.id == active-id ? 1px : 0;
+            border-color: rgba(0,122,255,0.35);
+            animate background { duration: 300ms; easing: ease-in-out; }
+
+            HorizontalLayout {
+                padding: 9px;
+                spacing: 6px;
+                alignment: center;
+                Text {
+                    text: t.icon;
+                    font-size: 15px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: t.name;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: t.id == active-id ? Theme.text1 : Theme.text3;
+                    vertical-alignment: center;
+                    animate color { duration: Theme.motion-fast; }
+                }
+            }
+
+            TouchArea {
+                clicked => { root.changed(t.id); }
+            }
+        }
+    }
+}
