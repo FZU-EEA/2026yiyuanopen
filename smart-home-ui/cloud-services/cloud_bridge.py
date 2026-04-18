@@ -20,7 +20,7 @@ import requests
 
 CLOUD_BASE = os.environ.get("CLOUD_BASE", "http://106.126.2.127:5000")
 LOCAL_BASE = os.environ.get("LOCAL_BASE", "http://127.0.0.1:8765")
-STATE_PUSH_INTERVAL = int(os.environ.get("STATE_PUSH_INTERVAL", "5"))
+STATE_PUSH_INTERVAL = int(os.environ.get("STATE_PUSH_INTERVAL", "1"))
 
 _sess = requests.Session()
 

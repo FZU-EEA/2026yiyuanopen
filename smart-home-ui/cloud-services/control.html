@@ -509,84 +509,162 @@ async function refreshState(){
   }
 }
 
+/* Diff-based list renderer: key→DOM map, update in place, only
+ * attach/detach on actual structural changes so animations + ripples
+ * are preserved and the page no longer flickers on every poll. */
+function upsertList(host, items, keyFn, createFn, updateFn){
+  const keep = new Set();
+  // Build key → existing child map
+  const prev = new Map();
+  for(const el of host.children){
+    const k = el.dataset.key;
+    if(k) prev.set(k, el);
+  }
+  items.forEach((item, idx) => {
+    const k = String(keyFn(item));
+    keep.add(k);
+    let el = prev.get(k);
+    if(!el){
+      el = createFn(item);
+      el.dataset.key = k;
+    } else {
+      updateFn(el, item);
+    }
+    // Position at idx
+    const atIdx = host.children[idx];
+    if(atIdx !== el) host.insertBefore(el, atIdx || null);
+  });
+  // Remove stale
+  for(const [k, el] of prev){
+    if(!keep.has(k)) el.remove();
+  }
+}
+
+function setClass(el, cls, on){ el.classList.toggle(cls, !!on); }
+function setText(el, sel, text){
+  const n = el.querySelector(sel);
+  if(n && n.textContent !== text) n.textContent = text;
+}
+
 function renderRooms(){
   const host = document.getElementById('rooms-nav');
-  const html = state.rooms.map(r => {
-    const onCnt = (r.devices||[]).filter(d=>d.on).length;
-    const total = (r.devices||[]).length;
-    const ico = ROOM_ICONS[r.id] || '📍';
-    const active = r.id === state.activeRoom ? ' active' : '';
-    return `<div class="room-item${active}" data-room="${r.id}">
-      <span class="ico">${ico}</span>
-      <span>${r.name}</span>
-      <span class="count">${onCnt}/${total}</span>
-    </div>`;
-  }).join('');
-  if(host.innerHTML !== html) host.innerHTML = html;
-  host.querySelectorAll('.room-item').forEach(el => {
-    el.onclick = () => { state.activeRoom = el.dataset.room; renderRooms(); renderDevices(); };
-  });
+  upsertList(host, state.rooms,
+    r => r.id,
+    r => {
+      const ico = ROOM_ICONS[r.id] || '📍';
+      const el = document.createElement('div');
+      el.className = 'room-item';
+      el.innerHTML = `<span class="ico">${ico}</span><span class="nm"></span><span class="count"></span>`;
+      el.onclick = () => { state.activeRoom = el.dataset.key; renderRooms(); renderDevices(); };
+      updateRoom(el, r);
+      return el;
+    },
+    (el, r) => updateRoom(el, r),
+  );
 }
+function updateRoom(el, r){
+  const onCnt = (r.devices||[]).filter(d=>d.on).length;
+  const total = (r.devices||[]).length;
+  setClass(el, 'active', r.id === state.activeRoom);
+  setText(el, '.nm', r.name);
+  setText(el, '.count', `${onCnt}/${total}`);
+}
+
+const SCENE_EMOJI = { home:'🏠', away:'🚪', night:'🌙', morning:'☀️',
+    movie:'🎬', sleep:'😴', work:'💼', party:'🎉', reading:'📖' };
 
 function renderScenes(){
   const host = document.getElementById('scenes');
-  const sceneEmoji = { home:'🏠', away:'🚪', night:'🌙', morning:'☀️',
-    movie:'🎬', sleep:'😴', work:'💼', party:'🎉', reading:'📖' };
-  const html = state.scenes.map(sc => {
-    const ico = sceneEmoji[sc.id] || '✨';
-    const act = sc.active ? ' active':'';
-    return `<div class="scene-pill${act}" data-scene="${sc.id}">
-      <span class="ico">${ico}</span>${sc.name}</div>`;
-  }).join('');
-  if(host.innerHTML !== html) host.innerHTML = html;
-  host.querySelectorAll('.scene-pill').forEach(el => {
-    el.onclick = (e) => { addRipple(e, el); apiCmd('POST', `/api/scenes/${el.dataset.scene}/activate`); };
-  });
+  upsertList(host, state.scenes,
+    sc => sc.id,
+    sc => {
+      const el = document.createElement('div');
+      el.className = 'scene-pill';
+      el.innerHTML = `<span class="ico">${SCENE_EMOJI[sc.id]||'✨'}</span><span class="nm"></span>`;
+      el.onclick = e => { addRipple(e, el); apiCmd('POST', `/api/scenes/${el.dataset.key}/activate`); };
+      updateScene(el, sc);
+      return el;
+    },
+    (el, sc) => updateScene(el, sc),
+  );
+}
+function updateScene(el, sc){
+  setClass(el, 'active', !!sc.active);
+  setText(el, '.nm', sc.name);
 }
 
 function renderFavorites(){
   const host = document.getElementById('favorites');
   const favs = (state.favorites || []).slice(0,6);
   const allDevs = state.rooms.flatMap(r => (r.devices||[]).map(d => ({...d, roomId:r.id})));
-  if(!favs.length){
-    host.innerHTML = '<div style="color:var(--text4);font-size:13px">（无收藏设备）</div>';
+  const resolved = favs.map(f => {
+    const fid = typeof f === 'string' ? f : f?.deviceId;
+    return allDevs.find(x => x.id === fid);
+  }).filter(Boolean);
+  if(!resolved.length){
+    if(host.firstChild?.className !== 'empty-hint'){
+      host.innerHTML = '<div class="empty-hint" style="color:var(--text4);font-size:13px">（无收藏设备）</div>';
+    }
     return;
   }
-  host.innerHTML = favs.map(f => {
-    const fid = typeof f === 'string' ? f : f?.deviceId;
-    const d = allDevs.find(x => x.id === fid);
-    if(!d) return '';
-    return `<div class="glass fav-tile${d.on?' on':''}" data-dev="${d.id}">
-      <div class="ico">${devIco(d)}</div>
-      <div class="nm">${d.name}</div>
-      <div class="vl">${d.on?'已开启':'关闭'}${d.value!=null?' · '+Math.round(d.value)+(d.unit||''):''}</div>
-    </div>`;
-  }).join('');
-  host.querySelectorAll('.fav-tile').forEach(el => {
-    el.onclick = e => { addRipple(e, el); apiCmd('POST', `/api/devices/${el.dataset.dev}/toggle`); };
-  });
+  upsertList(host, resolved,
+    d => d.id,
+    d => {
+      const el = document.createElement('div');
+      el.className = 'glass fav-tile';
+      el.innerHTML = `<div class="ico">${devIco(d)}</div><div class="nm"></div><div class="vl"></div>`;
+      el.onclick = e => { addRipple(e, el); optimisticToggle(d.id); apiCmd('POST', `/api/devices/${d.id}/toggle`); };
+      updateFav(el, d);
+      return el;
+    },
+    (el, d) => updateFav(el, d),
+  );
+}
+function updateFav(el, d){
+  setClass(el, 'on', !!d.on);
+  setText(el, '.nm', d.name);
+  const vl = d.on ? '已开启' : '关闭';
+  const extra = d.value != null ? ` · ${Math.round(d.value)}${d.unit||''}` : '';
+  setText(el, '.vl', vl + extra);
 }
 
 function renderDevices(){
   const room = state.rooms.find(r => r.id === state.activeRoom);
-  document.getElementById('roomTitle').textContent = room?.name || '—';
+  const title = document.getElementById('roomTitle');
+  if(title.textContent !== (room?.name || '—')) title.textContent = room?.name || '—';
   const host = document.getElementById('devGrid');
   const devs = (room?.devices) || [];
-  host.innerHTML = devs.map(d => {
-    const onCls = d.on ? ' on':'';
-    const valLabel = d.value != null
-      ? `${Math.round(d.value)}${d.unit||''}`
-      : (d.on ? '已开启' : '关闭');
-    return `<div class="glass dev-card${onCls}" data-dev="${d.id}">
-      <div class="ico">${devIco(d)}</div>
-      <div class="nm">${d.name}</div>
-      <div class="vl">${valLabel}</div>
-      <div class="toggle"></div>
-    </div>`;
-  }).join('');
-  host.querySelectorAll('.dev-card').forEach(el => {
-    el.onclick = e => { addRipple(e, el); apiCmd('POST', `/api/devices/${el.dataset.dev}/toggle`); };
-  });
+  upsertList(host, devs,
+    d => d.id,
+    d => {
+      const el = document.createElement('div');
+      el.className = 'glass dev-card';
+      el.innerHTML = `<div class="ico">${devIco(d)}</div><div class="nm"></div><div class="vl"></div><div class="toggle"></div>`;
+      el.onclick = e => { addRipple(e, el); optimisticToggle(d.id); apiCmd('POST', `/api/devices/${d.id}/toggle`); };
+      updateDev(el, d);
+      return el;
+    },
+    (el, d) => updateDev(el, d),
+  );
+}
+function updateDev(el, d){
+  setClass(el, 'on', !!d.on);
+  setText(el, '.nm', d.name);
+  const label = d.value != null
+    ? `${Math.round(d.value)}${d.unit||''}`
+    : (d.on ? '已开启' : '关闭');
+  setText(el, '.vl', label);
+}
+
+/* Optimistic UI: flip the device on/off immediately in local state
+ * so the toggle animates right away, then let the next poll reconcile. */
+function optimisticToggle(devId){
+  for(const r of state.rooms){
+    for(const d of (r.devices||[])){
+      if(d.id === devId){ d.on = !d.on; break; }
+    }
+  }
+  renderDevices(); renderFavorites(); renderRooms();
 }
 
 function avg(arr, k){ const vs = arr.map(x=>x?.[k]).filter(v=>typeof v==='number'); return vs.length ? vs.reduce((a,b)=>a+b,0)/vs.length : 0; }
@@ -654,7 +732,7 @@ async function refreshEc(){
 
 refreshState();
 refreshEc();
-setInterval(refreshState, 2800);
+setInterval(refreshState, 1300);
 setInterval(refreshEc,    2000);
 log('✓', '界面已加载', 'ok');
 </script>
