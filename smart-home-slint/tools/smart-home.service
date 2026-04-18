@@ -1,0 +1,26 @@
+[Unit]
+Description=Smart Home Slint UI
+Documentation=file:///opt/smart_home_slint/
+After=network-online.target cam-mjpeg.service
+Wants=network-online.target
+# GT911 polling service conflicts with Slint's direct input reading.
+Conflicts=gt911-touch.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/smart_home_slint
+Environment=SLINT_BACKEND=linuxkms-noseat
+Environment=SLINT_KMS_ROTATION=90
+Environment=BACKEND_URL=http://192.168.6.187:8765
+Environment=SENSOR_URL=http://106.126.2.127:5000
+Environment=IDLE_SECS=60
+Environment=CAM_URL=http://127.0.0.1:8090/stream
+ExecStart=/opt/smart_home_slint/smart_home
+Restart=always
+RestartSec=3
+StandardOutput=append:/var/log/smart_home.log
+StandardError=append:/var/log/smart_home.log
+
+[Install]
+WantedBy=multi-user.target
