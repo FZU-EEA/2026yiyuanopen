@@ -498,6 +498,8 @@ body::after{bottom:-220px;right:-220px;background:var(--amb-gold);animation:drif
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* Utility */
+.tab-content{display:block}
+.tab-content.hidden{display:none !important}
 .hidden{display:none !important}
 .section-title{
   font-size:13px;font-weight:700;color:var(--text2);margin-top:6px;margin-bottom:2px;
@@ -661,6 +663,28 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
     <!-- Tab: Energy -->
     <div class="tab-content hidden" data-tabpanel="energy">
       <div class="sensor-strip" id="energyStrip"></div>
+
+      <div class="glass" style="padding:22px;margin-top:4px">
+        <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:6px">
+          <div>
+            <div style="font-size:15px;font-weight:700">24 小时功耗</div>
+            <div style="font-size:11.5px;color:var(--text3);margin-top:2px">全家 · 10 分钟采样</div>
+          </div>
+          <div style="display:flex;gap:10px" id="energyStats"></div>
+        </div>
+        <div id="energyChart"></div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div class="glass" style="padding:20px">
+          <div class="section-title" style="margin:0 0 12px">房间用电 <span class="bar"></span></div>
+          <div id="energyRooms" style="display:flex;flex-direction:column;gap:10px"></div>
+        </div>
+        <div class="glass" style="padding:20px">
+          <div class="section-title" style="margin:0 0 12px">设备使用 <span class="bar"></span></div>
+          <div id="energyDevices" style="display:flex;flex-direction:column;gap:8px"></div>
+        </div>
+      </div>
     </div>
 
     <!-- Tab: Security -->
@@ -772,7 +796,6 @@ setInterval(tickClock, 10000); tickClock();
 /* =============================================================
    Tabs
    ============================================================= */
-const tabs = document.querySelectorAll('.tab');
 const tabInd = document.getElementById('tabInd');
 function moveIndicator(el){
   if(!el) return;
@@ -782,12 +805,26 @@ function moveIndicator(el){
   tabInd.style.width = rect.width + 'px';
 }
 function switchTab(name){
-  tabs.forEach(t=>t.classList.toggle('active', t.dataset.tab === name));
+  if(!name) return;
+  document.querySelectorAll('.tab').forEach(t =>
+    t.classList.toggle('active', t.dataset.tab === name));
   document.querySelectorAll('[data-tabpanel]').forEach(p =>
     p.classList.toggle('hidden', p.dataset.tabpanel !== name));
-  moveIndicator(document.querySelector('.tab.active'));
+  const activeTab = document.querySelector('.tab.active');
+  moveIndicator(activeTab);
+  if(location.hash.slice(1) !== name){
+    history.replaceState(null, '', '#' + name);
+  }
 }
-tabs.forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+// Event delegation on the tabs container — survives DOM re-renders and
+// ensures clicks on nested <span> children still fire.
+document.querySelector('.tabs').addEventListener('click', e => {
+  const tab = e.target.closest('.tab');
+  if(tab && tab.dataset.tab) switchTab(tab.dataset.tab);
+});
+// Initial tab from URL hash (bookmarkable)
+const initialTab = location.hash.slice(1);
+if(['home','energy','security','activity'].includes(initialTab)) switchTab(initialTab);
 setTimeout(() => moveIndicator(document.querySelector('.tab.active')), 40);
 window.addEventListener('resize', () => moveIndicator(document.querySelector('.tab.active')));
 
@@ -877,7 +914,8 @@ function optimisticScene(scId){
    State + renderers
    ============================================================= */
 let state = { rooms:[], scenes:[], telemetry:{}, activeRoom:null, online:false,
-              family:[], nowPlaying:null, cost:null, recentActivity:[], securityMode:'disarm' };
+              family:[], nowPlaying:null, cost:null, recentActivity:[], securityMode:'disarm',
+              timeSeries:[], deviceUsage:[] };
 let asrSeen = '';
 
 async function refreshState(){
@@ -893,6 +931,8 @@ async function refreshState(){
     state.cost = s.cost || null;
     state.recentActivity = s.recentActivity || [];
     state.securityMode = s.securityMode || 'disarm';
+    state.timeSeries = s.timeSeries || [];
+    state.deviceUsage = s.deviceUsage || [];
     state.online = s.online === true;
     state.weather = s.weather;
 
@@ -1172,8 +1212,8 @@ function renderSecurityModes(){
 function renderEnergy(){
   const host = document.getElementById('energyStrip');
   const c = state.cost;
-  if(!c){ host.innerHTML = ''; return; }
-  host.innerHTML = `
+  if(c){
+    host.innerHTML = `
     <div class="glass sensor-card">
       <div class="ico" style="background:rgba(191,90,242,.2);color:var(--purple)">⚡</div>
       <div class="content"><div class="lbl">今日用电</div><div class="vl">${c.todayKwh.toFixed(2)}<span>kWh</span></div></div>
@@ -1190,6 +1230,210 @@ function renderEnergy(){
       <div class="ico" style="background:rgba(52,199,230,.2);color:var(--teal)">📊</div>
       <div class="content"><div class="lbl">电价</div><div class="vl">${c.rateYuanPerKwh.toFixed(2)}<span>元/kWh</span></div></div>
     </div>`;
+  }
+  renderEnergyChart();
+  renderEnergyRooms();
+  renderEnergyDevices();
+}
+
+/* 24h power curve built from state.timeSeries[].powerW
+ * Format: [ { roomId, powerW: [{t,v},...], pm25: [...] }, ... ]
+ * Sum powerW across rooms at each timestamp for a total household line. */
+function renderEnergyChart(){
+  const host = document.getElementById('energyChart');
+  const ts = state.timeSeries || [];
+  if(!ts.length){ host.innerHTML = '<div style="color:var(--text4);font-size:13px">暂无数据</div>'; return; }
+
+  // Collect union of timestamps, sum powerW across rooms
+  const tMap = new Map(); // t -> total powerW
+  ts.forEach(series => {
+    (series.powerW || []).forEach(p => {
+      tMap.set(p.t, (tMap.get(p.t) || 0) + p.v);
+    });
+  });
+  const pts = [...tMap.entries()].sort((a,b) => a[0]-b[0]).map(([t,v]) => ({t,v}));
+  if(!pts.length){ host.innerHTML = '<div style="color:var(--text4);font-size:13px">暂无数据</div>'; return; }
+
+  // SVG dimensions
+  const W = host.clientWidth || 800;
+  const H = 200;
+  const PAD = { l:44, r:12, t:14, b:28 };
+  const plotW = W - PAD.l - PAD.r;
+  const plotH = H - PAD.t - PAD.b;
+
+  const t0 = pts[0].t, tN = pts[pts.length-1].t;
+  const vMin = 0;
+  const vMax = Math.max(...pts.map(p=>p.v), 10) * 1.12;
+
+  const x = t => PAD.l + ((t - t0) / Math.max(1, tN - t0)) * plotW;
+  const y = v => PAD.t + (1 - (v - vMin) / (vMax - vMin)) * plotH;
+
+  // Smooth cubic-bezier path (Catmull-Rom to Bezier)
+  function smoothPath(points){
+    if(points.length < 2) return '';
+    let d = `M ${x(points[0].t)} ${y(points[0].v)}`;
+    for(let i = 0; i < points.length - 1; i++){
+      const p0 = points[i-1] || points[i];
+      const p1 = points[i];
+      const p2 = points[i+1];
+      const p3 = points[i+2] || p2;
+      const smoothing = 0.2;
+      const cp1x = x(p1.t) + (x(p2.t) - x(p0.t)) * smoothing;
+      const cp1y = y(p1.v) + (y(p2.v) - y(p0.v)) * smoothing;
+      const cp2x = x(p2.t) - (x(p3.t) - x(p1.t)) * smoothing;
+      const cp2y = y(p2.v) - (y(p3.v) - y(p1.v)) * smoothing;
+      d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${x(p2.t)} ${y(p2.v)}`;
+    }
+    return d;
+  }
+
+  const linePath = smoothPath(pts);
+  const areaPath = linePath +
+    ` L ${x(tN)} ${PAD.t + plotH} L ${x(t0)} ${PAD.t + plotH} Z`;
+
+  // Y-axis gridlines
+  const gridLines = [];
+  const ySteps = 4;
+  for(let i = 0; i <= ySteps; i++){
+    const v = vMin + (vMax - vMin) * i / ySteps;
+    const yy = y(v);
+    gridLines.push(`<line x1="${PAD.l}" y1="${yy}" x2="${W-PAD.r}" y2="${yy}"
+      stroke="rgba(255,255,255,.06)" stroke-dasharray="3 5"/>`);
+    gridLines.push(`<text x="${PAD.l-8}" y="${yy+4}" font-size="10" fill="var(--text4)"
+      text-anchor="end">${Math.round(v)}W</text>`);
+  }
+
+  // X-axis time labels (every 4h)
+  const xLabels = [];
+  const totalSeconds = tN - t0;
+  const hours = Math.round(totalSeconds / 3600);
+  const stepHours = hours > 12 ? 4 : 2;
+  for(let hh = 0; hh <= hours; hh += stepHours){
+    const tTick = t0 + hh * 3600;
+    const xx = x(tTick);
+    const d = new Date(tTick * 1000);
+    const hhStr = String(d.getHours()).padStart(2,'0');
+    xLabels.push(`<text x="${xx}" y="${H-8}" font-size="10" fill="var(--text4)"
+      text-anchor="middle">${hhStr}:00</text>`);
+  }
+
+  // Latest point dot
+  const last = pts[pts.length-1];
+  const dotX = x(last.t), dotY = y(last.v);
+
+  // Current / min / max stats pills in header
+  const statsHost = document.getElementById('energyStats');
+  const cur = last.v;
+  const mx = Math.max(...pts.map(p=>p.v));
+  const avg = pts.reduce((a,b)=>a+b.v,0) / pts.length;
+  statsHost.innerHTML = `
+    <div class="stat-pill accent"><b>${cur.toFixed(0)}</b>W 当前</div>
+    <div class="stat-pill"><b>${mx.toFixed(0)}</b>W 峰值</div>
+    <div class="stat-pill"><b>${avg.toFixed(0)}</b>W 平均</div>
+  `;
+
+  host.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}"
+         preserveAspectRatio="none" style="display:block">
+      <defs>
+        <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#5B8DEF" stop-opacity=".38"/>
+          <stop offset="55%" stop-color="#BF5AF2" stop-opacity=".14"/>
+          <stop offset="100%" stop-color="#BF5AF2" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#5B8DEF"/>
+          <stop offset="100%" stop-color="#BF5AF2"/>
+        </linearGradient>
+        <filter id="lineGlow" x="-5%" y="-30%" width="110%" height="160%">
+          <feGaussianBlur stdDeviation="3" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      ${gridLines.join('')}
+      <path d="${areaPath}" fill="url(#areaGrad)"/>
+      <path d="${linePath}" fill="none" stroke="url(#lineGrad)"
+            stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+            filter="url(#lineGlow)"/>
+      ${xLabels.join('')}
+      <circle cx="${dotX}" cy="${dotY}" r="8" fill="#5B8DEF" opacity=".2">
+        <animate attributeName="r" values="6;10;6" dur="2s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="${dotX}" cy="${dotY}" r="4" fill="#fff" stroke="#5B8DEF" stroke-width="2"/>
+    </svg>
+  `;
+}
+
+function renderEnergyRooms(){
+  const host = document.getElementById('energyRooms');
+  const ts = state.timeSeries || [];
+  if(!ts.length){ host.innerHTML = '<div style="color:var(--text4);font-size:12px">暂无数据</div>'; return; }
+  // Aggregate per-room: last value (current W) + today kWh estimate
+  const roomMap = new Map();
+  for(const r of state.rooms) roomMap.set(r.id, r.name);
+  const rows = ts.map(series => {
+    const pw = series.powerW || [];
+    const cur = pw.length ? pw[pw.length-1].v : 0;
+    // Average * hours so far today (approx) for kWh
+    const avg = pw.length ? pw.reduce((a,b)=>a+b.v,0)/pw.length : 0;
+    const hrs = pw.length ? (pw[pw.length-1].t - pw[0].t) / 3600 : 0;
+    const kwh = avg * Math.max(hrs, 0.1) / 1000;
+    return { id:series.roomId, name: roomMap.get(series.roomId) || series.roomId, cur, kwh };
+  }).sort((a,b) => b.cur - a.cur);
+  const maxCur = Math.max(1, ...rows.map(r => r.cur));
+  host.innerHTML = rows.map(r => {
+    const pct = (r.cur / maxCur) * 100;
+    const ico = ROOM_ICONS[r.id] || '📍';
+    return `
+      <div style="display:flex;align-items:center;gap:12px">
+        <div style="width:24px;height:24px;border-radius:7px;background:rgba(255,255,255,.05);
+                    display:flex;align-items:center;justify-content:center;font-size:12px">${ico}</div>
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
+            <span style="color:var(--text1);font-weight:600">${r.name}</span>
+            <span style="color:var(--text3)"><b style="color:var(--text1);font-variant-numeric:tabular-nums">${r.cur.toFixed(0)}</b>W · ${r.kwh.toFixed(2)}kWh</span>
+          </div>
+          <div style="height:6px;background:rgba(255,255,255,.05);border-radius:3px;overflow:hidden">
+            <div style="width:${pct}%;height:100%;background:linear-gradient(90deg,var(--accent),var(--purple));
+                        border-radius:inherit;transition:width .5s var(--ease)"></div>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderEnergyDevices(){
+  const host = document.getElementById('energyDevices');
+  const du = state.deviceUsage || [];
+  if(!du.length){ host.innerHTML = '<div style="color:var(--text4);font-size:12px">暂无数据</div>'; return; }
+  const allDevs = state.rooms.flatMap(r => r.devices || []);
+  const devMap = new Map(allDevs.map(d => [d.id, d]));
+  const rows = du
+    .map(u => ({ ...u, dev: devMap.get(u.deviceId) }))
+    .filter(u => u.dev)
+    .sort((a,b) => b.onSecondsToday - a.onSecondsToday)
+    .slice(0, 8);
+  const maxSec = Math.max(1, ...rows.map(r => r.onSecondsToday));
+  host.innerHTML = rows.map(r => {
+    const pct = (r.onSecondsToday / maxSec) * 100;
+    const hours = (r.onSecondsToday / 3600).toFixed(1);
+    const ico = devIco(r.dev);
+    return `
+      <div style="display:flex;align-items:center;gap:10px;font-size:12px">
+        <div style="width:22px;height:22px;border-radius:7px;background:rgba(255,255,255,.05);
+                    display:flex;align-items:center;justify-content:center;font-size:11px">${ico}</div>
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;justify-content:space-between">
+            <span style="color:var(--text1);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${r.dev.name}</span>
+            <span style="color:var(--text3);font-variant-numeric:tabular-nums"><b style="color:var(--text1)">${hours}</b>h</span>
+          </div>
+          <div style="height:4px;background:rgba(255,255,255,.05);border-radius:2px;margin-top:3px;overflow:hidden">
+            <div style="width:${pct}%;height:100%;background:linear-gradient(90deg,var(--warm),var(--rose));
+                        border-radius:inherit;transition:width .5s var(--ease)"></div>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
 }
 
 /* =============================================================
