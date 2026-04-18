@@ -444,7 +444,7 @@ const _tweens = new Map();
 function tweenNum(id, next, fmt){
   const el = typeof id === 'string' ? document.getElementById(id) : id;
   if(!el) return;
-  const prev = _tweens.get(el) ?? parseFloat(el.dataset.val || '0') || 0;
+  const prev = _tweens.get(el) ?? (parseFloat(el.dataset.val || '0') || 0);
   if(Math.abs(prev - next) < 0.01){ _tweens.set(el, next); return; }
   const start = performance.now(); const dur = 500;
   const render = now => {
