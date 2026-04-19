@@ -99,6 +99,11 @@ def init_hw():
     if _rec is None:
         _blog("init_hw: create Record")
         _rec = audio.Record(AUDIO_CHANNEL)
+        try:
+            _rec.gain_set(4, 12)   # codec_gain max=4, dsp_gain max=12
+            _blog("init_hw: mic gain=(4,12)")
+        except Exception as e:
+            _blog("init_hw: gain_set err: " + str(e))
     _blog("init_hw: done")
 
 
@@ -123,10 +128,147 @@ def read_recording():
     return data
 
 
-# ── HTTP 上传 ─────────────────────────────────
+# ── HTTP 上传（手写 usocket+ussl，绕开 QPY request 模块污染 bug） ──
+
+def _parse_url(url):
+    """Split https://host:port/path → (host, port, path)"""
+    assert url.startswith("https://"), "only https supported"
+    rest = url[8:]
+    slash = rest.find("/")
+    if slash < 0:
+        host_port, path = rest, "/"
+    else:
+        host_port, path = rest[:slash], rest[slash:]
+    if ":" in host_port:
+        host, port = host_port.rsplit(":", 1)
+        port = int(port)
+    else:
+        host, port = host_port, 443
+    return host, port, path
+
+
+def _safe_read(ss, n):
+    """Read up to n bytes; swallow OSError on connection close (QPY ussl raises on close)."""
+    try:
+        return ss.read(n) or b""
+    except OSError:
+        return b""
+    except Exception:
+        return b""
+
+
+def _https_post_raw(url, body, extra_headers, body_sink, timeout=45):
+    """Manual HTTPS POST bypassing QPY request module.
+    body_sink: callable(bytes) to receive body (streaming to file).
+    Returns (status_code, headers_dict) on success, raises on network error.
+    """
+    import usocket
+    import ussl
+    host, port, path = _parse_url(url)
+
+    _blog("[RAW] resolve " + host + ":" + str(port))
+    addr = usocket.getaddrinfo(host, port)[0][-1]
+    _blog("[RAW] addr=" + str(addr))
+    sock = usocket.socket(usocket.AF_INET, usocket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    sock.connect(addr)
+    _blog("[RAW] tcp connected")
+    try:
+        ss = ussl.wrap_socket(sock, server_hostname=host)
+        _blog("[RAW] tls w/ SNI ok")
+    except Exception as e:
+        _blog("[RAW] SNI fail: " + type(e).__name__ + " " + str(e))
+        try: sock.close()
+        except: pass
+        sock = usocket.socket(usocket.AF_INET, usocket.SOCK_STREAM)
+        sock.settimeout(timeout)
+        sock.connect(addr)
+        ss = ussl.wrap_socket(sock)
+        _blog("[RAW] tls no-SNI ok")
+
+    try:
+        # Build + send request head
+        head = ("POST " + path + " HTTP/1.1\r\n"
+                "Host: " + host + "\r\n"
+                "Content-Length: " + str(len(body)) + "\r\n"
+                "Connection: close\r\n")
+        for k, v in extra_headers.items():
+            head += k + ": " + v + "\r\n"
+        head += "\r\n"
+        ss.write(head.encode())
+        _blog("[RAW] head sent " + str(len(head)))
+
+        # Send body in 4KB chunks
+        off = 0
+        while off < len(body):
+            n = min(4096, len(body) - off)
+            ss.write(body[off:off + n])
+            off += n
+        _blog("[RAW] body sent " + str(off))
+
+        # Read until end-of-headers marker in a single accumulating buffer
+        buf = b""
+        sep = b"\r\n\r\n"
+        while sep not in buf:
+            chunk = _safe_read(ss, 2048)
+            if not chunk:
+                break
+            buf += chunk
+        idx = buf.find(sep)
+        if idx < 0:
+            _blog("[RAW] no header terminator, got " + str(len(buf)) + "B")
+            raise OSError("incomplete headers")
+        header_block = buf[:idx]
+        body_start = buf[idx + len(sep):]
+
+        # Parse status + headers
+        header_lines = header_block.decode("ascii", "ignore").split("\r\n")
+        status_line = header_lines[0] if header_lines else ""
+        parts = status_line.split(" ", 2)
+        status_code = int(parts[1]) if len(parts) >= 2 else 0
+
+        headers = {}
+        for line in header_lines[1:]:
+            if ":" in line:
+                k, v = line.split(":", 1)
+                headers[k.strip().lower()] = v.strip()
+        _blog("[RAW] headers parsed, body_start=" + str(len(body_start)))
+
+        # Body: use content-length (server always sets it via FastAPI Response)
+        total = 0
+        cl = headers.get("content-length")
+        if body_start:
+            body_sink(body_start)
+            total += len(body_start)
+        if cl is not None:
+            want = int(cl)
+            while total < want:
+                chunk = _safe_read(ss, min(4096, want - total))
+                if not chunk:
+                    break
+                body_sink(chunk)
+                total += len(chunk)
+        else:
+            # Fallback: read to EOF
+            while True:
+                chunk = _safe_read(ss, 4096)
+                if not chunk:
+                    break
+                body_sink(chunk)
+                total += len(chunk)
+
+        headers["_body_bytes"] = str(total)
+        return status_code, headers
+    finally:
+        try: ss.close()
+        except: pass
+        try: sock.close()
+        except: pass
+
 
 def upload_chat(audio_data):
     """上传录音到 /chat，返回 ((user_said, reply, mp3_bytes), True) 或 (err, False)"""
+    import uos
     boundary = "----EC800M-BND"
 
     body = b""
@@ -140,62 +282,119 @@ def upload_chat(audio_data):
     body += SESSION_ID.encode() + b"\r\n"
     body += ("--" + boundary + "--\r\n").encode()
 
+    _blog("[UP] body=" + str(len(body)) + " bytes (raw https)")
+
+    # Pre-clean stale reply.mp3 to avoid partition full
+    try: uos.remove(REPLY_FILE_WRITE)
+    except: pass
+
+    # Open output file as streaming sink
+    out_f = [None]
     try:
-        resp = request.post(
+        out_f[0] = open(REPLY_FILE_WRITE, "wb")
+    except Exception as e:
+        return "打开 reply.mp3 失败: " + str(e), False
+
+    def sink(chunk):
+        try:
+            out_f[0].write(chunk)
+        except: pass
+
+    try:
+        status, headers = _https_post_raw(
             SERVER_URL + "/chat",
-            data=body,
-            headers={"Content-Type": "multipart/form-data; boundary=" + boundary},
+            body,
+            {"Content-Type": "multipart/form-data; boundary=" + boundary},
+            sink,
+            timeout=45,
         )
     except Exception as e:
+        try: out_f[0].close()
+        except: pass
+        try: uos.remove(REPLY_FILE_WRITE)
+        except: pass
+        _blog("[UP] raw err: " + type(e).__name__ + " " + str(e))
         return "网络失败(" + type(e).__name__ + "): " + str(e), False
 
-    if resp.status_code != 200:
-        return "HTTP " + str(resp.status_code), False
+    try: out_f[0].close()
+    except: pass
 
-    ct = resp.headers.get("Content-Type", "")
+    _blog("[UP] done status=" + str(status) + " body=" + headers.get("_body_bytes", "?"))
+
+    if status != 200:
+        try: uos.remove(REPLY_FILE_WRITE)
+        except: pass
+        return "HTTP " + str(status), False
+
+    ct = headers.get("content-type", "")
     if "audio/" in ct:
-        # 流式写文件（避免累积大 buffer 爆内存）
-        try:
-            f = open(REPLY_FILE_WRITE, "wb")
-            total = 0
-            for chunk_data in resp.content:
-                total += f.write(chunk_data)
-            f.close()
-        except Exception as e:
-            return "写文件失败: " + str(e), False
-        reply = resp.headers.get("X-Reply-Text", "(无文本)")
-        user_said = resp.headers.get("X-User-Text", "")
+        total = int(headers.get("_body_bytes", "0"))
+        reply = headers.get("x-reply-text", "(无文本)")
+        user_said = headers.get("x-user-text", "")
         return (user_said, reply, total), True
 
-    # JSON 错误响应
-    c = b""
-    for chunk_data in resp.content:
-        c += chunk_data
+    # JSON error response - read from file
     try:
+        f = open(REPLY_FILE_WRITE, "rb")
+        c = f.read()
+        f.close()
+        uos.remove(REPLY_FILE_WRITE)
         d = ujson.loads(c)
         return d.get("error", "unknown"), False
     except:
         return "解析响应失败", False
 
 
-def play_reply(_unused=None):
-    """播放已经写好的 MP3 文件，完成后删除"""
+_interrupted = [False]
+
+
+def play_reply(_unused=None, abortable=True):
+    """播放 MP3，按下按键可打断；完成或被打断后都删文件"""
     import uos
     _play_done[0] = False
+    _interrupted[0] = False
     r = _aud.play(0, 1, REPLY_FILE_PLAY)
     if r not in (0, 1):
         _blog("[AUDIO] play failed ret=" + str(r))
         try: uos.remove(REPLY_FILE_WRITE)
         except: pass
         return False
+
+    key_pin = None
+    if abortable:
+        try:
+            key_pin = Pin(Pin.GPIO27, Pin.IN, Pin.PULL_PU)
+        except:
+            pass
+
     t0 = utime.ticks_ms()
+    # Arm interrupt after 500ms so the button release from last press doesn't trigger
+    arm_at = utime.ticks_add(t0, 500)
+    armed = False
     while not _play_done[0]:
-        utime.sleep_ms(50)
-        if utime.ticks_diff(utime.ticks_ms(), t0) > 90000:
+        utime.sleep_ms(30)
+        now = utime.ticks_ms()
+        if not armed and utime.ticks_diff(now, arm_at) >= 0:
+            # Wait for release before arming (make sure button is up before we watch for press)
+            try:
+                if key_pin is None or key_pin.read() == 1:
+                    armed = True
+                    _blog("[AUDIO] interrupt armed")
+            except:
+                armed = True
+        if armed and key_pin is not None:
+            try:
+                if key_pin.read() == 0:
+                    _blog("[AUDIO] INTERRUPTED by key")
+                    _interrupted[0] = True
+                    _aud.stop()
+                    break
+            except:
+                pass
+        if utime.ticks_diff(now, t0) > 90000:
             _blog("[AUDIO] play timeout")
             _aud.stop()
             break
-    # 播放完立即删除，释放存储
     try:
         uos.remove(REPLY_FILE_WRITE)
     except:
@@ -399,5 +598,343 @@ def app():
             _blog("app: heartbeat " + str(heartbeat // 600) + "m")
 
 
+# ── 流式模式：分段上传 + 服务端 VAD + 首句抢跑 ───────────
+
+_BOUNDARY_STREAM = "----EC800M-STR"
+
+
+def _post_chunk(sid, seq, end_flag, amr_bytes):
+    """POST 一段 AMR 到 /stream/chunk，返回 (vad_end_bool, ok_bool)"""
+    body = b""
+    body += ("--" + _BOUNDARY_STREAM + "\r\n").encode()
+    body += b'Content-Disposition: form-data; name="session_id"\r\n\r\n'
+    body += sid.encode() + b"\r\n"
+    body += ("--" + _BOUNDARY_STREAM + "\r\n").encode()
+    body += b'Content-Disposition: form-data; name="seq"\r\n\r\n'
+    body += str(seq).encode() + b"\r\n"
+    body += ("--" + _BOUNDARY_STREAM + "\r\n").encode()
+    body += b'Content-Disposition: form-data; name="end"\r\n\r\n'
+    body += end_flag.encode() + b"\r\n"
+    body += ("--" + _BOUNDARY_STREAM + "\r\n").encode()
+    body += b'Content-Disposition: form-data; name="audio"; filename="c.amr"\r\n'
+    body += b"Content-Type: audio/amr\r\n\r\n"
+    body += amr_bytes
+    body += b"\r\n"
+    body += ("--" + _BOUNDARY_STREAM + "--\r\n").encode()
+
+    try:
+        resp = request.post(
+            SERVER_URL + "/stream/chunk",
+            data=body,
+            headers={"Content-Type": "multipart/form-data; boundary=" + _BOUNDARY_STREAM},
+        )
+    except Exception as e:
+        _blog("[STR] post chunk err: " + type(e).__name__ + " | " + str(e))
+        return False, False
+
+    if resp.status_code != 200:
+        _blog("[STR] chunk status=" + str(resp.status_code))
+        return False, False
+
+    buf = b""
+    try:
+        for ch in resp.content:
+            buf += ch
+    except Exception as e:
+        _blog("[STR] chunk read err: " + str(e))
+        return False, False
+
+    try:
+        d = ujson.loads(buf)
+        return bool(d.get("vad_end", False)), True
+    except Exception as e:
+        _blog("[STR] chunk json err: " + str(e))
+        return False, False
+
+
+def _get_reply(sid, seq):
+    """GET /stream/reply/{sid}/{seq}
+    返回 (ok, user_said, reply_text, mp3_bytes_written)
+      - ok=False 表示 204/404，停止循环
+      - ok=True 表示 mp3 已写到 REPLY_FILE_WRITE
+    """
+    url = SERVER_URL + "/stream/reply/" + sid + "/" + str(seq)
+    for attempt in range(3):
+        try:
+            resp = request.get(url)
+        except Exception as e:
+            _blog("[STR] get reply err: " + type(e).__name__ + " | " + str(e))
+            return False, "", "", 0
+
+        sc = resp.status_code
+        if sc == 204 or sc == 404:
+            return False, "", "", 0
+        if sc == 504:
+            _blog("[STR] reply 504 retry " + str(attempt))
+            continue
+        if sc != 200:
+            _blog("[STR] reply status=" + str(sc))
+            return False, "", "", 0
+
+        user_said = resp.headers.get("X-User-Text", "") if seq == 0 else ""
+        reply = resp.headers.get("X-Reply-Text", "") if seq == 0 else ""
+        try:
+            f = open(REPLY_FILE_WRITE, "wb")
+            total = 0
+            for chunk_data in resp.content:
+                total += f.write(chunk_data)
+            f.close()
+        except Exception as e:
+            _blog("[STR] reply write err: " + str(e))
+            return False, "", "", 0
+        return True, user_said, reply, total
+
+    return False, "", "", 0
+
+
+def _stream_chat():
+    """一次完整对话：预热 → 分段录传 → 流式播放"""
+    _blog("[STR] start")
+    init_hw()
+    _aud.stop()
+    sid = "ec800m_" + str(utime.ticks_ms())
+
+    # HTTPS 预热（只做一次；即便失败也继续）
+    try:
+        _wr = request.get(SERVER_URL + "/health")
+        _blog("[STR] warmup status=" + str(_wr.status_code))
+    except Exception as _e:
+        _blog("[STR] warmup fail: " + type(_e).__name__)
+
+    # 分段录传：每秒一段 AMR，最多 12 秒；由服务端 VAD 决定结束
+    SEG_NAME = "seg.amr"
+    vad_end = False
+    total_size = 0
+    for seq in range(12):
+        r = _rec.start(SEG_NAME, 1)
+        if r != 0:
+            _blog("[STR] rec.start err=" + str(r))
+            break
+        utime.sleep_ms(1100)
+        size = _rec.getSize(SEG_NAME)
+        if size <= 0:
+            continue
+        seg = b""
+        offset = 0
+        while offset < size:
+            n = min(2048, size - offset)
+            part = _rec.getData(SEG_NAME, offset, n)
+            if isinstance(part, int):
+                break
+            seg += bytes(part)
+            offset += n
+        total_size += size
+        end_flag = "1" if seq == 11 else "0"
+        vad_end, ok = _post_chunk(sid, seq, end_flag, seg)
+        if not ok:
+            _blog("[STR] chunk upload failed, abort")
+            return
+        _blog("[STR] seq=" + str(seq) + " sz=" + str(size) + " vad_end=" + str(vad_end))
+        if vad_end:
+            break
+
+    if not vad_end:
+        try:
+            _post_chunk(sid, 99, "1", b"")
+        except:
+            pass
+
+    _blog("[STR] recorded total " + str(total_size) + " bytes, wait ASR...")
+
+    # 流式播放：seq=0 可能在服务器还在 ASR 时 long-poll 最长 15s
+    for seq in range(20):
+        ok, user_said, reply, mp3_size = _get_reply(sid, seq)
+        if not ok:
+            _blog("[STR] playback done at seq=" + str(seq))
+            break
+        if seq == 0:
+            print("[USER]", _url_decode(user_said))
+            print("[AI]", _url_decode(reply)[:100])
+            _blog("[STR] user=" + _url_decode(user_said))
+            _blog("[STR] ai=" + _url_decode(reply)[:80])
+        _blog("[STR] play seq=" + str(seq) + " bytes=" + str(mp3_size))
+        play_reply()
+    _blog("[STR] done")
+
+
+def _hold_to_talk():
+    """按住说话：录音持续到松开键或到 12 秒，松开后上传 /chat 播放"""
+    _blog("[HOLD] start")
+    _aud.stop()
+    key_pin = Pin(Pin.GPIO27, Pin.IN, Pin.PULL_PU)
+    r = _rec.start(REC_NAME, 12)   # 最多 12 秒兜底
+    if r != 0:
+        _blog("[HOLD] rec.start err=" + str(r))
+        return
+    t0 = utime.ticks_ms()
+    # 等松手
+    while True:
+        try:
+            if key_pin.read() == 1:
+                break
+        except:
+            break
+        if utime.ticks_diff(utime.ticks_ms(), t0) > 12000:
+            break
+        utime.sleep_ms(30)
+    _rec.stop()
+    utime.sleep_ms(150)
+    dur = utime.ticks_diff(utime.ticks_ms(), t0)
+    _blog("[HOLD] released after " + str(dur) + "ms")
+
+    data = read_recording()
+    _blog("[HOLD] recorded " + str(len(data)) + " bytes")
+    if len(data) < 200:
+        _blog("[HOLD] too short, skip")
+        return
+
+    # Watchdog: run upload in a thread, reboot if no result in 30s
+    result, ok = _upload_with_watchdog(data, timeout_ms=30000)
+    if ok:
+        user_said, reply, mp3_size = result
+        _blog("[HOLD] user=" + _url_decode(user_said))
+        _blog("[HOLD] ai=" + _url_decode(reply)[:80])
+        print("[USER]", _url_decode(user_said))
+        print("[AI]", _url_decode(reply)[:100])
+        play_reply()
+        _blog("[HOLD] done")
+    else:
+        _blog("[HOLD] err: " + str(result))
+
+
+# ── Upload watchdog ─────────────────────────────────────
+
+import _thread
+
+_WD_result = [None, False, False]  # [result, ok, done]
+
+
+def _wd_worker(data):
+    try:
+        r, ok = upload_chat(data)
+        _WD_result[0] = r
+        _WD_result[1] = ok
+    except Exception as e:
+        _WD_result[0] = "worker_err:" + str(e)
+        _WD_result[1] = False
+    finally:
+        _WD_result[2] = True
+
+
+def _upload_with_watchdog(data, timeout_ms=30000):
+    """Run upload_chat in a thread; reboot board if it doesn't finish in time."""
+    _WD_result[0] = None
+    _WD_result[1] = False
+    _WD_result[2] = False
+    try:
+        _thread.stack_size(32 * 1024)
+    except:
+        pass
+    try:
+        _thread.start_new_thread(_wd_worker, (data,))
+    except Exception as e:
+        _blog("[WD] spawn fail, sync fallback: " + str(e))
+        return upload_chat(data)
+
+    t0 = utime.ticks_ms()
+    while not _WD_result[2]:
+        utime.sleep_ms(100)
+        if utime.ticks_diff(utime.ticks_ms(), t0) > timeout_ms:
+            _blog("[WD] upload " + str(timeout_ms) + "ms timeout -> powerRestart")
+            try:
+                from misc import Power
+                Power.powerRestart()
+            except Exception as e:
+                _blog("[WD] restart fail: " + str(e))
+            return "watchdog_timeout", False
+    return _WD_result[0], _WD_result[1]
+
+
+def app_simple():
+    """最简单版：按住说话（polling 按键），松开上传 /chat"""
+    _blog("app_simple: enter (hold-to-talk)")
+    init_hw()
+    key_pin = Pin(Pin.GPIO27, Pin.IN, Pin.PULL_PU)
+    _blog("app_simple: GPIO27 polling ready")
+    print("[APP_SIMPLE] 按住按键说话，松开自动发送")
+    last_level = 1
+    heartbeat = 0
+    while True:
+        try:
+            level = key_pin.read()
+        except:
+            level = 1
+        if level == 0 and last_level == 1:
+            utime.sleep_ms(30)
+            try:
+                if key_pin.read() == 0:
+                    _blog("[POLL] pressed -> hold_to_talk")
+                    try:
+                        _hold_to_talk()
+                    except Exception as e:
+                        _blog("hold err: " + str(e))
+                    # Chain: if playback was interrupted, user's press starts a new turn
+                    while _interrupted[0]:
+                        _interrupted[0] = False
+                        _blog("[POLL] chain (interrupted) -> hold_to_talk")
+                        try:
+                            _hold_to_talk()
+                        except Exception as e:
+                            _blog("chain err: " + str(e))
+                    # Reset last_level so we don't treat the same hold as a new press
+                    level = 1
+            except:
+                pass
+        last_level = level
+        utime.sleep_ms(30)
+        heartbeat += 1
+        if heartbeat % 2000 == 0:
+            _blog("app_simple: heartbeat " + str(heartbeat // 2000) + "m")
+
+
+def app_stream():
+    """单触发 + 分段上传 + 流式播放入口（轮询模式，避开 audio/ExtInt 冲突）"""
+    _blog("app_stream: enter (polling mode)")
+    key_pin = Pin(Pin.GPIO27, Pin.IN, Pin.PULL_PU)
+    _blog("app_stream: GPIO27 polling ready")
+    print("[APP_STREAM] 流式语音助手就绪，按一下按键说话")
+
+    last_level = 1
+    heartbeat = 0
+    while True:
+        try:
+            level = key_pin.read()
+        except:
+            level = 1
+        if level == 0 and last_level == 1:
+            utime.sleep_ms(30)
+            try:
+                if key_pin.read() == 0:
+                    _blog("[POLL] key pressed")
+                    try:
+                        _stream_chat()
+                    except Exception as e:
+                        _blog("stream err: " + str(e))
+                    while True:
+                        try:
+                            if key_pin.read() == 1:
+                                break
+                        except:
+                            break
+                        utime.sleep_ms(50)
+            except:
+                pass
+        last_level = level
+        utime.sleep_ms(30)
+        heartbeat += 1
+        if heartbeat % 2000 == 0:
+            _blog("app_stream: heartbeat " + str(heartbeat // 2000) + "m")
+
+
 if __name__ == "__main__":
-    app()
+    app_stream()

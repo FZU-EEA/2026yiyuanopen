@@ -54,9 +54,9 @@ def _worker():
         log("import ec800m_client")
         from usr import ec800m_client
 
-        log("calling app()")
-        ec800m_client.app()
-        log("app() returned (unexpected)")
+        log("calling app_simple()")
+        ec800m_client.app_simple()
+        log("app_simple() returned (unexpected)")
     except Exception as e:
         log("FATAL: " + str(e))
 

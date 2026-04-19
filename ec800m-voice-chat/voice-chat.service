@@ -1,0 +1,18 @@
+[Unit]
+Description=EC800M Voice Chat Server (ASR+LLM+TTS)
+After=network-online.target
+
+[Service]
+Type=simple
+User=eea
+WorkingDirectory=/home/eea/voice-chat-server
+Environment=CUDA_VISIBLE_DEVICES=0
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/eea/.local/bin
+ExecStart=/usr/bin/python3 /home/eea/voice-chat-server/server.py
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
