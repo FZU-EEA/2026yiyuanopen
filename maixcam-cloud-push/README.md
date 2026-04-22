@@ -199,6 +199,17 @@ fmt = "llHHi"  # sec, usec, type, code, value + 4B pad = 24 bytes
 | 网络 | WiFi 6 + BLE 5.4 | 板载模组 |
 | 云服务器 | Ubuntu 22.04 x86_64 | 单核即可，mediamtx 本身 <10MB 内存 |
 
+## 给其他 AI 的集成上下文
+
+想让别的 AI 把这路视频流接进 **它自己的工程**（比如做 CV 推理、前端展示、录像归档）？把 [`INTEGRATION_CONTEXT.md`](./INTEGRATION_CONTEXT.md) 整个粘给那个 AI 就行，里面涵盖：
+
+- 所有协议的 URL + 延迟对比表
+- 固定媒体参数（H.264 Main@L4.0 / 1920×1080 / 30fps / 8 Mbps / no audio）
+- 主流消费端 ready-to-run 代码：OpenCV / PyAV / FFmpeg / GStreamer / Node WebRTC / 浏览器 HLS / OBS / Home Assistant / Go pion
+- 失败模式和消费端要处理的边界情况（重连、keyframe 间隔、firewall UDP 等）
+- `mediamtx` 级联到下游（YouTube/Twitch/ML pipeline）的 `runOnReady` 配置
+- 烟雾测试一行命令
+
 ## License
 
 个人项目，无 license 限定，用就是了。欢迎魔改。
