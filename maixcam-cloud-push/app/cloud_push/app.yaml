@@ -1,0 +1,21 @@
+id: cloud_push
+name: Cloud Push
+name[zh]: 云端推流
+version: 1.0.0
+icon: app.png
+author: ysara
+desc: 1080p30 H.264 RTMP push to a fixed cloud server
+desc[zh]: 1080p30 H.264 推流到固定云服务器
+files:
+  app.yaml: app.yaml
+  main.py: main.py
+  config.json: config.json
+  assets: assets
+  README.md: README.md
+  README_EN.md: README_EN.md
+exclude:
+  - dist
+  - build
+  - __pycache__
+  - .git
+  - .gitignore

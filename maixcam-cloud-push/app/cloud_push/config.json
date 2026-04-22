@@ -1,0 +1,10 @@
+{
+  "host": "121.205.88.239",
+  "port": 1935,
+  "app": "live",
+  "stream": "maixcam",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "bitrate": 8000000
+}
