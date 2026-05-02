@@ -1,0 +1,37 @@
+MIT License (scripts, docs, DTS patches, custom tools authored by stongry)
+
+Copyright (c) 2026 stongry
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Note on third-party content distributed alongside this repository:
+
+- `rootfs.img` (in GitHub Release) contains Ubuntu 22.04 packages, each under
+  its own license; see `/usr/share/doc/*/copyright` inside the rootfs.
+- `boot.img` contains the Linux kernel (GPL-2.0) and Quectel BSP DTBs.
+- `uboot.img` is built from Quectel-modified U-Boot (GPL-2.0).
+- `8821cs.ko` is a Realtek vendor driver redistributed under the BSP license
+  shipped by Quectel.
+- `rk356x_spl_loader_*.bin` is a Rockchip closed-source binary, redistributed
+  per the original Rockchip license.
+
+Anyone redistributing the binary images is responsible for following each
+upstream component's license terms.

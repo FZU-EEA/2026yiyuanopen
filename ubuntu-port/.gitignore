@@ -1,0 +1,13 @@
+# Big rootfs image goes to GitHub Release, never to git history
+images-raw/
+*.img.zst
+rootfs.img
+*.img.part-*
+
+# Local test/extract dirs
+mount-test/
+extract/
+
+# OS noise
+.DS_Store
+Thumbs.db
