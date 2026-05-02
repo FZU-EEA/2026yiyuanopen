@@ -17,10 +17,18 @@
 2. `zstd -d rootfs.img.zst -o rootfs.img` 解压（解出 2.8 GB）
 3. 装 **RKDevTool v2.92**（原厂工具包）
 4. 板子 **BOOT 开关 S1201 拨 ON** → Type-C OTG (J0302) 接电脑 → 上电进 LOADER 模式
-5. RKDevTool → `升级固件` 标签 → 加载 `parameter.txt` → 按列表逐项指定 .img/.bin → 执行
-6. 完成后 BOOT 拨回 OFF，重启即进 Ubuntu，默认账号 `root` / 见恢复指南
+5. RKDevTool → `下载镜像` 标签 → 加载 `parameter.txt` → **按 [`docs/RESTORE_GUIDE.md`](docs/RESTORE_GUIDE.md) §C.1 的勾选表逐项核对** → 执行
+6. 完成后 BOOT 拨回 OFF，重启即进 Ubuntu。默认账号 **`root`**，密码 **`root`**（首次登录立刻 `passwd` 改掉）
 
-详细步骤见 **[`docs/RESTORE_GUIDE.md`](docs/RESTORE_GUIDE.md)**。
+> ⚠️ **必读警告 — 烧录时下面 4 个分区绝对不要勾选**：
+>
+> - **persist** — WiFi MAC、BT MAC、PSN、RF 校准；擦了 WiFi 直接挂掉，要联系厂家要原版 persist.img 才能修
+> - **nvdata1 / nvdata2** — modem NV 数据，擦了 LTE 受损
+> - **backup** — 厂家备份分区
+>
+> RKDevTool 默认会全部勾上，**必须手动取消这 4 行的勾**。
+
+详细步骤、勾选表、调试串口位置见 **[`docs/RESTORE_GUIDE.md`](docs/RESTORE_GUIDE.md)**。
 
 ---
 
@@ -68,7 +76,7 @@ ubuntu-port/                 ← 子目录在 stongry/2026yiyuan 仓库内
 | Python | 仅 cross 出来的版本 | 系统 `python3.10` + `pip` |
 | GPU | Mali G52 用户态需要手装 | rootfs 已含 Mali userspace |
 | 触摸 | GT911 内核驱动 IRQ 不上报 | 用户空间 500 Hz 轮询 + uinput（**已知问题 1**） |
-| 显示 | DSI1 binding 失败 | DTS overlay 禁用 DSI1（**已知问题 2**） |
+| 显示 | DSI1 多余 endpoint 让 display-subsystem bind 失败 | DTS overlay 关掉虚构 endpoint（**已知问题 2**） |
 
 完整决策表见 [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md)。
 

@@ -24,7 +24,7 @@
 
 ---
 
-## 2. DSI1 在 DTS 中禁用，display-subsystem 才能 bind
+## 2. DSI1 多余 endpoint 让 display-subsystem 无法 bind
 
 **症状**：原版 DTS 同时声明 DSI0 + DSI1 两路 MIPI DSI，启动时 `display-subsystem` bind 失败：
 
@@ -33,21 +33,33 @@
 [    2.345789] dwhdmi-rockchip ff560000.hdmi: parent host bus failed
 ```
 
-**根因**：板子实际只用 DSI0，DSI1 上 panel 节点缺失但 endpoint 存在；新版内核的 component framework 严格要求所有 endpoint 都能完成 bind。
+**根因**：本板实际显示走 LVDS（1280×800）；DSI1 controller 自身要保留 `okay` 给 LVDS bridge 用，但原版 DTS 在 `dsi1/ports/port@0` 里挂了若干指向"虚构面板"的 `endpoint@N`，新版内核的 component framework 严格要求所有 endpoint 都能完成 bind，于是 display-subsystem 整个 bind 失败。
 
-**修复**：在 SDK 的 `kernel/arch/arm64/boot/dts/rockchip/rk3568-qtl-evb-wf.dtsi` 里：
+**修复**（实际打进当前 `boot.img` 的 patch，可用 `fdtdump` 验证 — DSI1 controller `status = "okay"`，多出来的 endpoint 是 `disabled`）：
 
 ```dts
+/* SDK 内：kernel/arch/arm64/boot/dts/rockchip/rk3568-qtl-evb-wf.dtsi */
 &dsi1 {
-    status = "disabled";
+    /* controller 本身保持 okay，LVDS bridge 仍然用 */
+    status = "okay";
+
+    ports {
+        port@0 {
+            /* 把指向虚构 panel 的多余 endpoint 关掉，保留实际接 LVDS 的那条 */
+            endpoint@0 { status = "disabled"; };
+            /* endpoint@1 / endpoint@2 视实际硬件保留 */
+        };
+    };
 };
 
-&dsi1_in_vp0 { status = "disabled"; };
-&dsi1_in_vp1 { status = "disabled"; };
-&route_dsi1   { status = "disabled"; };
+/* 同时关掉这两个外设：板子没接 */
+&audiopwmout_diff { status = "disabled"; };
+&edp_panel        { status = "disabled"; };
 ```
 
-修改已编进当前 `boot.img`。如要重建，`docs/BUILD_FROM_SDK.md` 第 3 步。
+> ⚠️ **不要把 `&dsi1` 整个 controller 设为 disabled** —— 看似简单，但会让 LVDS panel 也丢掉时钟/复位，黑屏更严重。当前 `boot.img` 里 DSI1 controller 是 `okay`。
+
+如要重建，见 [`BUILD_FROM_SDK.md`](BUILD_FROM_SDK.md) 第 3 步。
 
 ---
 

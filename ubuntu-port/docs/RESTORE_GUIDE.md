@@ -72,20 +72,34 @@ zstd -d rootfs.img.zst -o rootfs.img
 
 ### C.1 走 `下载镜像` 标签（推荐）
 
+> **🚨 写在前面：以下 4 个分区绝对不要勾选烧录！**
+>
+> | 分区 | 内容 | 一旦烧掉的后果 |
+> |---|---|---|
+> | **persist** | WiFi MAC、BT MAC、PSN 序列号、RF 校准 | 板子永久没 MAC，hostapd / WiFi 直接挂掉，要联系厂家要原版 `persist.img` 才能修 |
+> | **nvdata1** | modem NV 数据 / 运营商 PLMN | LTE 模块功能受损 |
+> | **nvdata2** | nvdata1 备份 | 同上备份失效 |
+> | **backup** | 厂家 / 现场备份 | 失去回滚能力 |
+>
+> RKDevTool 加载 `parameter.txt` 后默认会列出全部分区——**仔细把上述 4 行的勾选取消**再点执行。新板子第一次烧最容易出事的就是这一步。
+
 | 行号 | 是否勾选 | 地址 | 文件 |
 |---|---|---|---|
-| 1 | ☑ Loader | -        | `rk356x_spl_loader_v1.16.112.bin` |
-| 2 | ☑ Parameter | 0x00000000 | `parameter.txt` |
-| 3 | ☑ uboot     | 0x00004000 | `uboot.img` |
-| 4 | ☑ misc      | 0x00006000 | `misc.img` |
-| 5 | ☑ boot      | 0x00008000 | `boot.img` |
-| 6 | ☐ recovery  | 0x00028000 | （跳过：未编译） |
-| 7 | ☐ persist   | 0x00048000 | （跳过：保留校准） |
-| 8 | ☑ rootfs    | 0x0006c000 | `rootfs.img` |
-| 9 | ☐ oem       | 0x00c6c000 | （跳过） |
-| 10 | ☐ userdata | 0x00cac000 | （跳过：自动 grow） |
+| 1 | ☑ Loader     | -          | `rk356x_spl_loader_v1.16.112.bin` |
+| 2 | ☑ Parameter  | 0x00000000 | `parameter.txt` |
+| 3 | ☑ uboot      | 0x00004000 | `uboot.img` |
+| 4 | ☑ misc       | 0x00006000 | `misc.img` |
+| 5 | ☑ boot       | 0x00008000 | `boot.img` |
+| 6 | ☐ recovery   | 0x00028000 | 跳过（recovery.img 未编译） |
+| 7 | ☐ **persist** | 0x00048000 | **绝不勾**（保留厂家 MAC/校准） |
+| 8 | ☐ **nvdata1** | 0x00058000 | **绝不勾**（保留 modem NV） |
+| 9 | ☐ **nvdata2** | 0x0005a000 | **绝不勾**（保留 modem NV 备份） |
+| 10 | ☐ **backup**  | 0x0005c000 | **绝不勾**（保留厂家备份） |
+| 11 | ☑ rootfs     | 0x0006c000 | `rootfs.img` |
+| 12 | ☐ oem        | 0x00c6c000 | 跳过 |
+| 13 | ☐ userdata   | 0x00cac000 | 跳过（首次开机自动 grow） |
 
-> 偏移就是 `parameter.txt` 里 `mtdparts=` 第二段 `@0x...`。
+> 偏移就是 `parameter.txt` 里 `mtdparts=` 第二段 `@0x...`。如果 RKDevTool 列出来的分区跟这张表对不上，**先停下确认 parameter.txt 是不是本仓库的版本**，不要瞎烧。
 
 4. 点 **`执行`**。日志窗口大致这样：
 
@@ -110,8 +124,20 @@ zstd -d rootfs.img.zst -o rootfs.img
 ### C.2 收尾
 
 5. **拔 12V** → BOOT 开关 S1201 拨回 **OFF** → 重新上电
-6. 接 HDMI 显示器或串口（J1201 上的调试 UART）→ 几秒钟看到 systemd boot
-7. WiFi/以太网拿到 IP 后，`ssh root@<board-ip>` 即可
+6. 接 HDMI 显示器或调试串口（具体串口位置见下方 §B.5）→ 几秒钟看到 systemd boot
+7. WiFi/以太网拿到 IP 后，`ssh root@<board-ip>`，**默认密码 `root`**（沿用板上现状，建议首次登录立刻 `passwd` 改掉）
+
+### C.3 调试串口位置（首次烧录强烈建议接）
+
+调试 console 走 **UART2**，引出在板载 J1201 测试点上。**具体 pin 位置（TX/RX/GND）需查原理图**：
+
+```
+SDK 包内：Linux/Document/Hardware/QSM368ZP-WF_SCH_V2.1_20230803.pdf
+```
+
+参数：**TTL 3.3V，115200 8N1**。
+
+> 该 pin 位移远没在 README 里给完整表，必须看原理图（`Linux/Document/Hardware/QSM368ZP-WF_SCH_V2.1_20230803.pdf`）。无串口也能烧，只是黑屏时排错费劲。手头有现役板的话可以 `dmesg | grep ttyS` 看哪一路是 console。
 
 ---
 
@@ -119,7 +145,7 @@ zstd -d rootfs.img.zst -o rootfs.img
 
 ```bash
 ssh root@<board-ip>
-# 默认密码：见 release notes（公开仓库不放明文）
+# 默认密码：root  （沿用板上现状；登录后请立刻 `passwd` 改掉）
 
 # 1. 内核版本
 uname -a
@@ -157,10 +183,12 @@ dmesg | grep display-subsystem
 sudo ./upgrade_tool ld                                          # 列设备
 sudo ./upgrade_tool db rk356x_spl_loader_v1.16.112.bin          # 装 loader
 sudo ./upgrade_tool gpt parameter.txt                           # 写 GPT
-sudo ./upgrade_tool wl 0x00004000 uboot.img
-sudo ./upgrade_tool wl 0x00006000 misc.img
-sudo ./upgrade_tool wl 0x00008000 boot.img
-sudo ./upgrade_tool wl 0x0006c000 rootfs.img
+sudo ./upgrade_tool wl 0x00004000 uboot.img                     # uboot
+sudo ./upgrade_tool wl 0x00006000 misc.img                      # misc
+sudo ./upgrade_tool wl 0x00008000 boot.img                      # boot
+# 注意：persist (0x00048000) / nvdata1 (0x00058000) / nvdata2 (0x0005a000)
+#      / backup (0x0005c000) 这 4 个分区故意不写，保留厂家原数据
+sudo ./upgrade_tool wl 0x0006c000 rootfs.img                    # rootfs
 sudo ./upgrade_tool rd                                          # 重启板子
 ```
 
@@ -174,9 +202,10 @@ sudo ./upgrade_tool rd                                          # 重启板子
 |---|---|---|
 | LOADER 模式接 PC 不识别 | 驱动没装 | 跑 `DriverInstall.exe` |
 | `下载 rootfs 失败` | USB 线质量差 | 换数据线，或换 USB 2.0 口 |
-| 烧完后黑屏 | DSI panel 没接 / DSI1 没禁用 | 确认用的是本仓库的 `boot.img` |
+| 烧完后黑屏 | DSI 多余 endpoint 没 disable / 用错 boot.img | 确认用的是本仓库的 `boot.img`（含 DSI1 endpoint patch，详见 KNOWN_ISSUES §2） |
 | 触屏无反应 | gt911-touch 服务挂 | `systemctl status gt911-touch` 看日志 |
-| WiFi 找不到 | persist 被擦了 | 重新烧厂家原版 persist.img（联系厂家要） |
+| **WiFi 找不到 / hostapd 起不来** | **persist 分区被勾烧擦了** | 联系厂家要原版 `persist.img` 重烧；这是不可逆的，先备份 |
 | LTE 模块无 ttyUSB | 模块没插好 / 电源 LED 不亮 | 检查 D0705 电源指示 |
+| LTE 能识别但运营商不通 | nvdata1/nvdata2 被勾烧擦了 | 联系厂家恢复 modem NV |
 
 更多见 [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)。
