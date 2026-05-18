@@ -62,24 +62,214 @@ print(open("/usr/boot.log").read())
 | `test_sensevoice.py` | 直连 SenseVoice 测试脚本，用来定位"模型权重缺失"那个 root cause | 诊断用 |
 | `test_qweather_jwt.py` | 调通 QWeather JWT 端点用的最小测试 | 诊断用 |
 
-### LLM trace HTTP 接口（端口 8003，无鉴权）
+### LLM Trace API 接口文档
 
-| 路径 | 方法 | 说明 |
+三个 HTTP 端点暴露在 **端口 8003**，无鉴权，CORS 全放通。数据来源：`core/utils/llm_trace.py` 进程内环形缓冲区（容量 2000 条），插桩点位于 `core/connection.py` 的 `chat()` 方法。
+
+---
+
+#### 事件模型 (Event)
+
+每条事件是 JSON object，公共字段：
+
+| 字段 | 类型 | 说明 |
 |---|---|---|
-| `/xiaozhi/llm/sessions` | GET | 最近活跃 session 列表（session_id / device_id / client_id / last_seen） |
-| `/xiaozhi/llm/history` | GET | 历史事件 JSON；query 参数：`limit`(≤2000) `session` `device` `kinds`(逗号分隔) `since`(unix秒) |
-| `/xiaozhi/llm/stream` | GET (SSE) | 实时事件流，先回放 `replay=N` 条（默认 50），之后 15s 心跳 |
+| `id` | string(hex) | 事件唯一 ID（uuid4） |
+| `ts` | float | Unix 时间戳（秒） |
+| `kind` | string | 事件类型：`query` / `chunk` / `tool_call` / `final` |
+| `session_id` | string | WebSocket 会话 ID |
+| `device_id` | string | 设备 MAC（如 `12:f3:4b:7f:26:73`） |
+| `content` | string | 事件正文 |
 
-事件 `kind`：`query`（ASR 用户输入）/ `chunk`（LLM 流式输出片段）/ `tool_call`（函数调用，含 `tool_name` / `tool_arguments`）/ `final`（assistant 完整回复，含 `depth`）。每条事件字段：`id` `ts` `kind` `session_id` `device_id` `content` + kind 扩展字段。
+各 kind 的额外字段：
 
-用例：
-```bash
-curl --noproxy '*' http://121.205.88.239:8003/xiaozhi/llm/sessions
-curl --noproxy '*' "http://121.205.88.239:8003/xiaozhi/llm/history?kinds=query,final&limit=20"
-curl -N --noproxy '*' http://121.205.88.239:8003/xiaozhi/llm/stream
+| kind | 额外字段 | 触发时机 |
+|---|---|---|
+| `query` | — | ASR 识别出用户语音 → 送入 LLM 时（仅在 depth==0 的首轮对话记录） |
+| `chunk` | — | LLM 流式输出的每个 `content` 增量片段（随 TTS 入队同步记录） |
+| `tool_call` | `tool_name`, `tool_arguments`, `tool_call_id` | LLM 返回 `tool_calls` 时，每个 tool 一条 |
+| `final` | `depth` (int) | assistant 完整回复文本拼接完成后（深度 0=首轮，≥1=递归调用后） |
+
+---
+
+#### GET /xiaozhi/llm/sessions
+
+返回当前 trace bus 已知的全部活跃 session 列表，按 `last_seen` 降序。
+
+**请求**: 无 query 参数
+
+**响应** `200`:
+```json
+{
+  "sessions": [
+    {
+      "session_id": "abc123",
+      "device_id": "12:f3:4b:7f:26:73",
+      "client_id": "f47ac10b-...",
+      "last_seen": 1716000000.123
+    }
+  ],
+  "count": 1
+}
 ```
 
-源文件已备份在远端：`core/connection.py.bak`、`core/http_server.py.bak`。patcher 可重跑（sentinel 检测）。
+**注意**: session 通过 `register_session()` 注册（在 depth==0 的 query 事件时触发）。仅在 trace bus 生命周期内有效，服务重启后清空。
+
+---
+
+#### GET /xiaozhi/llm/history
+
+分页查询历史事件，支持多维度过滤。
+
+**Query 参数**:
+
+| 参数 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `limit` | int | 100 | 返回条数上限 (1–2000) |
+| `session` | string | — | 按 session_id 过滤 |
+| `device` | string | — | 按 device_id 过滤 |
+| `kinds` | string | — | 按事件类型过滤，逗号分隔，如 `query,chunk,tool_call,final` |
+| `since` | float | — | Unix 时间戳，只返回此时间之后的事件 |
+
+**响应** `200`:
+```json
+{
+  "items": [
+    {
+      "id": "a1b2c3...",
+      "ts": 1716000000.456,
+      "kind": "query",
+      "session_id": "abc123",
+      "device_id": "12:f3:4b:7f:26:73",
+      "content": "今天天气怎么样"
+    },
+    {
+      "id": "d4e5f6...",
+      "ts": 1716000001.789,
+      "kind": "final",
+      "session_id": "abc123",
+      "device_id": "12:f3:4b:7f:26:73",
+      "content": "今天多云转晴，气温25到32度...",
+      "depth": 0
+    }
+  ],
+  "count": 2
+}
+```
+
+**典型用例**:
+```bash
+# 最近 20 条用户问题 & 最终回答
+curl --noproxy '*' "http://121.205.88.239:8003/xiaozhi/llm/history?kinds=query,final&limit=20"
+
+# 某设备今天的全部事件
+curl --noproxy '*' "http://121.205.88.239:8003/xiaozhi/llm/history?device=12:f3:4b:7f:26:73&limit=200"
+
+# 查看所有工具调用
+curl --noproxy '*' "http://121.205.88.239:8003/xiaozhi/llm/history?kinds=tool_call&limit=50"
+
+# 时间窗口过滤（只查 2026-05-18T12:00 之后）
+curl --noproxy '*' "http://121.205.88.239:8003/xiaozhi/llm/history?since=1767532800&limit=100"
+```
+
+---
+
+#### GET /xiaozhi/llm/stream
+
+Server-Sent Events (SSE) 实时流。连接建立后先回放历史事件，再推送新事件，15 秒无数据发心跳 ping。
+
+**Query 参数**:
+
+| 参数 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `replay` | int | 50 | 连接建立后回放的历史条数 (0–500) |
+| `session` | string | — | 只推送匹配 session_id 的事件 |
+| `device` | string | — | 只推送匹配 device_id 的事件 |
+| `kinds` | string | — | 只推送匹配的事件类型，逗号分隔 |
+
+**响应** `200` (SSE):
+```
+Content-Type: text/event-stream; charset=utf-8
+Cache-Control: no-cache
+Connection: keep-alive
+X-Accel-Buffering: no
+
+data: {"id":"...","ts":...,"kind":"query","session_id":"...","device_id":"...","content":"..."}
+
+: ping
+
+data: {"id":"...","ts":...,"kind":"final","session_id":"...","device_id":"...","content":"...","depth":0}
+```
+
+**行为说明**:
+- 连接建立 → 先发 `replay` 条历史事件（批量），再进入实时推送
+- 每 15 秒无新事件 → 发 `: ping` 心跳保持连接
+- 连接断开或服务重启 → 客户端需重连
+- 支持 `--noproxy '*'` 避免本地代理干扰
+
+**典型用例**:
+```bash
+# 实时监听所有事件（先回放最近 50 条）
+curl -N --noproxy '*' http://121.205.88.239:8003/xiaozhi/llm/stream
+
+# 实时监听某设备，只看 query+final，不回放历史
+curl -N --noproxy '*' "http://121.205.88.239:8003/xiaozhi/llm/stream?device=12:f3:4b:7f:26:73&kinds=query,final&replay=0"
+
+# 前端 EventSource 接入
+```
+
+```javascript
+// 浏览器 JavaScript
+const es = new EventSource("http://121.205.88.239:8003/xiaozhi/llm/stream?replay=10");
+es.onmessage = (e) => {
+  const ev = JSON.parse(e.data);
+  console.log(`[${ev.kind}] ${ev.content}`);
+};
+```
+
+**Python 客户端示例**:
+```python
+import requests, json
+
+# history
+r = requests.get("http://121.205.88.239:8003/xiaozhi/llm/history",
+                 params={"kinds": "query,final", "limit": 10})
+for item in r.json()["items"]:
+    print(f"[{item['kind']}] {item['content'][:80]}")
+
+# stream
+r = requests.get("http://121.205.88.239:8003/xiaozhi/llm/stream",
+                 params={"replay": 0}, stream=True)
+for line in r.iter_lines():
+    if line.startswith(b"data: "):
+        ev = json.loads(line[6:])
+        print(f"[{ev['kind']}] {ev['content'][:80]}")
+```
+
+---
+
+#### 架构说明
+
+```
+connection.py:chat()
+  ├─ bus.register_session()           # depth==0 时
+  ├─ bus.record("query", ...)         # ASR 文本送入 LLM
+  ├─ bus.record("chunk", ...)         # 每个 stream delta
+  ├─ bus.record("tool_call", ...)     # LLM 函数调用
+  └─ bus.record("final", ..., depth)  # 完整回复
+
+llm_trace.py  LLMTraceBus (singleton, thread-safe)
+  ├─ deque(maxlen=2000)              # 环形历史
+  ├─ sessions: dict                   # session 元信息
+  └─ subscribers: List[(loop, Queue)] # SSE 广播
+
+llm_trace_handler.py  (aiohttp routes)
+  ├─ GET /xiaozhi/llm/history
+  ├─ GET /xiaozhi/llm/sessions
+  └─ GET /xiaozhi/llm/stream (SSE)
+```
+
+源文件已备份在远端：`core/connection.py.bak`、`core/http_server.py.bak`。`patch_llm_trace.py` 可重跑（sentinel 检测，幂等）。
 
 ### 服务侧关键路径
 
