@@ -1,0 +1,6 @@
+f = open("/usr/system_config.json", "w")
+f.write('{"replFlag": 1}')
+f.close()
+f = open("/usr/system_config.json")
+print("new:", f.read())
+f.close()

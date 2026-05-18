@@ -1,0 +1,7 @@
+{
+  "tool_name": "Bash",
+  "tool_input_preview": "{\"command\":\"python -c \\\"\\nimport paramiko\\nc = paramiko.SSHClient()\\nc.set_missing_host_key_policy(paramiko.AutoAddPolicy())\\nc.connect('121.205.88.239', port=22, username='root', password='anontokyo'...",
+  "error": "Exit code 1\nTraceback (most recent call last):\r\n  File \"<string>\", line 2, in <module>\r\n    import paramiko\r\n  File \"D:\\anaconda3\\Lib\\site-packages\\paramiko\\__init__.py\", line 19, in <module>\r\n    from importlib import metadata\r\n  File \"D:\\anaconda3\\Lib\\importlib\\metadata\\__init__.py\", line 12, in <module>\r\n    import zipfile\r\n  File \"D:\\anaconda3\\Lib\\zipfile\\__init__.py\", line 14, in <module>\r\n    import threading\r\n  File \"E:\\2026socchina\\800M\\code\\xz\\threading.py\", line 1, in <module>\r\n    imp...",
+  "timestamp": "2026-05-01T12:08:30.329Z",
+  "retry_count": 1
+}

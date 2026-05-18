@@ -1,0 +1,127 @@
+{
+  "action": "tree",
+  "port": "COM21",
+  "baud": 115200,
+  "policy": "NO_COMMERCIAL_VERDICT",
+  "allow_qpycom_risk": false,
+  "ok": true,
+  "raw": "<CR><LF>>>> <CR><LF>>>> <CR><LF>>>> import uos,ujson<CR><LF>>>> _code=\"def _qt(p,d,m):\\n out=[]\\n for f in uos.ilistdir(p):\\n  n=f[0]\\n  t=f[1]\\n  s=f[3]\\n  q=(p+'/'+n) if p!='/' else '/'+n\\n  item={'name':n,'path':q,'size':s,'type':'dir' if t==16384 else 'file'}\\n  if t==16384 and d<m:\\n   item['sub']=_qt(q,d+1,m)\\n  out.append(item)\\n return out\\n\"<CR><LF>>>> exec(_code)<CR><LF>>>> print(ujson.dumps(_qt('/usr',0,6)))<CR><LF>[{\"path\": \"/usr/audio_Record_file_Chic_EC600N.py\", \"size\": 1598, \"name\": \"audio_Record_file_Chic_EC600N.py\", \"type\": \"file\"}, {\"path\": \"/usr/system_config.json\", \"size\": 15, \"name\": \"system_config.json\", \"type\": \"file\"}, {\"path\": \"/usr/Play_recording.py\", \"size\": 1102, \"name\": \"Play_recording.py\", \"type\": \"file\"}, {\"path\": \"/usr/led.py\", \"size\": 111, \"name\": \"led.py\", \"type\": \"file\"}, {\"path\": \"/usr/tts_test.py\", \"size\": 513, \"name\": \"tts_test.py\", \"type\": \"file\"}, {\"path\": \"/usr/tts_button1.py\", \"size\": 1113, \"name\": \"tts_button1.py\", \"type\": \"file\"}, {\"path\": \"/usr/main.py\", \"size\": 1457, \"name\": \"main.py\", \"type\": \"file\"}, {\"path\": \"/usr/boot.log\", \"size\": 39163, \"name\": \"boot.log\", \"type\": \"file\"}, {\"path\": \"/usr/_ota.py\", \"size\": 325, \"name\": \"_ota.py\", \"type\": \"file\"}, {\"path\": \"/usr/_ota_ws.py\", \"size\": 218, \"name\": \"_ota_ws.py\", \"type\": \"file\"}, {\"path\": \"/usr/ec800m_ws_client.py\", \"size\": 6699, \"name\": \"ec800m_ws_client.py\", \"type\": \"file\"}, {\"path\": \"/usr/chunk.amr\", \"size\": 0, \"name\": \"chunk.amr\", \"type\": \"file\"}, {\"path\": \"/usr/speak.wav\", \"size\": 42284, \"name\": \"speak.wav\", \"type\": \"file\"}, {\"path\": \"/usr/seg.amr\", \"size\": 513, \"name\": \"seg.amr\", \"type\": \"file\"}, {\"path\": \"/usr/test.amr\", \"size\": 1813, \"name\": \"test.amr\", \"type\": \"file\"}, {\"path\": \"/usr/ec800m_client.py\", \"size\": 29446, \"name\": \"ec800m_client.py\", \"type\": \"file\"}, {\"path\": \"/usr/rec.amr\", \"size\": 6, \"name\": \"rec.amr\", \"type\": \"file\"}, {\"path\": \"/usr/_main.py\", \"size\": 4421, \"name\": \"_main.py\", \"type\": \"file\"}, {\"path\": \"/usr/probe.py\", \"size\": 585, \"name\": \"probe.py\", \"type\": \"file\"}]<CR><LF>>>>",
+  "path": "/usr",
+  "max_depth": 6,
+  "rows": [
+    {
+      "path": "/usr/audio_Record_file_Chic_EC600N.py",
+      "size": 1598,
+      "name": "audio_Record_file_Chic_EC600N.py",
+      "type": "file"
+    },
+    {
+      "path": "/usr/system_config.json",
+      "size": 15,
+      "name": "system_config.json",
+      "type": "file"
+    },
+    {
+      "path": "/usr/Play_recording.py",
+      "size": 1102,
+      "name": "Play_recording.py",
+      "type": "file"
+    },
+    {
+      "path": "/usr/led.py",
+      "size": 111,
+      "name": "led.py",
+      "type": "file"
+    },
+    {
+      "path": "/usr/tts_test.py",
+      "size": 513,
+      "name": "tts_test.py",
+      "type": "file"
+    },
+    {
+      "path": "/usr/tts_button1.py",
+      "size": 1113,
+      "name": "tts_button1.py",
+      "type": "file"
+    },
+    {
+      "path": "/usr/main.py",
+      "size": 1457,
+      "name": "main.py",
+      "type": "file"
+    },
+    {
+      "path": "/usr/boot.log",
+      "size": 39163,
+      "name": "boot.log",
+      "type": "file"
+    },
+    {
+      "path": "/usr/_ota.py",
+      "size": 325,
+      "name": "_ota.py",
+      "type": "file"
+    },
+    {
+      "path": "/usr/_ota_ws.py",
+      "size": 218,
+      "name": "_ota_ws.py",
+      "type": "file"
+    },
+    {
+      "path": "/usr/ec800m_ws_client.py",
+      "size": 6699,
+      "name": "ec800m_ws_client.py",
+      "type": "file"
+    },
+    {
+      "path": "/usr/chunk.amr",
+      "size": 0,
+      "name": "chunk.amr",
+      "type": "file"
+    },
+    {
+      "path": "/usr/speak.wav",
+      "size": 42284,
+      "name": "speak.wav",
+      "type": "file"
+    },
+    {
+      "path": "/usr/seg.amr",
+      "size": 513,
+      "name": "seg.amr",
+      "type": "file"
+    },
+    {
+      "path": "/usr/test.amr",
+      "size": 1813,
+      "name": "test.amr",
+      "type": "file"
+    },
+    {
+      "path": "/usr/ec800m_client.py",
+      "size": 29446,
+      "name": "ec800m_client.py",
+      "type": "file"
+    },
+    {
+      "path": "/usr/rec.amr",
+      "size": 6,
+      "name": "rec.amr",
+      "type": "file"
+    },
+    {
+      "path": "/usr/_main.py",
+      "size": 4421,
+      "name": "_main.py",
+      "type": "file"
+    },
+    {
+      "path": "/usr/probe.py",
+      "size": 585,
+      "name": "probe.py",
+      "type": "file"
+    }
+  ]
+}
