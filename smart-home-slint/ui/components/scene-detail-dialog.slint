@@ -71,7 +71,10 @@ export component SceneDetailDialog inherits Rectangle {
                     border-radius: 24px;
                     background: Theme.accent.with-alpha(0.22);
                     Text {
+                        // Rust feeds a Material Icons glyph char here —
+                        // font-family MUST be set or it renders as tofu.
                         text: scene-icon;
+                        font-family: "Material Icons";
                         font-size: 22px;
                         color: Theme.accent;
                         horizontal-alignment: center;

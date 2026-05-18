@@ -3,10 +3,22 @@
 //! Rust (tokio) <→ Slint UI bridge. WebSocket listens for backend
 //! pushes; REST POSTs drive state mutations from UI callbacks.
 
+// Crate-level `dead_code` allow. rustc 1.95.0 hits an ICE in
+// `rustc_passes::dead::check_mod_deathness` (a slice-index panic while
+// rendering the unused-field diagnostic) for `models` / `xiaomi`.
+// Setting the lint to `allow` crate-wide stops the pass from building
+// that diagnostic and sidesteps the compiler bug. Several decoded-but-
+// unsurfaced protocol fields (Scene.color, Cost.rate_yuan_per_kwh,
+// Automation.action_scene_id, LampState.wifi/mqtt) are kept for wire
+// completeness, so an allow is harmless here.
+#![allow(dead_code)]
+
 mod api;
 mod camera;
 mod icons;
 mod models;
+mod mqtt;
+mod xiaomi;
 
 use api::Api;
 use icons::{
@@ -1056,7 +1068,27 @@ fn update_lock_hero_and_aq(ui: &AppWindow, s: &State) {
     }
 }
 
-/// Populate the bottom-nav items model once (contents are static).
+/// Populate the bottom-nav items model **once**, at startup.
+///
+/// IDEMPOTENCY / DUPLICATE-TAB FIX
+/// ------------------------------
+/// The 米家 (Xiaomi) tab is a *fixed* entry in this list, exactly like
+/// every other tab. The earlier (lost) build appended a 米家 nav tab
+/// from inside the Xiaomi `/devices` refresh path, so each poll added
+/// another duplicate tab. The fix is structural: the tab is declared
+/// here, once, and the poll loop (`spawn_xiaomi_poll`) ONLY updates the
+/// `xiaomi-devices` model — it never touches `bottom-nav-items`. There
+/// is therefore exactly one 米家 tab by construction, regardless of how
+/// many times the device list refreshes.
+///
+/// TEAM 4 — MQTT TAB INTEGRATION POINT
+/// ----------------------------------
+/// Add the "MQTT" tab as one more fixed `BottomNavItem` in the vec
+/// below, immediately AFTER the 米家 entry (marked with a comment).
+/// Pick a distinct `id` (e.g. "mqtt"), give it a Material-Icon glyph,
+/// add a matching `if (active-tab == "mqtt")` branch in ui/main.slint,
+/// and drive its own model property — do NOT append it from any poll
+/// loop. That keeps the MQTT tab idempotent for free, same as 米家.
 fn init_bottom_nav(ui: &AppWindow) {
     let items: Vec<BottomNavItem> = vec![
         BottomNavItem {
@@ -1084,6 +1116,23 @@ fn init_bottom_nav(ui: &AppWindow) {
             name: SharedString::from("采集"),
             icon_char: glyph(icon_char("satellite_alt")),
         },
+        // ---- 米家 (Xiaomi) — fixed entry, registered exactly once. ----
+        BottomNavItem {
+            id: SharedString::from("xiaomi"),
+            name: SharedString::from("米家"),
+            icon_char: glyph(icon_char("devices_other_outlined")),
+        },
+        // >>> TEAM 4: insert the "MQTT" BottomNavItem HERE <<<
+        // ---- MQTT — fixed entry, registered exactly once (Team 4). ----
+        // Like the 米家 tab above, this is a static nav item declared
+        // once here. The MQTT discovery loop (`spawn_mqtt_listener`)
+        // only ever updates the `mqtt-*` model properties — it NEVER
+        // touches `bottom-nav-items`, so exactly one MQTT tab exists.
+        BottomNavItem {
+            id: SharedString::from("mqtt"),
+            name: SharedString::from("MQTT"),
+            icon_char: glyph(icon_char("router")),
+        },
         BottomNavItem {
             id: SharedString::from("settings"),
             name: SharedString::from("设置"),
@@ -1091,6 +1140,155 @@ fn init_bottom_nav(ui: &AppWindow) {
         },
     ];
     ui.set_bottom_nav_items(ModelRc::new(VecModel::from(items)));
+}
+
+/// Map a Xiaomi device class to a Material-Icon glyph char.
+fn xiaomi_icon(kind: &str) -> char {
+    match kind {
+        "light" | "lamp" => icon_char("lightbulb_outline"),
+        "tv" => icon_char("tv"),
+        "ac" | "aircon" => icon_char("ac_unit"),
+        "fan" => icon_char("air"),
+        "speaker" | "music" => icon_char("speaker"),
+        "plug" | "outlet" => icon_char("bolt_outlined"),
+        "curtain" | "blind" => icon_char("blinds"),
+        "humi" | "humidifier" => icon_char("water_drop_outlined"),
+        _ => icon_char("devices_other_outlined"),
+    }
+}
+
+/// Convert bridge devices into the Slint model rows.
+fn xiaomi_rows(devices: &[xiaomi::XiaomiDevice]) -> Vec<XiaomiDeviceData> {
+    devices
+        .iter()
+        .map(|d| XiaomiDeviceData {
+            did: SharedString::from(d.did.as_str()),
+            name: SharedString::from(if d.name.is_empty() {
+                d.did.as_str()
+            } else {
+                d.name.as_str()
+            }),
+            icon: glyph(xiaomi_icon(&d.kind)),
+            is_on: d.on,
+            value_label: SharedString::from(
+                d.value_label.as_deref().unwrap_or(""),
+            ),
+            remote: d.remote || d.kind == "tv",
+        })
+        .collect()
+}
+
+/// Spawn the 米家 device-refresh loop.
+///
+/// Polls the Xiaomi bridge `/devices` every 5s and pushes the result
+/// into the `xiaomi-devices` model. CRITICAL: this loop only ever
+/// writes the device model + the `xiaomi-bridge-online` flag — it must
+/// never append a nav tab. The 米家 tab is fixed (see `init_bottom_nav`).
+fn spawn_xiaomi_poll(
+    rt: &tokio::runtime::Runtime,
+    mi: xiaomi::Xiaomi,
+    ui_weak: Weak<AppWindow>,
+) {
+    rt.spawn(async move {
+        loop {
+            match mi.list_devices().await {
+                Ok(devices) => {
+                    tracing::debug!("xiaomi poll: {} device(s)", devices.len());
+                    let rows = xiaomi_rows(&devices);
+                    let ui_weak = ui_weak.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = ui_weak.upgrade() {
+                            ui.set_xiaomi_devices(ModelRc::new(VecModel::from(rows)));
+                            ui.set_xiaomi_bridge_online(true);
+                        }
+                    });
+                }
+                Err(e) => {
+                    tracing::warn!("xiaomi /devices refresh: {}", e);
+                    let ui_weak = ui_weak.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = ui_weak.upgrade() {
+                            ui.set_xiaomi_bridge_online(false);
+                        }
+                    });
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    });
+}
+
+/// Map `mqtt::ConnStatus` to the string the MQTT page expects
+/// ("connecting" / "online" / "offline").
+fn mqtt_status_str(s: mqtt::ConnStatus) -> &'static str {
+    match s {
+        mqtt::ConnStatus::Connecting => "connecting",
+        mqtt::ConnStatus::Online => "online",
+        mqtt::ConnStatus::Offline => "offline",
+    }
+}
+
+/// Convert discovered DSLamps into the Slint model rows.
+fn mqtt_rows(lamps: &[mqtt::Lamp]) -> Vec<MqttLampData> {
+    lamps
+        .iter()
+        .map(|l| MqttLampData {
+            suffix: SharedString::from(l.suffix.as_str()),
+            name: SharedString::from(if l.state.name.is_empty() {
+                format!("DSLamp-{}", l.suffix)
+            } else {
+                l.state.name.clone()
+            }),
+            online: l.state.online,
+            power: l.state.power,
+            brightness: l.state.brightness as f32,
+            effect: SharedString::from(l.state.effect.as_str()),
+            color_r: l.state.color[0] as i32,
+            color_g: l.state.color[1] as i32,
+            color_b: l.state.color[2] as i32,
+        })
+        .collect()
+}
+
+/// Push the current MQTT broker status + lamp list into the UI model.
+/// Called from the listener loop on every change signal. CRITICAL:
+/// this only writes the `mqtt-*` model properties — it must never
+/// append a nav tab. The MQTT tab is fixed (see `init_bottom_nav`).
+fn refresh_mqtt_ui(client: &mqtt::Mqtt, ui_weak: Weak<AppWindow>) {
+    let status = mqtt_status_str(client.status());
+    let rows = mqtt_rows(&client.lamps());
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_mqtt_broker_status(SharedString::from(status));
+            ui.set_mqtt_lamps(ModelRc::new(VecModel::from(rows)));
+        }
+    });
+}
+
+/// Spawn the MQTT listener loop.
+///
+/// Runs `mqtt::Mqtt::run_listener` (broker connect + `lamp/+/state`
+/// subscription + auto-reconnect) on the tokio runtime, and forwards
+/// every change signal into a UI refresh. Mirrors `spawn_xiaomi_poll`:
+/// it only updates the `mqtt-lamps` / `mqtt-broker-status` model — it
+/// never appends a nav tab.
+fn spawn_mqtt_listener(
+    rt: &tokio::runtime::Runtime,
+    client: mqtt::Mqtt,
+    ui_weak: Weak<AppWindow>,
+) {
+    let (tx, mut rx) = mpsc::channel::<()>(16);
+    // Listener task: drives the broker connection.
+    {
+        let client = client.clone();
+        rt.spawn(async move { client.run_listener(tx).await });
+    }
+    // UI-refresh task: re-renders the MQTT page on every change signal.
+    rt.spawn(async move {
+        while rx.recv().await.is_some() {
+            refresh_mqtt_ui(&client, ui_weak.clone());
+        }
+    });
 }
 
 fn main() -> anyhow::Result<()> {
@@ -1116,6 +1314,12 @@ fn main() -> anyhow::Result<()> {
     init_bottom_nav(&ui);
     update_lock_palette(&ui);
     let api = Arc::new(Api::new(&base));
+    // Xiaomi (米家) bridge client — reads XIAOMI_BRIDGE_URL, default :8088.
+    let xiaomi_client = xiaomi::Xiaomi::from_env();
+    // MQTT client (Team 4) — reads MQTT_BROKER, default 192.168.3.193:1883.
+    // Controls DSLamp devices over the JSON command/state protocol.
+    let mqtt_client = mqtt::Mqtt::from_env();
+    ui.set_mqtt_broker_address(SharedString::from(mqtt_client.broker()));
     // Tracks the id of the last activity we surfaced as a banner; used
     // to detect "new event" deltas across state fetches.
     let last_activity_id: Arc<Mutex<i64>> = Arc::new(Mutex::new(0));
@@ -1357,6 +1561,217 @@ fn main() -> anyhow::Result<()> {
                     .await
                 {
                     tracing::warn!("timer {}: {}", device_id, e);
+                }
+            });
+        });
+    }
+
+    // 米家: toggle a Xiaomi device on/off. Optimistic — the next poll
+    // (`spawn_xiaomi_poll`) corrects any drift in ~5s.
+    {
+        let mi = xiaomi_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        let last_interaction = last_interaction.clone();
+        ui.on_xiaomi_toggled(move |did| {
+            *last_interaction.lock().unwrap() = Instant::now();
+            // Flip the UI row immediately for instant feedback.
+            let mut want_on = true;
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(model) = ui
+                    .get_xiaomi_devices()
+                    .as_any()
+                    .downcast_ref::<VecModel<XiaomiDeviceData>>()
+                {
+                    for i in 0..model.row_count() {
+                        if let Some(mut row) = model.row_data(i) {
+                            if row.did.as_str() == did.as_str() {
+                                row.is_on = !row.is_on;
+                                want_on = row.is_on;
+                                model.set_row_data(i, row);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let mi = mi.clone();
+            let did = did.to_string();
+            h.spawn(async move {
+                if let Err(e) = mi.toggle(&did, want_on).await {
+                    tracing::warn!("xiaomi toggle {}: {}", did, e);
+                }
+            });
+        });
+    }
+    // 米家: TV-remote-style key for a remote-capable Xiaomi device.
+    {
+        let mi = xiaomi_client.clone();
+        let h = rt_handle.clone();
+        let last_interaction = last_interaction.clone();
+        ui.on_xiaomi_remote_key(move |did, key| {
+            *last_interaction.lock().unwrap() = Instant::now();
+            let mi = mi.clone();
+            let did = did.to_string();
+            let key = key.to_string();
+            h.spawn(async move {
+                if let Err(e) = mi.action(&did, &key).await {
+                    tracing::warn!("xiaomi remote {} {}: {}", did, key, e);
+                }
+            });
+        });
+    }
+
+    // ---- MQTT / DSLamp callbacks (Team 4) ----
+    // All four mirror the 米家 toggle pattern: flip the UI row
+    // optimistically for instant feedback, then publish the command.
+    // The device's retained state echo reconciles any drift on the
+    // next `lamp/+/state` push.
+
+    // MQTT: toggle a DSLamp on/off.
+    {
+        let mc = mqtt_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        let last_interaction = last_interaction.clone();
+        ui.on_mqtt_lamp_toggled(move |suffix| {
+            *last_interaction.lock().unwrap() = Instant::now();
+            let mut want_on = true;
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(model) = ui
+                    .get_mqtt_lamps()
+                    .as_any()
+                    .downcast_ref::<VecModel<MqttLampData>>()
+                {
+                    for i in 0..model.row_count() {
+                        if let Some(mut row) = model.row_data(i) {
+                            if row.suffix.as_str() == suffix.as_str() {
+                                row.power = !row.power;
+                                want_on = row.power;
+                                model.set_row_data(i, row);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let mc = mc.clone();
+            let suffix = suffix.to_string();
+            h.spawn(async move {
+                if let Err(e) = mc.set_power(&suffix, want_on).await {
+                    tracing::warn!("mqtt lamp {} power: {}", suffix, e);
+                }
+            });
+        });
+    }
+    // MQTT: set a DSLamp's brightness (0..1).
+    {
+        let mc = mqtt_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        let last_interaction = last_interaction.clone();
+        ui.on_mqtt_lamp_brightness(move |suffix, b| {
+            *last_interaction.lock().unwrap() = Instant::now();
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(model) = ui
+                    .get_mqtt_lamps()
+                    .as_any()
+                    .downcast_ref::<VecModel<MqttLampData>>()
+                {
+                    for i in 0..model.row_count() {
+                        if let Some(mut row) = model.row_data(i) {
+                            if row.suffix.as_str() == suffix.as_str() {
+                                row.brightness = b;
+                                model.set_row_data(i, row);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let mc = mc.clone();
+            let suffix = suffix.to_string();
+            h.spawn(async move {
+                if let Err(e) = mc.set_brightness(&suffix, b as f64).await {
+                    tracing::warn!("mqtt lamp {} brightness: {}", suffix, e);
+                }
+            });
+        });
+    }
+    // MQTT: set a DSLamp's light effect.
+    {
+        let mc = mqtt_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        let last_interaction = last_interaction.clone();
+        ui.on_mqtt_lamp_effect(move |suffix, effect| {
+            *last_interaction.lock().unwrap() = Instant::now();
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(model) = ui
+                    .get_mqtt_lamps()
+                    .as_any()
+                    .downcast_ref::<VecModel<MqttLampData>>()
+                {
+                    for i in 0..model.row_count() {
+                        if let Some(mut row) = model.row_data(i) {
+                            if row.suffix.as_str() == suffix.as_str() {
+                                row.effect = effect.clone();
+                                model.set_row_data(i, row);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let mc = mc.clone();
+            let suffix = suffix.to_string();
+            let effect = effect.to_string();
+            h.spawn(async move {
+                if let Err(e) = mc.set_effect(&suffix, &effect).await {
+                    tracing::warn!("mqtt lamp {} effect {}: {}", suffix, effect, e);
+                }
+            });
+        });
+    }
+    // MQTT: set a DSLamp's static colour.
+    {
+        let mc = mqtt_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        let last_interaction = last_interaction.clone();
+        ui.on_mqtt_lamp_color(move |suffix, r, g, b| {
+            *last_interaction.lock().unwrap() = Instant::now();
+            // Clamp the int channels into the 0..=255 u8 range.
+            let rgb: [u8; 3] = [
+                r.clamp(0, 255) as u8,
+                g.clamp(0, 255) as u8,
+                b.clamp(0, 255) as u8,
+            ];
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(model) = ui
+                    .get_mqtt_lamps()
+                    .as_any()
+                    .downcast_ref::<VecModel<MqttLampData>>()
+                {
+                    for i in 0..model.row_count() {
+                        if let Some(mut row) = model.row_data(i) {
+                            if row.suffix.as_str() == suffix.as_str() {
+                                row.color_r = rgb[0] as i32;
+                                row.color_g = rgb[1] as i32;
+                                row.color_b = rgb[2] as i32;
+                                row.effect = SharedString::from("static");
+                                model.set_row_data(i, row);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let mc = mc.clone();
+            let suffix = suffix.to_string();
+            h.spawn(async move {
+                if let Err(e) = mc.set_color(&suffix, rgb).await {
+                    tracing::warn!("mqtt lamp {} color: {}", suffix, e);
                 }
             });
         });
@@ -1874,6 +2289,15 @@ fn main() -> anyhow::Result<()> {
         let tx = tx.clone();
         rt.spawn(async move { api.ws_loop(tx).await });
     }
+
+    // 米家 device-refresh loop. Updates only the `xiaomi-devices` model
+    // — never the bottom-nav (the 米家 tab is fixed in init_bottom_nav).
+    spawn_xiaomi_poll(&rt, xiaomi_client.clone(), ui.as_weak());
+
+    // MQTT/DSLamp listener loop. Updates only the `mqtt-lamps` /
+    // `mqtt-broker-status` model — never the bottom-nav (the MQTT tab
+    // is fixed in init_bottom_nav).
+    spawn_mqtt_listener(&rt, mqtt_client.clone(), ui.as_weak());
 
     // Main state fetch loop (triggered by WS pushes)
     {

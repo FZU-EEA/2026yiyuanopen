@@ -62,6 +62,9 @@ export component RoomRow inherits Rectangle {
             font-weight: active ? 600 : 500;
             color: active ? Theme.text1 : Theme.text4;
             vertical-alignment: center;
+            // Long room names must not overflow the row and shove the
+            // on-count badge off the right edge.
+            overflow: elide;
             animate color { duration: Theme.motion-mid; }
         }
 

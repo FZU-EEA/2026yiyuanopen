@@ -35,10 +35,14 @@ component ModeTile inherits Rectangle {
         alignment: center;
         spacing: 4px;
         Text {
+            // `icon` holds a Material Icons glyph char — render with
+            // the icon font so it never falls back to a tofu box.
             text: icon;
+            font-family: "Material Icons";
             font-size: 22px;
             color: active ? accent : Theme.text2;
             horizontal-alignment: center;
+            vertical-alignment: center;
         }
         Text {
             text: label;
@@ -137,7 +141,7 @@ export component SecurityPage inherits Rectangle {
             ModeTile {
                 horizontal-stretch: 1;
                 label: "撤防";
-                icon: "🔓";
+                icon: "\u{e898}";   // lock_open
                 accent: Theme.text3;
                 active: security-mode == "disarm";
                 clicked => { root.mode-selected("disarm"); }
@@ -145,7 +149,7 @@ export component SecurityPage inherits Rectangle {
             ModeTile {
                 horizontal-stretch: 1;
                 label: "在家";
-                icon: "🏠";
+                icon: "\u{e88a}";   // home
                 accent: Theme.green;
                 active: security-mode == "home";
                 clicked => { root.mode-selected("home"); }
@@ -153,7 +157,7 @@ export component SecurityPage inherits Rectangle {
             ModeTile {
                 horizontal-stretch: 1;
                 label: "离家";
-                icon: "🚶";
+                icon: "\u{e554}";   // directions_walk
                 accent: Theme.warm;
                 active: security-mode == "away";
                 clicked => { root.mode-selected("away"); }
@@ -161,7 +165,7 @@ export component SecurityPage inherits Rectangle {
             ModeTile {
                 horizontal-stretch: 1;
                 label: "睡眠";
-                icon: "🌙";
+                icon: "\u{ea19}";   // bedtime
                 accent: Theme.purple;
                 active: security-mode == "sleep";
                 clicked => { root.mode-selected("sleep"); }

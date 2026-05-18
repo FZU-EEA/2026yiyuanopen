@@ -32,6 +32,8 @@ import { LockScreen, WeatherDayData } from "components/lock-screen.slint";
 import { DoorbellOverlay } from "components/doorbell-overlay.slint";
 import { BottomNavBar, BottomNavItem } from "components/bottom-nav-bar.slint";
 import { AqAdviceBar } from "components/aq-advice-bar.slint";
+import { XiaomiPage, XiaomiDeviceData } from "components/xiaomi-page.slint";
+import { MqttPage, MqttLampData } from "components/mqtt-page.slint";
 
 // =============================================================
 // Data structures exported to Rust
@@ -289,6 +291,23 @@ export component AppWindow inherits Window {
     // Bottom-nav items (Rust injects the glyph chars).
     in property <[BottomNavItem]> bottom-nav-items: [];
 
+    // ==== 米家 (Xiaomi / MIoT) tab state ====
+    // Devices come from the local Xiaomi bridge via src/xiaomi.rs. The
+    // 米家 nav tab itself is a FIXED entry registered once at startup in
+    // main::init_bottom_nav — it is never appended per refresh, so no
+    // duplicate tabs can accumulate.
+    in property <[XiaomiDeviceData]> xiaomi-devices: [];
+    in property <bool> xiaomi-bridge-online: false;
+
+    // ==== MQTT tab state (Team 4) ====
+    // DSLamp devices discovered via the MQTT broker (src/mqtt.rs). The
+    // MQTT nav tab is a FIXED entry registered once at startup in
+    // main::init_bottom_nav — never appended per refresh.
+    // `mqtt-broker-status` is "connecting" / "online" / "offline".
+    in property <[MqttLampData]> mqtt-lamps: [];
+    in property <string> mqtt-broker-status: "connecting";
+    in property <string> mqtt-broker-address: "";
+
     // ==== Callbacks ====
     callback device-toggled(string);
     callback scene-activated(string);
@@ -297,6 +316,13 @@ export component AppWindow inherits Window {
     callback music-toggle();
     callback tab-changed(string);
     callback automation-toggled(string);
+    callback xiaomi-toggled(string /*did*/);
+    callback xiaomi-remote-key(string /*did*/, string /*key*/);
+    // MQTT / DSLamp callbacks (Team 4).
+    callback mqtt-lamp-toggled(string /*suffix*/);
+    callback mqtt-lamp-brightness(string /*suffix*/, float /*0..1*/);
+    callback mqtt-lamp-effect(string /*suffix*/, string /*effect*/);
+    callback mqtt-lamp-color(string /*suffix*/, int /*r*/, int /*g*/, int /*b*/);
     callback schedule-timer(string /*device_id*/, string /*action*/, int /*seconds*/);
     callback open-scene-detail(string /*scene_id*/);
     callback open-timer-sheet(string /*device_id*/);
@@ -1000,6 +1026,43 @@ export component AppWindow inherits Window {
 
                 // Filler keeps the two cards anchored at top of the tab.
                 Rectangle { vertical-stretch: 1; background: transparent; }
+            }
+
+            // ============ 米家 (XIAOMI) TAB ============
+            if (active-tab == "xiaomi") : Rectangle {
+                property <float> mount-t: 0;
+                init => { mount-t = 1; }
+                animate mount-t { duration: 220ms; easing: ease-out; }
+                opacity: mount-t;
+                vertical-stretch: 1;
+
+                XiaomiPage {
+                    vertical-stretch: 1;
+                    devices: xiaomi-devices;
+                    bridge-online: xiaomi-bridge-online;
+                    toggled(d) => { root.xiaomi-toggled(d); }
+                    remote-key(d, k) => { root.xiaomi-remote-key(d, k); }
+                }
+            }
+
+            // ============ MQTT TAB (Team 4) ============
+            if (active-tab == "mqtt") : Rectangle {
+                property <float> mount-t: 0;
+                init => { mount-t = 1; }
+                animate mount-t { duration: 220ms; easing: ease-out; }
+                opacity: mount-t;
+                vertical-stretch: 1;
+
+                MqttPage {
+                    vertical-stretch: 1;
+                    lamps: mqtt-lamps;
+                    broker-status: mqtt-broker-status;
+                    broker-address: mqtt-broker-address;
+                    toggled(s) => { root.mqtt-lamp-toggled(s); }
+                    brightness-changed(s, b) => { root.mqtt-lamp-brightness(s, b); }
+                    effect-set(s, e) => { root.mqtt-lamp-effect(s, e); }
+                    color-set(s, r, g, b) => { root.mqtt-lamp-color(s, r, g, b); }
+                }
             }
 
             // ============ SETTINGS TAB ============

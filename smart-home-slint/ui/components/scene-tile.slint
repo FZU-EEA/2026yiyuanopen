@@ -47,6 +47,8 @@ export component SceneTile inherits Rectangle {
             font-weight: 600;
             color: active ? white : Theme.text2;
             horizontal-alignment: center;
+            // Keep long scene names on one line inside the narrow tile.
+            overflow: elide;
             animate color { duration: Theme.motion-fast; }
         }
     }

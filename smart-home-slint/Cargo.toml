@@ -27,6 +27,11 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # bytes crate is already an indirect dep via reqwest; used explicitly
 # in the MJPEG parser to slice frame chunks without extra copies.
 bytes = "1"
+# MQTT client for the DSLamp / "MQTT" tab (Team 4). Pure-Rust, tokio-
+# native async client; no C deps, integrates with the existing
+# multi-thread tokio runtime. `url` feature is NOT needed — we build
+# MqttOptions directly from host:port.
+rumqttc = "0.24"
 
 [build-dependencies]
 slint-build = "1.8"

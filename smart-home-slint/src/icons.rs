@@ -93,6 +93,10 @@ pub fn icon_char(name: &str) -> char {
         "bluetooth" => '\u{e0e4}',
         "bluetooth_disabled" => '\u{e0e7}',
         "signal_cellular_4_bar" => '\u{e5a6}',
+        // ----- MQTT tab (Team 4) -----
+        // `router` — antenna/broker glyph for the MQTT bottom-nav tab.
+        "router" => '\u{e328}',
+        "wifi_tethering" => '\u{e1e9}',
 
         // ----- Weather (forecast chips on lock/briefing) -----
         "wb_sunny_outlined" => '\u{f4bc}',
@@ -108,6 +112,39 @@ pub fn icon_char(name: &str) -> char {
         "mic_none" => '\u{e3ca}',
         "power_settings_new" => '\u{e8ac}',
         "schedule_outlined" => '\u{ef94}',
+
+        // ----- UI-chrome glyphs used by .slint components (Team UI fix)
+        // These are the _filled_ Material Icons variants embedded
+        // directly as `\u{...}` literals in the .slint files (device
+        // card buttons, TV/AC dialogs, doorbell overlay, energy cards).
+        // All verified present in assets/MaterialIcons-Regular.otf.
+        "schedule" => '\u{e8b5}',              // device-card timer button
+        "more_horiz" => '\u{e5d3}',            // device-card details button
+        "keyboard_arrow_up" => '\u{e316}',     // d-pad up (xiaomi / tv remote)
+        "keyboard_arrow_down" => '\u{e313}',   // d-pad down
+        "keyboard_arrow_left" => '\u{e314}',   // d-pad left
+        "keyboard_arrow_right" => '\u{e315}',  // d-pad right
+        "arrow_back" => '\u{e5c4}',            // tv-remote back key
+        "tv_filled" => '\u{e333}',             // tv-remote header icon
+        "home_filled" => '\u{e88a}',           // tv-remote home key
+        "volume_off" => '\u{e04f}',            // tv-remote mute key
+        "menu" => '\u{e5d2}',                  // tv-remote menu key
+        "skip_previous_filled" => '\u{e045}',  // tv-remote prev key
+        "skip_next_filled" => '\u{e044}',      // tv-remote next key
+        "ac_unit_filled" => '\u{e037}',        // ac-panel header icon
+        "thermostat_filled" => '\u{e1ff}',     // ac-panel room-temp row
+        "water_drop" => '\u{e798}',            // ac-panel humidity row
+        "videocam_off" => '\u{e04c}',          // camera/doorbell offline
+        "notifications_active" => '\u{e7f7}',  // doorbell overlay header
+        "call" => '\u{e0b0}',                  // doorbell answer button
+        "lock_open" => '\u{e898}',             // doorbell unlock button
+        "bolt_filled" => '\u{ea0b}',           // energy realtime-power card
+        "payments_filled" => '\u{ef63}',       // energy cost card
+        "eco_filled" => '\u{ea35}',            // energy CO2 card
+        "device_unknown_filled" => '\u{e1ca}', // device-card default icon
+        "lock_open_filled" => '\u{e898}',      // security "撤防" mode tile
+        "directions_walk_filled" => '\u{e554}',// security "离家" mode tile
+        "bedtime" => '\u{ea19}',               // security "睡眠" mode tile
 
         _ => '\u{f107}', // home_outlined fallback
     }

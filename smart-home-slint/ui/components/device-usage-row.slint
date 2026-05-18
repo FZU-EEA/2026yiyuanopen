@@ -30,7 +30,10 @@ export component DeviceUsageRow inherits Rectangle {
             border-radius: 10px;
             background: Theme.teal.with-alpha(0.15);
             Text {
+                // Rust feeds a Material Icons glyph char (glyph(dev_icon))
+                // — font-family MUST be set or it renders as tofu.
                 text: icon;
+                font-family: "Material Icons";
                 font-size: 16px;
                 color: Theme.teal;
                 horizontal-alignment: center;

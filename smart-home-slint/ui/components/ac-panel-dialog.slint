@@ -88,7 +88,9 @@ export component AcPanelDialog inherits Rectangle {
                     border-radius: 22px;
                     background: Theme.accent;
                     Text {
-                        text: "❄";
+                        // `ac_unit` glyph (was literal "❄" → tofu)
+                        text: "\u{e037}";
+                        font-family: "Material Icons";
                         font-size: 22px;
                         color: white;
                         horizontal-alignment: center;
@@ -223,7 +225,19 @@ export component AcPanelDialog inherits Rectangle {
                     HorizontalLayout {
                         padding: 12px;
                         alignment: space-between;
-                        Text { text: "🌡 室温"; font-size: 12.5px; color: Theme.text3; vertical-alignment: center; }
+                        HorizontalLayout {
+                            spacing: 5px;
+                            alignment: start;
+                            Text {
+                                // `thermostat` glyph (was "🌡" emoji → tofu)
+                                text: "\u{e1ff}";
+                                font-family: "Material Icons";
+                                font-size: 15px;
+                                color: Theme.text3;
+                                vertical-alignment: center;
+                            }
+                            Text { text: "室温"; font-size: 12.5px; color: Theme.text3; vertical-alignment: center; }
+                        }
                         Text {
                             text: round(room-temp * 10) / 10 + "°C";
                             font-size: 15px;
@@ -243,7 +257,19 @@ export component AcPanelDialog inherits Rectangle {
                     HorizontalLayout {
                         padding: 12px;
                         alignment: space-between;
-                        Text { text: "💧 湿度"; font-size: 12.5px; color: Theme.text3; vertical-alignment: center; }
+                        HorizontalLayout {
+                            spacing: 5px;
+                            alignment: start;
+                            Text {
+                                // `water_drop` glyph (was "💧" emoji → tofu)
+                                text: "\u{e798}";
+                                font-family: "Material Icons";
+                                font-size: 15px;
+                                color: Theme.text3;
+                                vertical-alignment: center;
+                            }
+                            Text { text: "湿度"; font-size: 12.5px; color: Theme.text3; vertical-alignment: center; }
+                        }
                         Text {
                             text: round(room-humidity) + "%";
                             font-size: 15px;
@@ -348,13 +374,24 @@ export component AcPanelDialog inherits Rectangle {
                 animate background, border-color { duration: Theme.motion-mid; }
                 opacity: pow-ta.pressed ? 0.85 : 1.0;
                 animate opacity { duration: 120ms; }
-                Text {
-                    text: device-is-on ? "⏻ 关机" : "⏻ 开机";
-                    font-size: 14px;
-                    font-weight: 700;
-                    color: device-is-on ? Theme.rose : white;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                HorizontalLayout {
+                    spacing: 7px;
+                    alignment: center;
+                    Text {
+                        // `power_settings_new` glyph (was "⏻" → tofu)
+                        text: "\u{e8ac}";
+                        font-family: "Material Icons";
+                        font-size: 17px;
+                        color: device-is-on ? Theme.rose : white;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: device-is-on ? "关机" : "开机";
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: device-is-on ? Theme.rose : white;
+                        vertical-alignment: center;
+                    }
                 }
                 pow-ta := TouchArea {
                     clicked => { root.toggled(); }

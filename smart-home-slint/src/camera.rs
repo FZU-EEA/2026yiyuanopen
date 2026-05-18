@@ -11,7 +11,7 @@
 //! `AtomicBool` for simplicity since ordering is relaxed here).
 
 use image::GenericImageView;
-use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Weak};
+use slint::{Image, Rgba8Pixel, SharedPixelBuffer, Weak};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -83,7 +83,7 @@ async fn fetch_stream(
         .and_then(|h| h.to_str().ok())
         .unwrap_or("")
         .to_string();
-    let boundary = parse_boundary(&ct).unwrap_or_else(|| "--frame".to_string());
+    let _boundary = parse_boundary(&ct).unwrap_or_else(|| "--frame".to_string());
     // Stream bytes through a single growing buffer; we scan for
     // boundaries + JPEG SOI/EOI to carve out frames.
     let mut reader = tokio_util_compat::ReqwestReader::new(resp);
@@ -188,7 +188,6 @@ fn find_jpeg_frame(buf: &[u8]) -> Option<(usize, usize)> {
 // directly; this shim adapts it without pulling a whole compat crate.
 mod tokio_util_compat {
     use bytes::Bytes;
-    use futures_util::StreamExt;
     use reqwest::Response;
     use std::pin::Pin;
     use std::task::{Context, Poll};

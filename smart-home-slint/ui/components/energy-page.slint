@@ -77,7 +77,9 @@ export component EnergyPage inherits Rectangle {
                             border-radius: 16px;
                             background: Theme.purple.with-alpha(0.18);
                             Text {
-                                text: "⚡";
+                                // `bolt` glyph (was "⚡" emoji → tofu)
+                                text: "\u{ea0b}";
+                                font-family: "Material Icons";
                                 font-size: 26px;
                                 color: Theme.purple;
                                 horizontal-alignment: center;
@@ -121,8 +123,11 @@ export component EnergyPage inherits Rectangle {
                             border-radius: 16px;
                             background: Theme.warm.with-alpha(0.18);
                             Text {
-                                text: "💴";
+                                // `payments` glyph (was "💴" emoji → tofu)
+                                text: "\u{ef63}";
+                                font-family: "Material Icons";
                                 font-size: 24px;
+                                color: Theme.warm;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
@@ -164,8 +169,11 @@ export component EnergyPage inherits Rectangle {
                             border-radius: 16px;
                             background: Theme.green.with-alpha(0.18);
                             Text {
-                                text: "🌱";
+                                // `eco` glyph (was "🌱" emoji → tofu)
+                                text: "\u{ea35}";
+                                font-family: "Material Icons";
                                 font-size: 24px;
+                                color: Theme.green;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }

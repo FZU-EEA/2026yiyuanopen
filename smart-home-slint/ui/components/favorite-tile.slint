@@ -53,6 +53,9 @@ export component FavoriteTile inherits Rectangle {
             text: value-text;
             font-size: 10.5px;
             color: Theme.text3;
+            // Value strings can be long ("26°C · 制冷") — keep them on
+            // one line so they never overflow the compact tile.
+            overflow: elide;
         }
     }
 

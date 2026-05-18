@@ -66,6 +66,7 @@ pub struct Scene {
     pub name: String,
     #[serde(default)]
     pub active: bool,
+    #[allow(dead_code)]
     #[serde(default)]
     pub color: Option<u64>,
 }
@@ -166,6 +167,7 @@ pub struct Cost {
     #[serde(rename = "todayKwh")] pub today_kwh: f64,
     #[serde(rename = "todayYuan")] pub today_yuan: f64,
     #[serde(rename = "co2Kg")] pub co2_kg: f64,
+    #[allow(dead_code)]
     #[serde(rename = "rateYuanPerKwh")] pub rate_yuan_per_kwh: f64,
 }
 
@@ -190,6 +192,7 @@ pub struct Automation {
     pub description: String,
     #[serde(default)]
     pub trigger: String,
+    #[allow(dead_code)]
     #[serde(default, rename = "actionSceneId", alias = "action_scene_id")]
     pub action_scene_id: String,
     #[serde(default)]

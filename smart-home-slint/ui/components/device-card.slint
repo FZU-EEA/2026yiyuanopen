@@ -9,7 +9,10 @@ export component DeviceCard inherits Rectangle {
     in property <string> name;
     in property <string> value-label;
     in property <bool> is-on: false;
-    in property <string> icon: "◉";
+    // Material Icons glyph char. Default = `device_unknown` (\u{e1ca});
+    // a literal symbol like "◉" would render as tofu since the icon
+    // box renders with font-family: "Material Icons".
+    in property <string> icon: "\u{e1ca}";
     callback toggled();
     callback timer-pressed();
     callback details-pressed();
@@ -131,8 +134,11 @@ export component DeviceCard inherits Rectangle {
             : rgba(0,0,0,0.05);
         animate background { duration: 150ms; }
         Text {
-            text: "⏱";
-            font-size: 12px;
+            // `schedule` (\u{e8b5}) — clock/timer glyph. Was a literal
+            // "⏱" U+23F1 which the board UI font lacks → tofu box.
+            text: "\u{e8b5}";
+            font-family: "Material Icons";
+            font-size: 15px;
             color: Theme.text2;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -154,8 +160,11 @@ export component DeviceCard inherits Rectangle {
             : rgba(0,0,0,0.05);
         animate background { duration: 150ms; }
         Text {
-            text: "⋯";
-            font-size: 14px;
+            // `more_horiz` (\u{e5d3}). Was a literal "⋯" U+22EF which
+            // the board UI font lacks → tofu box.
+            text: "\u{e5d3}";
+            font-family: "Material Icons";
+            font-size: 16px;
             color: Theme.text2;
             horizontal-alignment: center;
             vertical-alignment: center;

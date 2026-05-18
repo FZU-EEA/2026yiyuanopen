@@ -76,7 +76,10 @@ export component DeviceDetailDialog inherits Rectangle {
                         ? Theme.accent.with-alpha(0.24)
                         : rgba(0,0,0,0.05);
                     Text {
+                        // Rust feeds a Material Icons glyph char here —
+                        // font-family MUST be set or it renders as tofu.
                         text: device-icon;
+                        font-family: "Material Icons";
                         font-size: 26px;
                         color: device-is-on ? Theme.accent : Theme.text2;
                         horizontal-alignment: center;
@@ -99,6 +102,7 @@ export component DeviceDetailDialog inherits Rectangle {
                             + device-type-label;
                         font-size: 12.5px;
                         color: Theme.text3;
+                        overflow: elide;
                     }
                 }
                 close-btn := Rectangle {
@@ -200,13 +204,24 @@ export component DeviceDetailDialog inherits Rectangle {
                     }
                     opacity: power-ta.pressed ? 0.82 : 1.0;
                     animate opacity { duration: 120ms; }
-                    Text {
-                        text: device-is-on ? "⏻ 关闭电源" : "⏻ 开启电源";
-                        font-size: 15px;
-                        font-weight: 700;
-                        color: device-is-on ? Theme.rose : Theme.accent;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    HorizontalLayout {
+                        spacing: 7px;
+                        alignment: center;
+                        Text {
+                            // `power_settings_new` glyph (was "⏻" → tofu)
+                            text: "\u{e8ac}";
+                            font-family: "Material Icons";
+                            font-size: 18px;
+                            color: device-is-on ? Theme.rose : Theme.accent;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: device-is-on ? "关闭电源" : "开启电源";
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: device-is-on ? Theme.rose : Theme.accent;
+                            vertical-alignment: center;
+                        }
                     }
                     power-ta := TouchArea {
                         clicked => { root.toggled(); }

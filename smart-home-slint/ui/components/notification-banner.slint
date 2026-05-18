@@ -44,7 +44,11 @@ export component NotificationBanner inherits Rectangle {
             border-radius: 12px;
             background: accent.with-alpha(0.18);
             Text {
+                // Rust feeds a Material Icons glyph char here (see
+                // main.rs set_banner_icon_emoji → glyph(activity_icon)).
+                // The font-family MUST be set or it renders as tofu.
                 text: icon-emoji;
+                font-family: "Material Icons";
                 font-size: 18px;
                 color: accent;
                 horizontal-alignment: center;

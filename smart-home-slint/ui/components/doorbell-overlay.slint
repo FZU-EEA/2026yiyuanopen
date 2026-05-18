@@ -61,8 +61,11 @@ export component DoorbellOverlay inherits Rectangle {
                     border-radius: 12px;
                     background: Theme.accent.with-alpha(0.22);
                     Text {
-                        text: "🔔";
+                        // `notifications_active` glyph (was "🔔" → tofu)
+                        text: "\u{e7f7}";
+                        font-family: "Material Icons";
                         font-size: 20px;
+                        color: Theme.accent;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
@@ -109,7 +112,9 @@ export component DoorbellOverlay inherits Rectangle {
                     alignment: center;
                     spacing: 8px;
                     Text {
-                        text: "📷";
+                        // `videocam_off` glyph (was "📷" emoji → tofu)
+                        text: "\u{e04c}";
+                        font-family: "Material Icons";
                         font-size: 48px;
                         horizontal-alignment: center;
                         color: Theme.text4;
@@ -144,8 +149,11 @@ export component DoorbellOverlay inherits Rectangle {
                     alignment: center;
                     spacing: 8px;
                     Text {
-                        text: "📞";
+                        // `call` glyph (was "📞" emoji → tofu)
+                        text: "\u{e0b0}";
+                        font-family: "Material Icons";
                         font-size: 18px;
+                        color: Theme.text1;
                         vertical-alignment: center;
                     }
                     Text {
@@ -173,8 +181,11 @@ export component DoorbellOverlay inherits Rectangle {
                     alignment: center;
                     spacing: 8px;
                     Text {
-                        text: "🔓";
+                        // `lock_open` glyph (was "🔓" emoji → tofu)
+                        text: "\u{e898}";
+                        font-family: "Material Icons";
                         font-size: 18px;
+                        color: white;
                         vertical-alignment: center;
                     }
                     Text {

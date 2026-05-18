@@ -21,10 +21,14 @@ component RemoteKey inherits Rectangle {
         padding: 4px;
         alignment: center;
         spacing: 6px;
+        // `icon` holds a Material Icons glyph char — render with the
+        // icon font so it never falls back to a tofu box.
         if (icon != "") : Text {
             text: icon;
-            font-size: 18px;
+            font-family: "Material Icons";
+            font-size: 20px;
             color: accent;
+            horizontal-alignment: center;
             vertical-alignment: center;
         }
         if (label != "") : Text {
@@ -95,8 +99,11 @@ export component TvRemoteDialog inherits Rectangle {
                     border-radius: 22px;
                     background: Theme.accent.with-alpha(0.22);
                     Text {
-                        text: "📺";
-                        font-size: 20px;
+                        // `tv` glyph (was literal "📺" emoji → tofu)
+                        text: "\u{e333}";
+                        font-family: "Material Icons";
+                        font-size: 22px;
+                        color: Theme.accent;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
@@ -146,7 +153,7 @@ export component TvRemoteDialog inherits Rectangle {
                 RemoteKey {
                     horizontal-stretch: 1;
                     tile-height: 56px;
-                    icon: "⏻";
+                    icon: "\u{e8ac}";
                     label: device-is-on ? "关机" : "开机";
                     accent: device-is-on ? Theme.rose : Theme.accent;
                     clicked => { root.command("key_power"); }
@@ -154,14 +161,14 @@ export component TvRemoteDialog inherits Rectangle {
                 RemoteKey {
                     horizontal-stretch: 1;
                     tile-height: 56px;
-                    icon: "⌂";
+                    icon: "\u{e88a}";
                     label: "主页";
                     clicked => { root.command("key_home"); }
                 }
                 RemoteKey {
                     horizontal-stretch: 1;
                     tile-height: 56px;
-                    icon: "←";
+                    icon: "\u{e5c4}";
                     label: "返回";
                     clicked => { root.command("key_back"); }
                 }
@@ -182,7 +189,7 @@ export component TvRemoteDialog inherits Rectangle {
                             width: 70px;
                             tile-height: 60px;
                             label: "";
-                            icon: "▲";
+                            icon: "\u{e316}";
                             clicked => { root.command("key_up"); }
                         }
                         Rectangle { width: 70px; height: 60px; }
@@ -193,7 +200,7 @@ export component TvRemoteDialog inherits Rectangle {
                             width: 70px;
                             tile-height: 60px;
                             label: "";
-                            icon: "◀";
+                            icon: "\u{e314}";
                             clicked => { root.command("key_left"); }
                         }
                         RemoteKey {
@@ -207,7 +214,7 @@ export component TvRemoteDialog inherits Rectangle {
                             width: 70px;
                             tile-height: 60px;
                             label: "";
-                            icon: "▶";
+                            icon: "\u{e315}";
                             clicked => { root.command("key_right"); }
                         }
                     }
@@ -218,7 +225,7 @@ export component TvRemoteDialog inherits Rectangle {
                             width: 70px;
                             tile-height: 60px;
                             label: "";
-                            icon: "▼";
+                            icon: "\u{e313}";
                             clicked => { root.command("key_down"); }
                         }
                         Rectangle { width: 70px; height: 60px; }
@@ -262,12 +269,14 @@ export component TvRemoteDialog inherits Rectangle {
                     }
                     RemoteKey {
                         tile-height: 44px;
-                        label: "🔇 静音";
+                        icon: "\u{e04f}";   // volume_off
+                        label: "静音";
                         clicked => { root.command("key_mute"); }
                     }
                     RemoteKey {
                         tile-height: 44px;
-                        label: "≡ 菜单";
+                        icon: "\u{e5d2}";   // menu
+                        label: "菜单";
                         clicked => { root.command("key_menu"); }
                     }
                 }
@@ -296,9 +305,9 @@ export component TvRemoteDialog inherits Rectangle {
                 }
                 HorizontalLayout {
                     spacing: 6px;
-                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "◀"; clicked => { root.command("key_prev"); } }
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; icon: "\u{e045}"; clicked => { root.command("key_prev"); } }
                     RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "0"; clicked => { root.command("key_0"); } }
-                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "▶"; clicked => { root.command("key_next"); } }
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; icon: "\u{e044}"; clicked => { root.command("key_next"); } }
                 }
             }
         }
