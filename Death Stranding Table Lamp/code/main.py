@@ -16,12 +16,17 @@ PINS = (0, 1, 2, 21, 22)              # XIAO ESP32-C6: D0 D1 D2 D3 D4
 DEFAULT_BRIGHTNESS = 0.3
 LED_ORDER = "RGB"                      # 实测此灯带为 RGB 顺序; 可选: GRB/RGB/BGR/GBR/BRG/RBG
 
-MQTT_BROKER = "broker.hivemq.com"
+MQTT_BROKER = "192.168.3.193"          # WSL2 Mosquitto broker on the LAN
 MQTT_PORT = 1883
 
+# Default Wi-Fi network. Used when no wifi.json has been provisioned
+# over BLE, so the lamp joins the network straight after flashing.
+DEFAULT_WIFI_SSID = "watermelon_2.4G"
+DEFAULT_WIFI_PASSWORD = "watermelon"
+
 WIFI_FILE = "wifi.json"
-WIFI_TIMEOUT = 12
-WIFI_RETRY = 30
+WIFI_TIMEOUT = 20
+WIFI_RETRY = 15
 MQTT_RETRY = 10
 FRAME_MS = 30
 # =======================================
@@ -42,6 +47,17 @@ _ORDER_MAP = {
 neopixel.NeoPixel.ORDER = _ORDER_MAP[LED_ORDER]
 strips = [neopixel.NeoPixel(Pin(p), NUM_LEDS) for p in PINS]
 boot_btn = Pin(9, Pin.IN, Pin.PULL_UP)
+
+# XIAO ESP32-C6 RF antenna switch — route RF to the onboard ceramic
+# antenna. Out of reset the RF switch is undefined, leaving Wi-Fi weak
+# and association flaky/timeout-prone; this is the documented Seeed fix.
+try:
+    Pin(3, Pin.OUT).value(0)      # enable the RF switch control
+    time.sleep_ms(100)
+    Pin(14, Pin.OUT).value(0)     # 0 = onboard antenna, 1 = external U.FL
+    print("antenna: onboard")
+except Exception as _e:
+    print("antenna init:", _e)
 
 lamp = {
     "power": False,
@@ -110,6 +126,11 @@ def load_wifi():
         with open(WIFI_FILE) as f:
             return json.load(f)
     except:
+        # No BLE-provisioned creds — fall back to the compiled-in
+        # default network so the lamp connects right after flashing.
+        if DEFAULT_WIFI_SSID:
+            return {"ssid": DEFAULT_WIFI_SSID,
+                    "password": DEFAULT_WIFI_PASSWORD}
         return None
 
 def save_wifi(ssid, password):
@@ -165,6 +186,13 @@ def wifi_tick():
         return
     try:
         wlan.active(True)
+        # Disable Wi-Fi power-save — the default power-save mode makes
+        # association on the ESP32-C6 flaky/timeout-prone, especially
+        # with BLE advertising sharing the 2.4 GHz radio.
+        try:
+            wlan.config(pm=0)
+        except Exception:
+            pass
         print("Wi-Fi connecting:", creds["ssid"])
         wlan.connect(creds["ssid"], creds.get("password", ""))
         wifi_state = _WIFI_CONNECTING
