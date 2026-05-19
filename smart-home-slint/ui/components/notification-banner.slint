@@ -2,10 +2,10 @@ import { Theme } from "../theme.slint";
 
 // Dynamic Island-style notification.
 //
-// The black pill is ALWAYS present: a compact idle capsule when no
-// notification is up, springing open into the full island when Rust
-// sets `visible-flag` (and auto-collapsing when the 4 s Rust timer
-// clears it). Swipe up on the open island to dismiss it early.
+// Hidden entirely when idle. When Rust sets `visible-flag` the black
+// pill springs open from a compact capsule into the full island, and
+// fades out again when the 4 s Rust timer clears the flag. Swipe up
+// on the open island to dismiss it early.
 //
 // This component fills its parent transparently — only the centered
 // `island` pill is drawn, so the surrounding area stays click-through.
@@ -29,16 +29,21 @@ export component NotificationBanner inherits Rectangle {
         border-radius: self.height / 2;
         background: #0b0b0c;
         clip: true;
-
-        drop-shadow-blur: 24px;
-        drop-shadow-color: rgba(0, 0, 0, 0.5);
-        drop-shadow-offset-y: 9px;
+        // Fully hidden when no notification is up; the small geometry
+        // below is just the spring-morph start point.
+        opacity: visible-flag ? 1.0 : 0.0;
+        // No drop-shadow: large-blur shadows are a known Mali G52
+        // fillrate sink (see device-card.slint). The pure-black pill
+        // reads fine against the light UI on its own. cache-rendering-
+        // hint keeps the static shown state to a single texture blit.
+        cache-rendering-hint: true;
 
         // Signature spring morph: width / height / position overshoot.
         animate width, height, y {
             duration: 460ms;
             easing: cubic-bezier(0.32, 1.42, 0.5, 1);
         }
+        animate opacity { duration: 200ms; easing: ease-out; }
 
         HorizontalLayout {
             padding-left: 8px;
