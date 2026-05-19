@@ -1,9 +1,5 @@
 import { Theme } from "../theme.slint";
 import { MqttLampData, MqttStripData } from "mqtt-page.slint";
-import { DialogCard } from "dialog-card.slint";
-import { CloseButton } from "close-button.slint";
-import { GlassSlider } from "glass-slider.slint";
-import { Toggle } from "toggle.slint";
 
 // Per-strip control dialog for a single DSLamp ("Death Stranding"
 // table lamp). The lamp has 5 LED strips; this modal exposes power /
@@ -61,22 +57,22 @@ component StripRow inherits Rectangle {
     callback effect-set(string, int, string);
     callback color-set(string, int, int, int, int);
 
-    border-radius: Theme.r-md;
+    border-radius: 16px;
     background: Theme.glass-card-soft;
     border-width: 1px;
     border-color: Theme.separator;
 
     VerticalLayout {
-        padding: Theme.sp-3;
+        padding: 12px;
         spacing: 9px;
 
         // ---- Header: colour swatch + "灯带 N" + power pill ----
         HorizontalLayout {
-            spacing: Theme.sp-3;
+            spacing: 10px;
             Rectangle {
                 width: 34px;
                 height: 34px;
-                border-radius: Theme.r-chip;
+                border-radius: 11px;
                 background: strip.power
                     ? rgb(strip.color-r, strip.color-g, strip.color-b)
                     : Theme.pill-off;
@@ -91,43 +87,83 @@ component StripRow inherits Rectangle {
                 spacing: 1px;
                 Text {
                     text: "灯带 " + (index + 1);
-                    font-size: Theme.text-md;
+                    font-size: 14px;
                     font-weight: 700;
                     color: Theme.text1;
                 }
                 Text {
                     text: strip.power ? "已开启" : "已关闭";
-                    font-size: Theme.text-xs;
+                    font-size: 11px;
                     color: Theme.text3;
                 }
             }
-            // Shared compact Toggle.
-            Toggle {
-                compact: true;
-                checked: strip.power;
+            // Power toggle pill — same geometry as MqttLampCard.
+            Rectangle {
+                width: 46px;
+                height: 26px;
                 y: (parent.height - self.height) / 2;
-                toggled => { root.power-toggled(suffix, index); }
+                border-radius: 13px;
+                background: strip.power ? Theme.green : Theme.pill-off;
+                animate background { duration: 180ms; }
+                Rectangle {
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 10px;
+                    background: white;
+                    y: 3px;
+                    x: strip.power ? parent.width - self.width - 3px : 3px;
+                    animate x { duration: 180ms; easing: ease-in-out; }
+                }
+                TouchArea {
+                    clicked => { root.power-toggled(suffix, index); }
+                }
             }
         }
 
-        // ---- Brightness track — shared GlassSlider ----
+        // ---- Brightness track ----
         HorizontalLayout {
-            spacing: Theme.sp-3;
+            spacing: 10px;
             Text {
                 text: "亮度";
-                font-size: Theme.text-xs;
+                font-size: 11px;
                 color: Theme.text3;
                 vertical-alignment: center;
                 width: 30px;
             }
-            GlassSlider {
+            track := Rectangle {
                 horizontal-stretch: 1;
-                value: strip.brightness;
-                changed(f) => { root.brightness-changed(suffix, index, f); }
+                height: 20px;
+                border-radius: 10px;
+                background: Theme.pill-off;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: parent.height;
+                    width: parent.width * strip.brightness;
+                    border-radius: 10px;
+                    background: Theme.accent;
+                    animate width { duration: 120ms; }
+                }
+                bright-ta := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.brightness-changed(
+                            suffix, index,
+                            clamp(self.mouse-x / self.width, 0.0, 1.0));
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            root.brightness-changed(
+                                suffix, index,
+                                clamp(self.mouse-x / self.width, 0.0, 1.0));
+                        }
+                    }
+                }
             }
             Text {
                 text: round(strip.brightness * 100) + "%";
-                font-size: Theme.text-xs;
+                font-size: 11px;
                 font-weight: 600;
                 color: Theme.text2;
                 vertical-alignment: center;
@@ -171,13 +207,13 @@ component StripRow inherits Rectangle {
             }
         }
 
-        // ---- Colour presets — 44px hit targets, 26px visible swatch ----
+        // ---- Colour presets ----
         HorizontalLayout {
-            spacing: 2px;
+            spacing: 8px;
             alignment: start;
             Text {
                 text: "颜色";
-                font-size: Theme.text-xs;
+                font-size: 11px;
                 color: Theme.text3;
                 vertical-alignment: center;
                 width: 30px;
@@ -192,21 +228,13 @@ component StripRow inherits Rectangle {
                 { r: 170, g: 0,   b: 255 },
                 { r: 255, g: 255, b: 255 },
             ] : Rectangle {
-                width: Theme.touch-min;
-                height: Theme.touch-min;
-                swatch := Rectangle {
-                    width: 26px;
-                    height: 26px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 13px;
-                    background: rgb(c.r, c.g, c.b);
-                    border-width: 1px;
-                    border-color: Theme.separator;
-                }
+                width: 26px;
+                height: 26px;
+                border-radius: 13px;
+                background: rgb(c.r, c.g, c.b);
+                border-width: 1px;
+                border-color: Theme.separator;
                 TouchArea {
-                    width: 100%;
-                    height: 100%;
                     clicked => {
                         root.color-set(suffix, index, c.r, c.g, c.b);
                     }
@@ -234,7 +262,7 @@ export component MqttStripDialog inherits Rectangle {
     animate mount-t { duration: 240ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
 
     visible: show-flag;
-    background: Theme.scrim-normal;
+    background: rgba(0,0,0,0.5);
     opacity: mount-t;
 
     // Scrim tap to close.
@@ -244,16 +272,24 @@ export component MqttStripDialog inherits Rectangle {
         clicked => { root.closed(); }
     }
 
-    DialogCard {
-        stage-width: root.width;
-        stage-height: root.height;
-        target-width: 600px;
-        target-height: 700px;
-        mount-t: mount-t;
+    card := Rectangle {
+        width: 560px;
+        height: min(660px, parent.height - 64px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (1 - mount-t) * 16px;
+        opacity: mount-t;
+
+        // Block scrim clicks from reaching the outer TouchArea.
+        TouchArea { }
+
+        border-radius: Theme.r-xl;
+        background: Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: Theme.glass-stroke-hi;
 
         VerticalLayout {
-            padding: Theme.sp-5;
-            spacing: Theme.sp-4;
+            padding: 22px;
+            spacing: 14px;
 
             // ---- Header: name + close ----
             HorizontalLayout {
@@ -261,7 +297,7 @@ export component MqttStripDialog inherits Rectangle {
                 Rectangle {
                     width: 48px;
                     height: 48px;
-                    border-radius: Theme.r-md;
+                    border-radius: 14px;
                     background: lamp.power
                         ? rgb(lamp.color-r, lamp.color-g, lamp.color-b)
                         : Theme.pill-off;
@@ -288,9 +324,25 @@ export component MqttStripDialog inherits Rectangle {
                         color: Theme.text3;
                     }
                 }
-                CloseButton {
+                close-btn := Rectangle {
+                    width: 32px;
+                    height: 32px;
                     y: 0;
-                    clicked => { root.closed(); }
+                    border-radius: 16px;
+                    background: close-ta.pressed
+                        ? rgba(0,0,0,0.10)
+                        : rgba(0,0,0,0.05);
+                    animate background { duration: 150ms; }
+                    Text {
+                        text: "×";
+                        font-size: 18px;
+                        color: Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    close-ta := TouchArea {
+                        clicked => { root.closed(); }
+                    }
                 }
             }
 
@@ -341,7 +393,7 @@ export component MqttStripDialog inherits Rectangle {
             // ---- Close button ----
             Rectangle {
                 height: 46px;
-                border-radius: Theme.r-sm;
+                border-radius: 14px;
                 background: done-ta.pressed
                     ? Theme.accent.with-alpha(0.34)
                     : Theme.accent.with-alpha(0.22);

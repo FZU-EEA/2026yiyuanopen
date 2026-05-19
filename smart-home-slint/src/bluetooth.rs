@@ -28,37 +28,11 @@
 //! `main::init_bottom_nav`.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use tokio::process::Command;
 
 /// Default scan window in seconds for a discovery pass.
 pub const DEFAULT_SCAN_SECS: u32 = 8;
-
-/// Timeout for quick `bluetoothctl` queries (info / show / devices /
-/// power / pair / connect). None of these should ever take long; the
-/// generous bound just guards against a hung `bluetoothctl` blocking a
-/// tokio worker (only 2 exist).
-const CMD_TIMEOUT: Duration = Duration::from_secs(20);
-
-/// Timeout for `pair` / `connect`. A bonding handshake (PIN exchange,
-/// SDP discovery) can legitimately run longer than a plain query, so
-/// this is more generous than `CMD_TIMEOUT`.
-const PAIR_TIMEOUT: Duration = Duration::from_secs(45);
-
-/// Run `cmd` to completion under `timeout`, mapping an elapsed timeout
-/// into an `anyhow` error. The scan path computes its own (longer)
-/// timeout from the discovery window — see `scan`.
-async fn output_with_timeout(
-    mut cmd: Command,
-    timeout: Duration,
-    what: &str,
-) -> anyhow::Result<std::process::Output> {
-    match tokio::time::timeout(timeout, cmd.output()).await {
-        Ok(r) => Ok(r?),
-        Err(_) => anyhow::bail!("{} timed out after {:?}", what, timeout),
-    }
-}
 
 /// One Bluetooth device known to the controller (discovered or paired).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -142,9 +116,11 @@ impl Bluetooth {
     /// Query the connected flag for one device via
     /// `bluetoothctl info <MAC>` — looks for a `Connected: yes` line.
     async fn is_connected(&self, mac: &str) -> bool {
-        let mut cmd = Command::new("bluetoothctl");
-        cmd.args(["info", mac]);
-        let out = match output_with_timeout(cmd, CMD_TIMEOUT, "bluetoothctl info").await {
+        let out = match Command::new("bluetoothctl")
+            .args(["info", mac])
+            .output()
+            .await
+        {
             Ok(o) => o,
             Err(_) => return false,
         };
@@ -167,21 +143,15 @@ impl Bluetooth {
     /// discovered devices are reported as not-connected.
     pub async fn scan(&self) -> anyhow::Result<Vec<Device>> {
         // Timed discovery — blocks for `scan_secs` then exits.
-        // bluetoothctl's own `--timeout` ends the discovery; we still
-        // wrap it in a process-level timeout (the discovery window plus
-        // a 10s grace margin) so a wedged bluetoothctl cannot pin a
-        // tokio worker forever.
-        let scan_timeout =
-            Duration::from_secs(u64::from(*self.scan_secs) + 10);
-        let mut scan_cmd = Command::new("bluetoothctl");
-        scan_cmd.args([
-            "--timeout",
-            &self.scan_secs.to_string(),
-            "scan",
-            "on",
-        ]);
-        let scan =
-            output_with_timeout(scan_cmd, scan_timeout, "bluetoothctl scan on").await?;
+        let scan = Command::new("bluetoothctl")
+            .args([
+                "--timeout",
+                &self.scan_secs.to_string(),
+                "scan",
+                "on",
+            ])
+            .output()
+            .await?;
         if !scan.status.success() {
             // A failed scan is not fatal — the controller may still
             // have cached devices. Log and continue to enumeration.
@@ -192,9 +162,10 @@ impl Bluetooth {
         }
 
         // Enumerate all known devices.
-        let mut devs_cmd = Command::new("bluetoothctl");
-        devs_cmd.args(["devices"]);
-        let devs = output_with_timeout(devs_cmd, CMD_TIMEOUT, "bluetoothctl devices").await?;
+        let devs = Command::new("bluetoothctl")
+            .args(["devices"])
+            .output()
+            .await?;
         if !devs.status.success() {
             anyhow::bail!(
                 "bluetoothctl devices failed: {}",
@@ -239,10 +210,10 @@ impl Bluetooth {
 
     /// List paired (bonded) devices via `bluetoothctl paired-devices`.
     pub async fn paired(&self) -> anyhow::Result<Vec<Device>> {
-        let mut cmd = Command::new("bluetoothctl");
-        cmd.args(["paired-devices"]);
-        let out =
-            output_with_timeout(cmd, CMD_TIMEOUT, "bluetoothctl paired-devices").await?;
+        let out = Command::new("bluetoothctl")
+            .args(["paired-devices"])
+            .output()
+            .await?;
         if !out.status.success() {
             anyhow::bail!(
                 "bluetoothctl paired-devices failed: {}",
@@ -269,9 +240,10 @@ impl Bluetooth {
     ///   `\tName: qsm368zp`
     ///   `\tPowered: yes`
     pub async fn status(&self) -> anyhow::Result<Status> {
-        let mut cmd = Command::new("bluetoothctl");
-        cmd.args(["show"]);
-        let out = output_with_timeout(cmd, CMD_TIMEOUT, "bluetoothctl show").await?;
+        let out = Command::new("bluetoothctl")
+            .args(["show"])
+            .output()
+            .await?;
         if !out.status.success() {
             anyhow::bail!(
                 "bluetoothctl show failed: {}",
@@ -303,9 +275,10 @@ impl Bluetooth {
     pub async fn set_power(&self, on: bool) -> anyhow::Result<()> {
         let arg = if on { "on" } else { "off" };
         tracing::info!("bluetooth power: {}", arg);
-        let mut cmd = Command::new("bluetoothctl");
-        cmd.args(["power", arg]);
-        let out = output_with_timeout(cmd, CMD_TIMEOUT, "bluetoothctl power").await?;
+        let out = Command::new("bluetoothctl")
+            .args(["power", arg])
+            .output()
+            .await?;
         if !out.status.success() {
             anyhow::bail!(
                 "bluetoothctl power {} failed: {}",
@@ -319,9 +292,10 @@ impl Bluetooth {
     /// Pair with a device by MAC (`bluetoothctl pair <MAC>`).
     pub async fn pair(&self, mac: &str) -> anyhow::Result<()> {
         tracing::info!("bluetooth pair: {}", mac);
-        let mut cmd = Command::new("bluetoothctl");
-        cmd.args(["pair", mac]);
-        let out = output_with_timeout(cmd, PAIR_TIMEOUT, "bluetoothctl pair").await?;
+        let out = Command::new("bluetoothctl")
+            .args(["pair", mac])
+            .output()
+            .await?;
         if !out.status.success() {
             anyhow::bail!(
                 "bluetoothctl pair {} failed: {}",
@@ -335,9 +309,10 @@ impl Bluetooth {
     /// Connect to a device by MAC (`bluetoothctl connect <MAC>`).
     pub async fn connect(&self, mac: &str) -> anyhow::Result<()> {
         tracing::info!("bluetooth connect: {}", mac);
-        let mut cmd = Command::new("bluetoothctl");
-        cmd.args(["connect", mac]);
-        let out = output_with_timeout(cmd, PAIR_TIMEOUT, "bluetoothctl connect").await?;
+        let out = Command::new("bluetoothctl")
+            .args(["connect", mac])
+            .output()
+            .await?;
         if !out.status.success() {
             anyhow::bail!(
                 "bluetoothctl connect {} failed: {}",
@@ -351,9 +326,10 @@ impl Bluetooth {
     /// Disconnect a device by MAC (`bluetoothctl disconnect <MAC>`).
     pub async fn disconnect(&self, mac: &str) -> anyhow::Result<()> {
         tracing::info!("bluetooth disconnect: {}", mac);
-        let mut cmd = Command::new("bluetoothctl");
-        cmd.args(["disconnect", mac]);
-        let out = output_with_timeout(cmd, CMD_TIMEOUT, "bluetoothctl disconnect").await?;
+        let out = Command::new("bluetoothctl")
+            .args(["disconnect", mac])
+            .output()
+            .await?;
         if !out.status.success() {
             anyhow::bail!(
                 "bluetoothctl disconnect {} failed: {}",

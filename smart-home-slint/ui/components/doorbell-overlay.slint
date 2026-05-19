@@ -24,21 +24,19 @@ export component DoorbellOverlay inherits Rectangle {
     visible: show-flag;
     opacity: show-flag ? 1.0 : 0.0;
     animate opacity { duration: 220ms; easing: ease-out; }
-    // Darker media scrim — the live camera feed needs contrast.
-    background: Theme.scrim-media;
+    background: rgba(0, 0, 0, 0.78);
 
     // Scrim tap-through blocker (does NOT auto-dismiss — doorbell needs
     // a deliberate action).
     TouchArea { }
 
-    // Centered card — width/height clamped to the portrait stage so the
-    // hardcoded 620x520 never overflows an 800-wide window.
+    // Centered card.
     Rectangle {
-        width: min(620px, parent.width - 48px);
-        height: min(520px, parent.height - 80px);
+        width: 620px;
+        height: 520px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        border-radius: Theme.r-xl;
+        border-radius: 28px;
         background: Theme.glass-card-strong;
         border-width: 2px;
         border-color: Theme.accent.with-alpha(0.45);

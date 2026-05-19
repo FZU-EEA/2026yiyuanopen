@@ -38,52 +38,20 @@ export global Theme {
     out property <color> gold:   #F7C872;
     out property <color> mint:   #6EE8AE;
 
-    // Radii — converged scale. Every component routes through these
-    // tokens instead of hardcoding 9..28px literals.
-    //   r-chip  — small icon chips, swatches, status dots wrappers
-    //   r-sm    — input rows, list rows, small buttons
-    //   r-md    — pills, status tiles, medium cards
-    //   r-lg    — primary cards (GlassCard default)
-    //   r-xl    — modal dialog shells, hero panels
-    //   r-pill  — fully-rounded pills / toggles
-    out property <length> r-chip: 10px;
+    // Radii — unchanged
     out property <length> r-sm: 12px;
     out property <length> r-md: 18px;
     out property <length> r-lg: 24px;
     out property <length> r-xl: 28px;
     out property <length> r-pill: 999px;
 
-    // Spacing — 8pt scale (sp-1 is the 4px half-step).
+    // Spacing — unchanged
     out property <length> sp-1: 4px;
     out property <length> sp-2: 8px;
     out property <length> sp-3: 12px;
     out property <length> sp-4: 16px;
     out property <length> sp-5: 20px;
     out property <length> sp-6: 24px;
-
-    // Scrim opacities — modal backdrops. `scrim-normal` for standard
-    // dialogs; `scrim-media` for camera / doorbell where the live image
-    // needs a darker surround for contrast.
-    out property <color> scrim-normal: rgba(0, 0, 0, 0.5);
-    out property <color> scrim-media:  rgba(0, 0, 0, 0.8);
-
-    // Toggle-switch geometry tokens — one canonical size + a compact
-    // variant for dense rows (device-card). Used by the shared Toggle.
-    out property <length> toggle-w:          52px;
-    out property <length> toggle-h:          30px;
-    out property <length> toggle-thumb:      24px;
-    out property <length> toggle-w-compact:  44px;
-    out property <length> toggle-h-compact:  24px;
-    out property <length> toggle-thumb-compact: 18px;
-
-    // Minimum finger hit target — embedded touchscreen ergonomics.
-    out property <length> touch-min: 44px;
-
-    // Material Icon glyphs for shared chrome (close / chevron). Verified
-    // present in the bundled MaterialIcons-Regular.otf cmap:
-    //   e5cd = close   ·   e5cc = chevron_right
-    out property <string> icon-close:   "\u{e5cd}";
-    out property <string> icon-chevron: "\u{e5cc}";
 
     // Motion
     out property <duration> motion-fast: 200ms;

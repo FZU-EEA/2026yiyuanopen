@@ -155,25 +155,22 @@ export component LockScreen inherits Rectangle {
             easing: cubic-bezier(0.33, 1, 0.68, 1);
         }
 
-        // Lock screen is PERSISTENT, so an always-on full-screen 3-stop
-        // gradient continuously burned Mali G52 fillrate. It is now a
-        // SOLID `bg-mid` fill — a flat colour costs no per-texel
-        // gradient interpolation. (`bg-top` / `bg-bot` are kept as `in`
-        // properties for Rust source-compat but no longer drive a
-        // gradient.) `cache-rendering-hint` is intentionally NOT set on
-        // content-wrap: it holds the blinking clock colon which would
-        // otherwise re-raster the whole surface every 900ms.
-        background: bg-mid;
+        // Reactive fullscreen vertical gradient (no animation).
+        background: @linear-gradient(180deg,
+            bg-top 0%,
+            bg-mid 50%,
+            bg-bot 100%
+        );
 
-        // A single quiet top luminance band lifts the header text —
-        // cached on its own static rect so it never re-rasterises.
+        // A soft top-down luminance wash — lifts the upper third so the
+        // greeting / briefing read cleanly without needing card shadows.
+        // Single flat gradient rect = one extra fill, cheap on the GPU.
         Rectangle {
             x: 0; y: 0;
             width: parent.width;
-            height: 280px;
-            cache-rendering-hint: true;
+            height: 320px;
             background: @linear-gradient(180deg,
-                rgba(255,255,255,0.08) 0%,
+                rgba(255,255,255,0.10) 0%,
                 rgba(255,255,255,0.0) 100%);
         }
 

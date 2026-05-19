@@ -1,8 +1,5 @@
 import { Theme } from "../theme.slint";
 import { GlassCard } from "glass-card.slint";
-import { Toggle } from "toggle.slint";
-import { GlassSlider } from "glass-slider.slint";
-import { PageHeader } from "page-header.slint";
 
 // One LED strip's UI-facing state. Mirrors `mqtt::StripData` derived
 // from `mqtt::StripState`. A DSLamp has exactly 5 of these (index 0 =
@@ -38,6 +35,38 @@ export struct MqttLampData {
     strips: [MqttStripData],  // 5 entries, index 0 = leftmost (may be empty)
 }
 
+// A small effect-selector chip. Highlights when it is the lamp's
+// active effect.
+component EffectChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 30px;
+    border-radius: 15px;
+    background: selected ? Theme.accent.with-alpha(0.16) : Theme.pill-off;
+    border-width: 1px;
+    border-color: selected ? Theme.accent.with-alpha(0.40) : transparent;
+    animate background, border-color { duration: 150ms; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: label;
+            font-size: 12px;
+            font-weight: selected ? 700 : 500;
+            color: selected ? Theme.accent : Theme.text3;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
 // A single DSLamp card: header (colour swatch + name + online dot +
 // power toggle), a brightness slider, and an effect-chip row.
 component MqttLampCard inherits GlassCard {
@@ -51,27 +80,20 @@ component MqttLampCard inherits GlassCard {
     callback opened(string /*suffix*/);
 
     cache-rendering-hint: true;
-    tint: lamp.power ? rgba(0,122,255,0.10) : Theme.glass-card;
-    active: lamp.power;
-    animate tint { duration: Theme.motion-mid; }
+    tint: Theme.glass-card;
 
-    // SLIMMED CARD (design pass): the old card was ~310px tall — header
-    // + brightness + 4 effect chips + 8 colour swatches + expand button
-    // — which wrecked the 2-col grid row alignment. It now holds only
-    // header + brightness + a "调节" button. Effects + colours + the
-    // 5-strip fine controls all live in the per-strip dialog (`opened`).
     VerticalLayout {
-        padding: Theme.sp-4;
-        spacing: Theme.sp-3;
+        padding: 16px;
+        spacing: 12px;
 
         // ---- Header: colour swatch + name + power toggle ----
         HorizontalLayout {
-            spacing: Theme.sp-3;
+            spacing: 12px;
             // Colour swatch — reflects the lamp's current RGB.
             Rectangle {
                 width: 44px;
                 height: 44px;
-                border-radius: Theme.r-chip;
+                border-radius: 14px;
                 background: lamp.power
                     ? rgb(lamp.color-r, lamp.color-g, lamp.color-b)
                     : Theme.pill-off;
@@ -85,18 +107,18 @@ component MqttLampCard inherits GlassCard {
                 spacing: 2px;
                 Text {
                     text: lamp.name != "" ? lamp.name : ("DSLamp-" + lamp.suffix);
-                    font-size: Theme.text-md;
+                    font-size: 16px;
                     font-weight: 700;
                     color: Theme.text1;
                     overflow: elide;
                 }
                 HorizontalLayout {
-                    spacing: Theme.sp-2;
+                    spacing: 6px;
                     alignment: start;
                     Rectangle {
-                        width: 8px;
-                        height: 8px;
-                        border-radius: 4px;
+                        width: 7px;
+                        height: 7px;
+                        border-radius: 3.5px;
                         background: lamp.online ? Theme.green : Theme.text4;
                         y: (parent.height - self.height) / 2;
                     }
@@ -104,51 +126,168 @@ component MqttLampCard inherits GlassCard {
                         text: lamp.online
                             ? (lamp.power ? "已开启" : "已关闭")
                             : "离线";
-                        font-size: Theme.text-sm;
+                        font-size: 12px;
                         color: Theme.text3;
                         vertical-alignment: center;
                     }
                 }
             }
-            // Shared Toggle.
-            Toggle {
-                checked: lamp.power;
+            // Power toggle pill.
+            toggle := Rectangle {
+                width: 52px;
+                height: 30px;
                 y: (parent.height - self.height) / 2;
-                toggled => { root.toggled(lamp.suffix); }
+                border-radius: 15px;
+                background: lamp.power ? Theme.green : Theme.pill-off;
+                animate background { duration: 180ms; }
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 12px;
+                    background: white;
+                    y: 3px;
+                    x: lamp.power ? parent.width - self.width - 3px : 3px;
+                    animate x { duration: 180ms; easing: ease-in-out; }
+                }
+                TouchArea {
+                    clicked => { root.toggled(lamp.suffix); }
+                }
             }
         }
 
         Rectangle { height: 1px; background: Theme.separator; }
 
-        // ---- Brightness slider — shared GlassSlider ----
+        // ---- Brightness slider ----
         VerticalLayout {
-            spacing: Theme.sp-2;
+            spacing: 6px;
             HorizontalLayout {
                 Text {
                     text: "亮度";
-                    font-size: Theme.text-sm;
+                    font-size: 12px;
                     color: Theme.text3;
                     horizontal-stretch: 1;
                 }
                 Text {
                     text: round(lamp.brightness * 100) + "%";
-                    font-size: Theme.text-sm;
+                    font-size: 12px;
                     font-weight: 600;
                     color: Theme.text2;
                 }
             }
-            GlassSlider {
-                value: lamp.brightness;
-                changed(f) => { root.brightness-changed(lamp.suffix, f); }
+            // Track — tap/drag anywhere along it to set brightness.
+            track := Rectangle {
+                height: 22px;
+                border-radius: 11px;
+                background: Theme.pill-off;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: parent.height;
+                    width: parent.width * lamp.brightness;
+                    border-radius: 11px;
+                    background: Theme.accent;
+                    animate width { duration: 120ms; }
+                }
+                bright-ta := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.brightness-changed(
+                            lamp.suffix,
+                            clamp(self.mouse-x / self.width, 0.0, 1.0));
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            root.brightness-changed(
+                                lamp.suffix,
+                                clamp(self.mouse-x / self.width, 0.0, 1.0));
+                        }
+                    }
+                }
             }
         }
 
-        // ---- "调节" — opens the per-lamp / per-strip control dialog ----
-        // Hosts effects, colour presets and the 5-strip fine controls.
-        adjust-btn := Rectangle {
-            height: Theme.touch-min;
-            border-radius: Theme.r-sm;
-            background: adjust-ta.pressed
+        // ---- Effect chips ----
+        VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "灯效";
+                font-size: 12px;
+                color: Theme.text3;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                EffectChip {
+                    horizontal-stretch: 1;
+                    label: "纯色";
+                    selected: lamp.effect == "static";
+                    clicked => { root.effect-set(lamp.suffix, "static"); }
+                }
+                EffectChip {
+                    horizontal-stretch: 1;
+                    label: "彩虹";
+                    selected: lamp.effect == "rainbow_cycle";
+                    clicked => { root.effect-set(lamp.suffix, "rainbow_cycle"); }
+                }
+                EffectChip {
+                    horizontal-stretch: 1;
+                    label: "流动";
+                    selected: lamp.effect == "rainbow_chase";
+                    clicked => { root.effect-set(lamp.suffix, "rainbow_chase"); }
+                }
+                EffectChip {
+                    horizontal-stretch: 1;
+                    label: "呼吸";
+                    selected: lamp.effect == "breath";
+                    clicked => { root.effect-set(lamp.suffix, "breath"); }
+                }
+            }
+        }
+
+        // ---- Colour presets (apply via `static` effect) ----
+        VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "颜色";
+                font-size: 12px;
+                color: Theme.text3;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for c[i] in [
+                    { r: 255, g: 0,   b: 0   },
+                    { r: 255, g: 90,  b: 0   },
+                    { r: 255, g: 210, b: 0   },
+                    { r: 0,   g: 255, b: 0   },
+                    { r: 0,   g: 220, b: 255 },
+                    { r: 0,   g: 50,  b: 255 },
+                    { r: 170, g: 0,   b: 255 },
+                    { r: 255, g: 255, b: 255 },
+                ] : Rectangle {
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 15px;
+                    background: rgb(c.r, c.g, c.b);
+                    border-width: 1px;
+                    border-color: Theme.separator;
+                    TouchArea {
+                        clicked => {
+                            root.color-set(lamp.suffix, c.r, c.g, c.b);
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- "5 条灯带" expand affordance — opens the per-strip dialog ----
+        // A dedicated full-width button keeps the tap target unambiguous
+        // and never overlaps the power / brightness / chip / colour
+        // TouchAreas above it.
+        expand-btn := Rectangle {
+            height: 38px;
+            border-radius: 12px;
+            background: expand-ta.pressed
                 ? Theme.accent.with-alpha(0.22)
                 : Theme.accent.with-alpha(0.12);
             border-width: 1px;
@@ -158,28 +297,29 @@ component MqttLampCard inherits GlassCard {
                 spacing: 7px;
                 alignment: center;
                 Text {
-                    text: "\u{e429}";   // tune
+                    // `tune` glyph — per-strip fine control.
+                    text: "\u{e429}";
                     font-family: "Material Icons";
-                    font-size: 16px;
+                    font-size: 15px;
                     color: Theme.accent;
                     vertical-alignment: center;
                 }
                 Text {
-                    text: "灯效 · 颜色 · 分灯带调节";
-                    font-size: Theme.text-md;
+                    text: "5 条灯带 · 单独控制";
+                    font-size: 13px;
                     font-weight: 700;
                     color: Theme.accent;
                     vertical-alignment: center;
                 }
                 Text {
-                    text: Theme.icon-chevron;
-                    font-family: "Material Icons";
-                    font-size: 16px;
+                    text: "›";
+                    font-size: 17px;
+                    font-weight: 700;
                     color: Theme.accent;
                     vertical-alignment: center;
                 }
             }
-            adjust-ta := TouchArea {
+            expand-ta := TouchArea {
                 clicked => { root.opened(lamp.suffix); }
             }
         }
@@ -206,17 +346,44 @@ export component MqttPage inherits Rectangle {
     property <bool> connected: broker-status == "online";
 
     VerticalLayout {
-        spacing: Theme.sp-4;
+        spacing: 14px;
 
-        // ---- Header — unified PageHeader with inline broker status ----
-        PageHeader {
-            title: "MQTT";
-            status-text: connected
-                ? (lamps.length + " 盏灯")
-                : (broker-status == "connecting" ? "连接中…" : "Broker 离线");
-            status-color: connected
-                ? Theme.green
-                : (broker-status == "connecting" ? Theme.warm : Theme.text4);
+        // ---- Header ----
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 10px;
+            alignment: start;
+            Text {
+                text: "MQTT";
+                font-size: 24px;
+                font-weight: 800;
+                color: Theme.text1;
+                vertical-alignment: bottom;
+            }
+            Rectangle { width: 4px; }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                y: 6px;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: connected
+                        ? Theme.green
+                        : (broker-status == "connecting" ? Theme.warm : Theme.text4);
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: connected
+                        ? (lamps.length + " 盏灯")
+                        : (broker-status == "connecting" ? "连接中…" : "Broker 离线");
+                    font-size: 13px;
+                    color: Theme.text3;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
         }
 
         // ---- Empty / offline state ----
@@ -235,28 +402,17 @@ export component MqttPage inherits Rectangle {
         }
 
         // ---- Lamp list: 2 columns ----
-        // Grid is driven by the actual `lamps.length`: `row-count` is
-        // computed as ceil(length / 2) and the `for` iterates a fixed
-        // wide index list (0..29 → up to 60 lamps) but only emits rows
-        // while `row * 2 < lamps.length`. Items beyond a hard 12-cap no
-        // longer silently vanish. Each row is a fixed 184px so the
-        // slimmed cards stay uniform-height and aligned.
         if (lamps.length > 0) : Flickable {
             horizontal-stretch: 1;
             vertical-stretch: 1;
             viewport-width: self.width;
             viewport-height: grid.preferred-height;
             grid := VerticalLayout {
-                spacing: Theme.sp-4;
-                // Bottom padding so the last row clears the floating nav.
-                padding-bottom: 16px;
-                for row[i] in [
-                    0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
-                    10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-                    20, 21, 22, 23, 24, 25, 26, 27, 28, 29
-                ]: HorizontalLayout {
-                    spacing: Theme.sp-4;
-                    height: row * 2 < lamps.length ? 184px : 0px;
+                spacing: 14px;
+                // 6 rows of 2 = 12 lamp slots; extend the literal list
+                // if more lamps are expected.
+                for row[i] in [ 0, 1, 2, 3, 4, 5 ]: HorizontalLayout {
+                    spacing: 14px;
                     if (row * 2 + 0 < lamps.length) : MqttLampCard {
                         horizontal-stretch: 1;
                         lamp: lamps[row * 2 + 0];

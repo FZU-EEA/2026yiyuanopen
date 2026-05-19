@@ -1,7 +1,5 @@
 import { Theme } from "../theme.slint";
 import { GlassCard } from "glass-card.slint";
-import { Toggle } from "toggle.slint";
-import { PageHeader } from "page-header.slint";
 
 // One Xiaomi device row as exported to Rust. Mirrors the shape of
 // `XiaomiDevice` in src/xiaomi.rs (only UI-relevant fields).
@@ -16,37 +14,65 @@ export struct XiaomiDeviceData {
     remote: bool,
 }
 
+// Compact d-pad / volume key. Shared shell; label + accent come from
+// props. Press feedback = brief opacity dip.
+component MiKey inherits Rectangle {
+    in property <string> label;
+    in property <color> accent: Theme.text2;
+    in property <length> tile-w: 48px;
+    in property <length> tile-h: 40px;
+    // When true, `label` holds a Material Icons glyph char and is
+    // rendered with the icon font. Plain text labels keep `is-icon`
+    // false so they use the default UI font.
+    in property <bool> is-icon: false;
+    callback clicked();
+
+    width: tile-w;
+    height: tile-h;
+    border-radius: 12px;
+    background: rgba(0,0,0,0.05);
+    border-width: 1px;
+    border-color: Theme.separator;
+    opacity: ta.pressed ? 0.75 : 1.0;
+    animate opacity { duration: 110ms; }
+
+    Text {
+        text: label;
+        font-family: is-icon ? "Material Icons" : "";
+        font-size: is-icon ? 20px : 14px;
+        font-weight: 700;
+        color: accent;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
 // A single Xiaomi device card: icon + name + state line, a power
-// toggle, and — for `remote` devices — a "遥控" button that opens the
-// shared TvRemoteDialog.
-//
-// REDESIGN: the old card embedded a full mini d-pad TV remote inline
-// for remote-capable devices, which TRIPLED the card height and broke
-// 2-col grid row alignment. The inline remote is gone; remote-capable
-// devices show one compact "遥控" button instead.
+// toggle, and — for `remote` devices — an inline mini TV remote
+// (power / d-pad / volume).
 component XiaomiCard inherits GlassCard {
     in property <XiaomiDeviceData> device;
     callback toggled(string /*did*/);
     callback remote-key(string /*did*/, string /*key*/);
-    // Emitted when the user taps "遥控" — the page opens TvRemoteDialog.
-    callback remote-open(string /*did*/);
 
     cache-rendering-hint: true;
-    tint: device.is-on ? rgba(0,122,255,0.10) : Theme.glass-card;
-    active: device.is-on;
-    animate tint { duration: Theme.motion-mid; }
+    tint: Theme.glass-card;
 
     VerticalLayout {
-        padding: Theme.sp-4;
-        spacing: Theme.sp-3;
+        padding: 16px;
+        spacing: 12px;
 
         // ---- Header: icon + name + toggle ----
         HorizontalLayout {
-            spacing: Theme.sp-3;
+            spacing: 12px;
             Rectangle {
                 width: 44px;
                 height: 44px;
-                border-radius: Theme.r-chip;
+                border-radius: 14px;
                 background: device.is-on
                     ? Theme.accent.with-alpha(0.18)
                     : Theme.pill-off;
@@ -66,7 +92,7 @@ component XiaomiCard inherits GlassCard {
                 spacing: 2px;
                 Text {
                     text: device.name;
-                    font-size: Theme.text-md;
+                    font-size: 16px;
                     font-weight: 700;
                     color: Theme.text1;
                     overflow: elide;
@@ -75,55 +101,104 @@ component XiaomiCard inherits GlassCard {
                     text: device.value-label != ""
                         ? device.value-label
                         : (device.is-on ? "已开启" : "已关闭");
-                    font-size: Theme.text-sm;
+                    font-size: 12px;
                     color: Theme.text3;
                 }
             }
-            // Shared Toggle.
-            Toggle {
-                checked: device.is-on;
+            // Power toggle pill.
+            toggle := Rectangle {
+                width: 52px;
+                height: 30px;
                 y: (parent.height - self.height) / 2;
-                toggled => { root.toggled(device.did); }
+                border-radius: 15px;
+                background: device.is-on ? Theme.green : Theme.pill-off;
+                animate background { duration: 180ms; }
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 12px;
+                    background: white;
+                    y: 3px;
+                    x: device.is-on ? parent.width - self.width - 3px : 3px;
+                    animate x { duration: 180ms; easing: ease-in-out; }
+                }
+                TouchArea {
+                    clicked => { root.toggled(device.did); }
+                }
             }
         }
 
-        // ---- "遥控" button (only for remote-capable devices) ----
-        if (device.remote) : Rectangle {
-            height: Theme.touch-min;
-            border-radius: Theme.r-sm;
-            background: rem-ta.pressed
-                ? Theme.accent.with-alpha(0.22)
-                : Theme.accent.with-alpha(0.12);
-            border-width: 1px;
-            border-color: Theme.accent.with-alpha(0.30);
-            animate background { duration: 150ms; }
+        // ---- Inline TV remote (only for remote-capable devices) ----
+        if (device.remote) : VerticalLayout {
+            spacing: 6px;
+
+            Rectangle { height: 1px; background: Theme.separator; }
+
+            // power + ok row
             HorizontalLayout {
-                spacing: 7px;
+                spacing: 6px;
                 alignment: center;
-                Text {
-                    text: "\u{e333}";   // tv
-                    font-family: "Material Icons";
-                    font-size: 16px;
-                    color: Theme.accent;
-                    vertical-alignment: center;
+                MiKey {
+                    tile-w: 72px;
+                    label: "电源";
+                    accent: Theme.rose;
+                    clicked => { root.remote-key(device.did, "key_power"); }
                 }
-                Text {
-                    text: "遥控器";
-                    font-size: Theme.text-md;
-                    font-weight: 700;
-                    color: Theme.accent;
-                    vertical-alignment: center;
-                }
-                Text {
-                    text: Theme.icon-chevron;
-                    font-family: "Material Icons";
-                    font-size: 16px;
-                    color: Theme.accent;
-                    vertical-alignment: center;
+                MiKey {
+                    tile-w: 72px;
+                    label: "OK";
+                    accent: Theme.accent;
+                    clicked => { root.remote-key(device.did, "key_ok"); }
                 }
             }
-            rem-ta := TouchArea {
-                clicked => { root.remote-open(device.did); }
+
+            // up — `keyboard_arrow_up` glyph (was literal "▲" → tofu)
+            HorizontalLayout {
+                alignment: center;
+                MiKey {
+                    is-icon: true;
+                    label: "\u{e316}";
+                    clicked => { root.remote-key(device.did, "key_up"); }
+                }
+            }
+            // left / right — `keyboard_arrow_left/right` glyphs
+            HorizontalLayout {
+                spacing: 56px;
+                alignment: center;
+                MiKey {
+                    is-icon: true;
+                    label: "\u{e314}";
+                    clicked => { root.remote-key(device.did, "key_left"); }
+                }
+                MiKey {
+                    is-icon: true;
+                    label: "\u{e315}";
+                    clicked => { root.remote-key(device.did, "key_right"); }
+                }
+            }
+            // down — `keyboard_arrow_down` glyph
+            HorizontalLayout {
+                alignment: center;
+                MiKey {
+                    is-icon: true;
+                    label: "\u{e313}";
+                    clicked => { root.remote-key(device.did, "key_down"); }
+                }
+            }
+            // volume
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: center;
+                MiKey {
+                    tile-w: 72px;
+                    label: "音量+";
+                    clicked => { root.remote-key(device.did, "key_vol_up"); }
+                }
+                MiKey {
+                    tile-w: 72px;
+                    label: "音量−";
+                    clicked => { root.remote-key(device.did, "key_vol_down"); }
+                }
             }
         }
     }
@@ -136,19 +211,44 @@ export component XiaomiPage inherits Rectangle {
     in property <bool> bridge-online: false;
     callback toggled(string /*did*/);
     callback remote-key(string /*did*/, string /*key*/);
-    // Bubbled up from a card's "遥控器" button.
-    callback remote-open(string /*did*/);
 
     VerticalLayout {
-        spacing: Theme.sp-4;
+        spacing: 14px;
 
-        // ---- Header — unified PageHeader with inline bridge status ----
-        PageHeader {
-            title: "米家";
-            status-text: bridge-online
-                ? (devices.length + " 台设备")
-                : "网桥离线";
-            status-color: bridge-online ? Theme.green : Theme.text4;
+        // ---- Header ----
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 10px;
+            alignment: start;
+            Text {
+                text: "米家";
+                font-size: 24px;
+                font-weight: 800;
+                color: Theme.text1;
+                vertical-alignment: bottom;
+            }
+            Rectangle { width: 4px; }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                y: 6px;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: bridge-online ? Theme.green : Theme.text4;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: bridge-online
+                        ? (devices.length + " 台设备")
+                        : "网桥离线";
+                    font-size: 13px;
+                    color: Theme.text3;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
         }
 
         // ---- Empty state ----
@@ -167,40 +267,28 @@ export component XiaomiPage inherits Rectangle {
         }
 
         // ---- Device grid: 2 columns ----
-        // Length-driven: the `for` iterates a fixed wide index list
-        // (0..29 → up to 60 devices) but only emits a row while
-        // `row * 2 < devices.length`. Devices beyond the old hard 12-cap
-        // no longer silently vanish. Each row is a fixed 150px so cards
-        // — with or without the "遥控器" button — stay uniform-height.
         if (devices.length > 0) : Flickable {
             horizontal-stretch: 1;
             vertical-stretch: 1;
             viewport-width: self.width;
             viewport-height: grid.preferred-height;
             grid := VerticalLayout {
-                spacing: Theme.sp-4;
-                // Bottom padding so the last row clears the floating nav.
-                padding-bottom: 16px;
-                for row[i] in [
-                    0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
-                    10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-                    20, 21, 22, 23, 24, 25, 26, 27, 28, 29
-                ]: HorizontalLayout {
-                    spacing: Theme.sp-4;
-                    height: row * 2 < devices.length ? 150px : 0px;
+                spacing: 14px;
+                // 6 rows of 2 = 12 device slots; extend the literal
+                // list if more devices are expected.
+                for row[i] in [ 0, 1, 2, 3, 4, 5 ]: HorizontalLayout {
+                    spacing: 14px;
                     if (row * 2 + 0 < devices.length) : XiaomiCard {
                         horizontal-stretch: 1;
                         device: devices[row * 2 + 0];
                         toggled(d) => { root.toggled(d); }
                         remote-key(d, k) => { root.remote-key(d, k); }
-                        remote-open(d) => { root.remote-open(d); }
                     }
                     if (row * 2 + 1 < devices.length) : XiaomiCard {
                         horizontal-stretch: 1;
                         device: devices[row * 2 + 1];
                         toggled(d) => { root.toggled(d); }
                         remote-key(d, k) => { root.remote-key(d, k); }
-                        remote-open(d) => { root.remote-open(d); }
                     }
                 }
             }

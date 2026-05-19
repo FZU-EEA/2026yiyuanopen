@@ -29,16 +29,10 @@ export component FamilyStrip inherits Rectangle {
                     border-radius: 20px;
                     background: m.present ? m.color : m.color.with-alpha(0.45);
                     opacity: m.present ? 1.0 : 0.6;
-                    // Drop-shadow removed (Mali G52 fillrate — every other
-                    // component already dropped shadows). A crisp ring +
-                    // fill conveys the present/absent state instead.
-                    border-width: m.present ? 2px : 1px;
-                    border-color: m.present
-                        ? Theme.glass-stroke-hi
-                        : Theme.separator;
-                    animate background, opacity, border-color, border-width {
-                        duration: Theme.motion-mid;
-                    }
+                    drop-shadow-blur: m.present ? 12px : 4px;
+                    drop-shadow-color: Theme.card-shadow-strong;
+                    drop-shadow-offset-y: 4px;
+                    animate background, opacity { duration: Theme.motion-mid; }
 
                     Text {
                         text: m.initial;

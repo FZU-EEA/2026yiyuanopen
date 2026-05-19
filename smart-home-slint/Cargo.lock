@@ -4642,7 +4642,6 @@ dependencies = [
  "bytes",
  "futures-util",
  "image",
- "memchr",
  "reqwest",
  "rumqttc",
  "serde",

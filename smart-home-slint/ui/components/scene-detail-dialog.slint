@@ -1,6 +1,4 @@
 import { Theme } from "../theme.slint";
-import { DialogCard } from "dialog-card.slint";
-import { CloseButton } from "close-button.slint";
 
 // One row in the scene action list (device + action summary).
 export struct SceneActionData {
@@ -32,7 +30,7 @@ export component SceneDetailDialog inherits Rectangle {
 
     // Fullscreen scrim.
     visible: show-flag;
-    background: Theme.scrim-normal;
+    background: rgba(0,0,0,0.5);
     opacity: mount-t;
 
     TouchArea {
@@ -41,17 +39,26 @@ export component SceneDetailDialog inherits Rectangle {
         clicked => { root.closed(); }
     }
 
-    // Centered card — routed through DialogCard for the clamp.
-    DialogCard {
-        stage-width: root.width;
-        stage-height: root.height;
-        target-width: 560px;
-        target-height: 560px;
-        mount-t: mount-t;
+    // Centered card (cached — body is static while shown).
+    card := Rectangle {
+        width: 520px;
+        height: min(560px, parent.height - 80px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (1 - mount-t) * 16px;
+        opacity: mount-t;
+
+        // Block scrim clicks.
+        TouchArea { }
+
+        cache-rendering-hint: true;
+        border-radius: Theme.r-xl;
+        background: Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: Theme.glass-stroke-hi;
 
         VerticalLayout {
-            padding: Theme.sp-6;
-            spacing: Theme.sp-4;
+            padding: 24px;
+            spacing: 14px;
 
             // Header: icon + title + close
             HorizontalLayout {
@@ -61,7 +68,7 @@ export component SceneDetailDialog inherits Rectangle {
                 Rectangle {
                     width: 48px;
                     height: 48px;
-                    border-radius: Theme.r-md;
+                    border-radius: 24px;
                     background: Theme.accent.with-alpha(0.22);
                     Text {
                         // Rust feeds a Material Icons glyph char here —
@@ -92,9 +99,25 @@ export component SceneDetailDialog inherits Rectangle {
                     }
                 }
 
-                CloseButton {
+                close-btn := Rectangle {
+                    width: 32px;
+                    height: 32px;
                     y: 0;
-                    clicked => { root.closed(); }
+                    border-radius: 16px;
+                    background: close-ta.pressed
+                        ? rgba(0,0,0,0.10)
+                        : rgba(0,0,0,0.05);
+                    animate background { duration: 150ms; }
+                    Text {
+                        text: "×";
+                        font-size: 18px;
+                        color: Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    close-ta := TouchArea {
+                        clicked => { root.closed(); }
+                    }
                 }
             }
 
@@ -173,7 +196,7 @@ export component SceneDetailDialog inherits Rectangle {
             // Activate button
             activate := Rectangle {
                 height: 48px;
-                border-radius: Theme.r-sm;
+                border-radius: 14px;
                 background: Theme.accent;
                 opacity: act-ta.pressed ? 0.85 : 1.0;
                 animate opacity { duration: 150ms; }

@@ -39,7 +39,6 @@ import { SettingsPage } from "components/settings-page.slint";
 import { WifiDialog, WifiNetworkData } from "components/wifi-dialog.slint";
 import { BluetoothDialog, BtDeviceData } from "components/bluetooth-dialog.slint";
 import { OnScreenKeyboard } from "components/osk.slint";
-import { PageHeader } from "components/page-header.slint";
 
 // =============================================================
 // Data structures exported to Rust
@@ -52,11 +51,6 @@ export struct DeviceData {
     value: float,
     unit: string,
     value-label: string,
-    // Raw backend device "type" string (e.g. "light" / "ac" / "tv").
-    // Populated by Rust (apply_state / update_current_room_ui) so the
-    // device-detail callback can branch on the real type instead of
-    // reverse-mapping the icon glyph. UI components do not render this.
-    type-key: string,
 }
 export struct RoomData {
     id: string,
@@ -310,12 +304,6 @@ export component AppWindow inherits Window {
     in property <[XiaomiDeviceData]> xiaomi-devices: [];
     in property <bool> xiaomi-bridge-online: false;
 
-    // Xiaomi remote dialog — opened from a remote-capable 米家 card.
-    // UI-only state (no Rust dependency): the dialog reuses the shared
-    // TvRemoteDialog and routes key commands to `xiaomi-remote-key`.
-    in-out property <bool> show-xiaomi-remote: false;
-    in-out property <string> xiaomi-remote-did: "";
-
     // ==== MQTT tab state (Team 4) ====
     // DSLamp devices discovered via the MQTT broker (src/mqtt.rs). The
     // MQTT nav tab is a FIXED entry registered once at startup in
@@ -424,33 +412,6 @@ export component AppWindow inherits Window {
     // via explicit y positioning so the Flickable device list above
     // it can still scroll. Modals/overlays render above via absolute
     // positioning after this block.
-    //
-    // IDLE-RESET HOOK (single, unified mechanism)
-    // -------------------------------------------
-    // The whole app body is wrapped in this `root-touch` TouchArea.
-    // Its `pointer-event` fires on EVERY pointer press anywhere in the
-    // window — even presses that a nested child TouchArea (a button, a
-    // slider, a dialog) goes on to handle — because a parent TouchArea
-    // still observes the press before the child consumes it. On each
-    // press we call `user-interacted()`, which Rust uses to reset the
-    // 60s idle-lock timer. This replaces the old, error-prone scheme of
-    // adding a `last_interaction` reset line to every individual
-    // callback (where music / automations / device-detail / WiFi / BT /
-    // strip controls were all missed). No interactive path can escape
-    // it now. This TouchArea is invisible and has NO layout effect —
-    // every child keeps its own absolute positioning.
-    root-touch := TouchArea {
-        width: 100%;
-        height: 100%;
-        // Do not set `clicked` — we must never consume events here, or
-        // children would stop receiving them. `pointer-event` observes
-        // without grabbing.
-        pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) {
-                root.user-interacted();
-            }
-        }
-
     HorizontalLayout {
         padding: 28px;
         // Bottom-nav bar floats at y = root.height - 80. Reserve 88px
@@ -662,51 +623,40 @@ export component AppWindow inherits Window {
                         vertical-alignment: center;
                     }
                     Rectangle { horizontal-stretch: 1; }
-                    // Camera quick access + history — 44x44 finger hit
-                    // targets; the visible chip stays a compact 28px.
+                    // Camera quick access + history — kept as tiny
+                    // Material-Icon buttons to match Flutter's history
+                    // shortcut + our existing camera entry point.
                     Rectangle {
-                        width: 44px; height: 44px;
-                        cam-chip := Rectangle {
-                            width: 28px; height: 28px;
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: 14px;
-                            background: cam-ta.pressed ? rgba(0,0,0,0.08) : transparent;
-                            animate background { duration: 120ms; }
-                            Text {
-                                text: icon-camera;
-                                font-family: "Material Icons";
-                                font-size: 18px;
-                                color: Theme.text3;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
+                        width: 28px; height: 28px;
+                        border-radius: 14px;
+                        background: cam-ta.pressed ? rgba(0,0,0,0.08) : transparent;
+                        animate background { duration: 120ms; }
+                        Text {
+                            text: icon-camera;
+                            font-family: "Material Icons";
+                            font-size: 18px;
+                            color: Theme.text3;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
                         }
                         cam-ta := TouchArea {
-                            width: 100%; height: 100%;
                             clicked => { root.open-camera("living"); }
                         }
                     }
                     Rectangle {
-                        width: 44px; height: 44px;
-                        hist-chip := Rectangle {
-                            width: 28px; height: 28px;
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: 14px;
-                            background: hist-ta.pressed ? rgba(0,0,0,0.08) : transparent;
-                            animate background { duration: 120ms; }
-                            Text {
-                                text: icon-history;
-                                font-family: "Material Icons";
-                                font-size: 18px;
-                                color: Theme.text3;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
+                        width: 28px; height: 28px;
+                        border-radius: 14px;
+                        background: hist-ta.pressed ? rgba(0,0,0,0.08) : transparent;
+                        animate background { duration: 120ms; }
+                        Text {
+                            text: icon-history;
+                            font-family: "Material Icons";
+                            font-size: 18px;
+                            color: Theme.text3;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
                         }
                         hist-ta := TouchArea {
-                            width: 100%; height: 100%;
                             clicked => { root.tab-changed("automations"); }
                         }
                     }
@@ -722,17 +672,32 @@ export component AppWindow inherits Window {
             horizontal-stretch: 1;
             spacing: 14px;
 
-            // -------- Room header — unified PageHeader --------
-            // Converged from a bespoke 38px title to the shared
-            // PageHeader (26px / weight 800) so every tab title matches.
-            // `vertical-stretch: 0` keeps the header from splitting
-            // main-col's vertical space with the tab block below it.
-            PageHeader {
+            // -------- Room header (title 38px weight 800 + inline subtitle) --------
+            // `vertical-stretch: 0` prevents the header from splitting main-col's
+            // vertical space 50/50 with the tab block below it. Without this
+            // the header absorbs ~half the screen and the home tab's device
+            // grid is reduced to a sliver that can't be scrolled.
+            HorizontalLayout {
                 vertical-stretch: 0;
+                height: 56px;
                 cache-rendering-hint: true;
-                title: current-room-name;
-                status-text: current-on-count + " 个设备运行中";
-                status-color: current-on-count > 0 ? Theme.green : Theme.text4;
+                spacing: 14px;
+                alignment: start;
+                Text {
+                    text: current-room-name;
+                    font-size: 38px;
+                    font-weight: 800;
+                    color: Theme.text1;
+                    vertical-alignment: bottom;
+                }
+                Rectangle { width: 4px; }
+                Text {
+                    text: current-on-count + " 个设备运行中";
+                    font-size: 15px;
+                    color: Theme.text3;
+                    vertical-alignment: bottom;
+                }
+                Rectangle { horizontal-stretch: 1; }
             }
 
             // ============ HOME TAB ============
@@ -841,9 +806,6 @@ export component AppWindow inherits Window {
                     viewport-height: dev-wrap.preferred-height;
                     dev-wrap := VerticalLayout {
                         spacing: 16px;
-                        // Bottom padding so the last card row clears the
-                        // floating bottom-nav bar when scrolled to end.
-                        padding-bottom: 16px;
                         for chunk[i] in [ 0, 1, 2, 3, 4, 5, 6, 7 ]: HorizontalLayout {
                             spacing: 16px;
                             if (chunk * 3 + 0 < current-devices.length): DeviceCard {
@@ -1138,12 +1100,6 @@ export component AppWindow inherits Window {
                     bridge-online: xiaomi-bridge-online;
                     toggled(d) => { root.xiaomi-toggled(d); }
                     remote-key(d, k) => { root.xiaomi-remote-key(d, k); }
-                    // "遥控器" button → open the shared TvRemoteDialog,
-                    // wired so its key commands route to xiaomi-remote-key.
-                    remote-open(d) => {
-                        root.xiaomi-remote-did = d;
-                        root.show-xiaomi-remote = true;
-                    }
                 }
             }
 
@@ -1285,13 +1241,6 @@ export component AppWindow inherits Window {
         closed => { root.show-device-dialog = false; }
         toggled => { root.device-toggled(device-dialog-id); }
         value-set(v) => { root.device-value-set(device-dialog-id, v); }
-        // Timer entry moved into the detail dialog (device-card no
-        // longer has a separate timer button). Close the detail dialog
-        // then open the timer sheet for the same device.
-        open-timer => {
-            root.show-device-dialog = false;
-            root.open-timer-sheet(device-dialog-id);
-        }
         open-advanced => {
             if (device-dialog-advanced-label == "遥控器") {
                 root.show-device-dialog = false;
@@ -1320,20 +1269,6 @@ export component AppWindow inherits Window {
                 root.device-command(tv-device-id, k);
             }
         }
-    }
-
-    // ---- Xiaomi remote dialog — shared TvRemoteDialog, keys routed
-    // to xiaomi-remote-key for the device whose card opened it. ----
-    if (show-xiaomi-remote) : TvRemoteDialog {
-        x: 0; y: 0;
-        width: root.width; height: root.height;
-        show-flag: show-xiaomi-remote;
-        device-id: xiaomi-remote-did;
-        device-name: "米家遥控";
-        device-is-on: true;
-        volume: 0;
-        closed => { root.show-xiaomi-remote = false; }
-        command(k) => { root.xiaomi-remote-key(xiaomi-remote-did, k); }
     }
 
     if (show-ac-dialog) : AcPanelDialog {
@@ -1511,5 +1446,4 @@ export component AppWindow inherits Window {
         hour-night: lock-hour-night;
         dismissed => { root.lock-screen-dismissed(); }
     }
-    } // end root-touch TouchArea (unified idle-reset hook)
 }

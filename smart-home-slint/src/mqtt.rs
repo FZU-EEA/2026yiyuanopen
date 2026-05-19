@@ -29,14 +29,6 @@ use serde::Deserialize;
 use tokio::sync::mpsc;
 
 /// Default broker when `MQTT_BROKER` is unset (`host:port`).
-///
-/// NOTE: this is a *development* default pointing at a LAN broker on
-/// the integration bench. Production / on-board deployments MUST set
-/// `MQTT_BROKER` explicitly (e.g. to a localhost mosquitto or the real
-/// broker address) — do not rely on this literal. It is kept only so a
-/// desktop dev build connects to something without extra env setup; if
-/// the host is unreachable the listener simply retries with backoff and
-/// the MQTT tab shows "offline", which is harmless.
 pub const DEFAULT_BROKER: &str = "192.168.3.193:1883";
 
 /// Wildcard subscription that discovers every DSLamp's retained state.
@@ -390,14 +382,6 @@ impl Mqtt {
     ///
     /// Auto-reconnects with exponential backoff, mirroring
     /// `api::Api::ws_loop`. Never returns.
-    ///
-    /// Signal sends use `try_send`, NOT `send().await`: the signal is a
-    /// pure "something changed" edge with no payload, so a dropped one
-    /// (channel `Full` because the UI-refresh task is still busy) is
-    /// harmless — the next signal, or the refresh already in flight,
-    /// re-reads the latest state. Using `.await` here would let a
-    /// lagging UI back-pressure and stall the broker event loop, which
-    /// must keep polling to stay connected.
     pub async fn run_listener(&self, tx: mpsc::Sender<()>) {
         let mut backoff_ms: u64 = 500;
         let mut session: u64 = 0;
@@ -433,14 +417,11 @@ impl Mqtt {
                         tracing::info!("mqtt: connected to broker");
                         backoff_ms = 500;
                         self.set_status(ConnStatus::Online);
-                        // Fire-and-forget — see method doc. A `Full`
-                        // channel just means a refresh is already
-                        // pending, which will pick up this change.
-                        let _ = tx.try_send(());
+                        let _ = tx.send(()).await;
                     }
                     Ok(Event::Incoming(Incoming::Publish(p))) => {
                         if self.ingest_state(&p.topic, &p.payload) {
-                            let _ = tx.try_send(());
+                            let _ = tx.send(()).await;
                         }
                     }
                     Ok(_) => {}
@@ -457,7 +438,7 @@ impl Mqtt {
                 *self.client.lock().unwrap() = None;
             }
             self.set_status(ConnStatus::Offline);
-            let _ = tx.try_send(());
+            let _ = tx.send(()).await;
             tokio::time::sleep(Duration::from_millis(backoff_ms)).await;
             backoff_ms = (backoff_ms * 2).min(10_000);
             self.set_status(ConnStatus::Connecting);
