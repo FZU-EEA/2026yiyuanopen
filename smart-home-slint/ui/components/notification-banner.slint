@@ -1,12 +1,11 @@
 import { Theme } from "../theme.slint";
 
-// Top-of-content slide-in banner. Rust drives `visible-flag`, the
-// slide/opacity are purely in-Slint via animate blocks. One-shot
-// transitions only — no continuous animation.
-//
-// Flutter parity: AnimatedSlide from y=-1.4*h to 0, 320ms easeOutCubic;
-// AnimatedOpacity 0→1 over 260ms. Auto-hide timing (4s) is handled in
-// Rust by clearing visible-flag.
+// Dynamic Island-style notification. Rust sets `visible-flag`; the
+// black pill springs open from a compact capsule and auto-collapses
+// when the flag clears (4 s timer in Rust). Tap the pill to dismiss
+// early. This component fills its parent transparently — only the
+// centered `island` pill is drawn, so the surrounding area stays
+// click-through.
 export component NotificationBanner inherits Rectangle {
     in property <bool> visible-flag: false;
     in property <string> title;
@@ -15,84 +14,89 @@ export component NotificationBanner inherits Rectangle {
     in property <color> accent;
     callback dismissed();
 
-    // Static cached frame: banner contents don't change while visible.
-    cache-rendering-hint: true;
+    background: transparent;
 
-    // Slide: hidden sits above the top edge (-80px).
-    // Spring overshoot on arrival for a snappier "pop" feel.
-    y: visible-flag ? 20px : -80px;
-    opacity: visible-flag ? 1.0 : 0.0;
-    animate y { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-    animate opacity { duration: 260ms; easing: ease-out; }
+    island := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: visible-flag ? 16px : 8px;
+        width: visible-flag ? 372px : 128px;
+        height: visible-flag ? 60px : 30px;
+        border-radius: self.height / 2;
+        background: #0b0b0c;
+        opacity: visible-flag ? 1.0 : 0.0;
+        clip: true;
 
-    height: 64px;
-    border-radius: 18px;
-    background: Theme.glass-card-strong;
-    border-width: 1px;
-    border-color: Theme.glass-stroke-hi;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: rgba(0, 0, 0, 0.5);
+        drop-shadow-offset-y: 9px;
 
-    HorizontalLayout {
-        padding: 12px;
-        spacing: 14px;
-        alignment: start;
+        // Signature spring morph: width / height / position overshoot.
+        animate width, height, y {
+            duration: 460ms;
+            easing: cubic-bezier(0.32, 1.42, 0.5, 1);
+        }
+        animate opacity { duration: 200ms; easing: ease-out; }
 
-        // Icon chip
-        Rectangle {
-            width: 38px;
-            height: 38px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 12px;
-            background: accent.with-alpha(0.18);
-            Text {
-                // Rust feeds a Material Icons glyph char here (see
-                // main.rs set_banner_icon_emoji → glyph(activity_icon)).
-                // The font-family MUST be set or it renders as tofu.
-                text: icon-emoji;
-                font-family: "Material Icons";
-                font-size: 18px;
-                color: accent;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 20px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 12px;
+
+            // Accent-coloured icon disc.
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: self.width / 2;
+                background: accent;
+                Text {
+                    text: icon-emoji;
+                    font-family: "Material Icons";
+                    font-size: 22px;
+                    color: #ffffff;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Title + subtitle. Fades in faster than the morph so the
+            // text appears to emerge from the pill.
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 1px;
+                opacity: visible-flag ? 1.0 : 0.0;
+                animate opacity { duration: 160ms; easing: ease-out; }
+                Text {
+                    text: title;
+                    font-size: 15px;
+                    font-weight: 800;
+                    color: #ffffff;
+                    overflow: elide;
+                }
+                Text {
+                    text: subtitle;
+                    font-size: 12px;
+                    color: #9c9ca2;
+                    overflow: elide;
+                }
+            }
+
+            // Trailing accent status dot.
+            Rectangle {
+                width: 9px;
+                height: 9px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4.5px;
+                background: accent;
             }
         }
 
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 2px;
-            alignment: center;
-            Text {
-                text: title;
-                font-size: 14px;
-                font-weight: 700;
-                color: Theme.text1;
-                overflow: elide;
-            }
-            Text {
-                text: subtitle;
-                font-size: 11.5px;
-                color: Theme.text3;
-                overflow: elide;
-            }
-        }
-
-        // Dismiss button
-        close-btn := Rectangle {
-            width: 28px;
-            height: 28px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 14px;
-            background: ta.pressed ? rgba(0,0,0,0.10) : rgba(0,0,0,0.05);
-            animate background { duration: 150ms; }
-            Text {
-                text: "×";
-                font-size: 16px;
-                color: Theme.text2;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            ta := TouchArea {
-                clicked => { root.dismissed(); }
-            }
+        // Tap to dismiss early — only present while the island is open,
+        // so the collapsed/invisible pill never captures touches.
+        if (visible-flag) : TouchArea {
+            clicked => { root.dismissed(); }
         }
     }
 }

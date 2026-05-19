@@ -1104,13 +1104,13 @@ export component AppWindow inherits Window {
 
     // ============ OVERLAYS ============
     Rectangle {
-        x: 268px;
+        x: 0;
         y: 0;
-        width: root.width - 296px;
-        height: 100px;
+        width: root.width;
+        height: 120px;
         NotificationBanner {
-            x: 0;
-            width: parent.width - 20px;
+            width: parent.width;
+            height: parent.height;
             visible-flag: banner-visible;
             title: banner-title;
             subtitle: banner-subtitle;
