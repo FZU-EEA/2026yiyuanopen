@@ -60,12 +60,21 @@ try:
 except Exception as _e:
     print("antenna init:", _e)
 
+NUM_STRIPS = len(STRIP_LENS)
+
+def _new_strip_state():
+    return {
+        "power": False,
+        "color": [135, 206, 235],
+        "brightness": DEFAULT_BRIGHTNESS,
+        "effect": "static",
+        "_step": 0,
+    }
+
+# Per-strip control state, index 0 = leftmost strip (D0).
+lamp_strips = [_new_strip_state() for _ in range(NUM_STRIPS)]
+# Global (non-per-strip) connectivity state.
 lamp = {
-    "power": False,
-    "color": [135, 206, 235],
-    "brightness": DEFAULT_BRIGHTNESS,
-    "effect": "static",
-    "_step": 0,
     "wifi": False,
     "mqtt": False,
 }
@@ -86,6 +95,11 @@ def fill_all(color):
             s[i] = color
         s.write()
 
+def fill_strip(s, color):
+    for i in range(len(s)):
+        s[i] = color
+    s.write()
+
 def wheel(pos, b=1.0):
     pos &= 255
     if pos < 85:
@@ -99,28 +113,32 @@ def wheel(pos, b=1.0):
     return _scale(rgb, b)
 
 def render():
-    if not lamp["power"] or lamp["effect"] == "off":
-        fill_all((0, 0, 0))
-        return
-    eff = lamp["effect"]
-    b = lamp["brightness"]
-    step = lamp["_step"]
-    if eff == "static":
-        fill_all(_scale(lamp["color"], b))
-    elif eff == "rainbow_cycle":
-        fill_all(wheel(step, b))
-        lamp["_step"] = (step + 2) & 255
-    elif eff == "rainbow_chase":
-        for s in strips:
+    for idx in range(NUM_STRIPS):
+        st = lamp_strips[idx]
+        s = strips[idx]
+        if not st["power"] or st["effect"] == "off":
+            fill_strip(s, (0, 0, 0))
+            continue
+        eff = st["effect"]
+        b = st["brightness"]
+        step = st["_step"]
+        if eff == "static":
+            fill_strip(s, _scale(st["color"], b))
+        elif eff == "rainbow_cycle":
+            fill_strip(s, wheel(step, b))
+            st["_step"] = (step + 2) & 255
+        elif eff == "rainbow_chase":
             n = len(s)
             for i in range(n):
                 s[i] = wheel((i*256//n + step) & 255, b)
             s.write()
-        lamp["_step"] = (step + 4) & 255
-    elif eff == "breath":
-        f = abs((step % 200) - 100) / 100.0
-        fill_all(_scale(lamp["color"], b * f))
-        lamp["_step"] = (step + 3) % 200
+            st["_step"] = (step + 4) & 255
+        elif eff == "breath":
+            f = abs((step % 200) - 100) / 100.0
+            fill_strip(s, _scale(st["color"], b * f))
+            st["_step"] = (step + 3) % 200
+        else:
+            fill_strip(s, _scale(st["color"], b))
 
 # ============= Wi-Fi =============
 def load_wifi():
@@ -218,15 +236,30 @@ def wifi_drop():
 
 # ============= Command handler =============
 def state_payload():
+    s0 = lamp_strips[0]
+    any_on = False
+    strips_arr = []
+    for st in lamp_strips:
+        if st["power"]:
+            any_on = True
+        strips_arr.append({
+            "power": st["power"],
+            "color": st["color"],
+            "brightness": st["brightness"],
+            "effect": st["effect"],
+        })
     return json.dumps({
         "online": True,
         "name": DEVICE_NAME,
-        "power": lamp["power"],
-        "color": lamp["color"],
-        "brightness": lamp["brightness"],
-        "effect": lamp["effect"],
+        # Top-level summary kept for backward compatibility:
+        # power = OR of all strips; color/brightness/effect = strip 0.
+        "power": any_on,
+        "color": s0["color"],
+        "brightness": s0["brightness"],
+        "effect": s0["effect"],
         "wifi": lamp["wifi"],
         "mqtt": lamp["mqtt"],
+        "strips": strips_arr,
     })
 
 def push_state():
@@ -245,30 +278,45 @@ def push_state():
             print("mqtt pub:", e)
             lamp["mqtt"] = False
 
+def _apply_strip_cmd(st, cmd):
+    if "power" in cmd:
+        st["power"] = bool(cmd["power"])
+    if "color" in cmd:
+        c = cmd["color"]
+        if isinstance(c, list) and len(c) == 3:
+            st["color"] = [int(c[0]) & 255, int(c[1]) & 255, int(c[2]) & 255]
+    if "brightness" in cmd:
+        try:
+            st["brightness"] = max(0.0, min(1.0, float(cmd["brightness"])))
+        except:
+            pass
+    if "effect" in cmd:
+        st["effect"] = str(cmd["effect"])
+        st["_step"] = 0
+        if st["effect"] != "off" and not st["power"]:
+            st["power"] = True
+
 def handle_cmd(cmd, source):
     print("[%s]" % source, cmd)
+    # Maintenance fields stay global — ignore "strip" for them.
     if "wifi" in cmd and isinstance(cmd["wifi"], dict):
         pending["wifi"] = cmd["wifi"]
     if cmd.get("clear_wifi"):
         pending["clear_wifi"] = True
     if cmd.get("reboot"):
         pending["reboot"] = True
-    if "power" in cmd:
-        lamp["power"] = bool(cmd["power"])
-    if "color" in cmd:
-        c = cmd["color"]
-        if isinstance(c, list) and len(c) == 3:
-            lamp["color"] = [int(c[0]) & 255, int(c[1]) & 255, int(c[2]) & 255]
-    if "brightness" in cmd:
+    # Control fields: optional "strip" (0..NUM_STRIPS-1) targets one strip,
+    # otherwise the command applies to all strips (backward compatible).
+    targets = lamp_strips
+    if "strip" in cmd:
         try:
-            lamp["brightness"] = max(0.0, min(1.0, float(cmd["brightness"])))
+            n = int(cmd["strip"])
         except:
-            pass
-    if "effect" in cmd:
-        lamp["effect"] = str(cmd["effect"])
-        lamp["_step"] = 0
-        if lamp["effect"] != "off" and not lamp["power"]:
-            lamp["power"] = True
+            n = -1
+        if 0 <= n < NUM_STRIPS:
+            targets = [lamp_strips[n]]
+    for st in targets:
+        _apply_strip_cmd(st, cmd)
     push_state()
 
 # ============= BLE =============

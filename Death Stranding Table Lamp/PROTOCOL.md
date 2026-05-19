@@ -53,24 +53,32 @@
 
 ```jsonc
 {
+  "strip":       0,                            // 可选，灯带索引 0–4；省略时作用于全部 5 条
   "power":       true,                         // 开/关（bool）
   "color":       [255, 100, 100],              // RGB 数组 [R, G, B]，每通道 0–255
-  "brightness":  0.5,                          // 全局亮度 0.0–1.0（float）
+  "brightness":  0.5,                          // 亮度 0.0–1.0（float）
   "effect":      "static"                      // 灯效，见 §6
 }
 ```
+
+**逐条灯带控制**：本灯有 5 条灯带（索引 0–4，0 = 最左 / D0）。
+
+- 命令含可选整数字段 `"strip"`（0–4）时，本次的 `power` / `color` / `brightness` / `effect` 仅作用于该条灯带。
+- `"strip"` 省略时，上述字段同时作用于全部 5 条灯带（向后兼容旧协议）。
+- 维护字段 `wifi` / `clear_wifi` / `reboot` 始终为全局操作，忽略 `strip`。
+- `"strip"` 越界（不在 0–4）时整条命令的控制字段被忽略。
 
 **effect 可选值**：
 
 | 值 | 含义 |
 |---|---|
 | `"static"` | 纯色常亮（使用 `color`） |
-| `"rainbow_cycle"` | 全灯彩虹滚动（色相循环） |
-| `"rainbow_chase"` | 彩虹流动（每条灯带依次着色） |
+| `"rainbow_cycle"` | 灯带彩虹滚动（色相循环） |
+| `"rainbow_chase"` | 彩虹流动（沿灯珠偏移着色） |
 | `"breath"` | 呼吸（以 `color` 为基色明暗渐变） |
 | `"off"` | 熄灭（等价于 `"power": false`） |
 
-> 设置 `"effect"` 为非 `"off"` 时如果当前 `power` 为 `false`，设备自动开灯。
+> 设置 `"effect"` 为非 `"off"` 时如果目标灯带 `power` 为 `false`，设备自动将该灯带开灯。
 
 ### 4.2 配网
 
@@ -109,14 +117,25 @@
 {
   "online":     true,                          // 设备在线（MQTT 连接时出现）
   "name":       "DSLamp-FFFE14",               // 设备名
-  "power":      true,
-  "color":      [135, 206, 235],               // 当前 RGB
-  "brightness": 0.3,                           // 当前亮度 0–1
-  "effect":     "static",
+  // ---- 顶层汇总字段（向后兼容；非逐条信息）----
+  "power":      true,                          // 5 条灯带 power 的逻辑或
+  "color":      [135, 206, 235],               // 灯带 0 的 RGB
+  "brightness": 0.3,                           // 灯带 0 的亮度 0–1
+  "effect":     "static",                      // 灯带 0 的灯效
   "wifi":       true,                          // Wi-Fi 已连接
-  "mqtt":       true                           // MQTT broker 已连接
+  "mqtt":       true,                          // MQTT broker 已连接
+  // ---- 逐条灯带状态：固定 5 个对象，索引 0 = 最左灯带 ----
+  "strips": [
+    { "power": true,  "color": [255, 0, 0], "brightness": 0.3, "effect": "static" },
+    { "power": false, "color": [135, 206, 235], "brightness": 0.3, "effect": "static" },
+    { "power": true,  "color": [0, 255, 0], "brightness": 0.3, "effect": "static" },
+    { "power": false, "color": [135, 206, 235], "brightness": 0.3, "effect": "static" },
+    { "power": false, "color": [135, 206, 235], "brightness": 0.3, "effect": "static" }
+  ]
 }
 ```
+
+> **顶层 vs `strips`**：顶层 `power` / `color` / `brightness` / `effect` 仅为旧客户端保留的汇总值；逐条精确状态请读取 `strips` 数组（长度恒为 5）。
 
 > **LWT（Last Will）**：设备 MQTT 连接意外断开时 broker 自动发布 `{"online":false, "name":"DSLamp-FFFE14"}` 到 state topic，外部系统可据此检测离线。
 
