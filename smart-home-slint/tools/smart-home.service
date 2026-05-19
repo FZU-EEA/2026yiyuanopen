@@ -1,8 +1,8 @@
 [Unit]
 Description=Smart Home Slint UI
 Documentation=file:///opt/smart_home_slint/
-After=network-online.target cam-mjpeg.service
-Wants=network-online.target
+After=network-online.target cam-mjpeg.service smart-home-backend.service
+Wants=network-online.target smart-home-backend.service
 # GT911 polling service conflicts with Slint's direct input reading.
 Conflicts=gt911-touch.service
 
@@ -10,9 +10,13 @@ Conflicts=gt911-touch.service
 Type=simple
 User=root
 WorkingDirectory=/opt/smart_home_slint
-Environment=SLINT_BACKEND=linuxkms-noseat
+# linuxkms backend + femtovg renderer, stated explicitly. The old
+# value "linuxkms-noseat" made Slint parse "noseat" as a renderer name
+# and log "unrecognized renderer" before falling back. The no-seat
+# behaviour comes from the backend-linuxkms-noseat compile feature.
+Environment=SLINT_BACKEND=linuxkms-femtovg
 Environment=SLINT_KMS_ROTATION=90
-Environment=BACKEND_URL=http://192.168.6.187:8765
+Environment=BACKEND_URL=http://127.0.0.1:8765
 Environment=SENSOR_URL=http://106.126.2.127:5000
 Environment=IDLE_SECS=60
 Environment=CAM_URL=http://127.0.0.1:8090/stream

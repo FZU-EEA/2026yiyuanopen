@@ -7,8 +7,10 @@ mod api;
 mod camera;
 mod icons;
 mod models;
+mod xiaomi;
 
 use api::Api;
+use xiaomi::{XiaomiBridge, DEFAULT_BRIDGE as DEFAULT_XIAOMI_BRIDGE};
 use icons::{
     activity_icon_name, automation_icon_name, device_type_to_icon_name, icon_char,
     motion_kind_icon_name, room_icon_name, scene_icon_name, weather_icon_for,
@@ -22,8 +24,13 @@ use tokio::sync::mpsc;
 
 slint::include_modules!();
 
-const DEFAULT_BACKEND: &str = "http://192.168.6.187:8765";
+// Backend now runs ON the board itself (integrated — no Raspberry Pi).
+// Client and FastAPI backend talk over loopback. Override with BACKEND_URL.
+const DEFAULT_BACKEND: &str = "http://127.0.0.1:8765";
 const DEFAULT_SENSOR: &str = "http://106.126.2.127:5000"; // cloud upload_server
+/// Where the persisted 180° UI-flip flag lives. Overridable via the
+/// FLIP_STATE_FILE env var (the systemd unit can point it elsewhere).
+const DEFAULT_FLIP_STATE_FILE: &str = "/opt/smart_home_slint/ui-flip.state";
 
 /// Convert a Material Icon char into a SharedString for Slint.
 fn glyph(c: char) -> SharedString {
@@ -1093,6 +1100,29 @@ fn init_bottom_nav(ui: &AppWindow) {
     ui.set_bottom_nav_items(ModelRc::new(VecModel::from(items)));
 }
 
+/// Resolve the flip-state file path (env override → compiled default).
+fn flip_state_file() -> String {
+    std::env::var("FLIP_STATE_FILE").unwrap_or_else(|_| DEFAULT_FLIP_STATE_FILE.to_string())
+}
+
+/// Read the persisted 180° flip flag. A missing or unreadable file
+/// (e.g. first run) is treated as "not flipped".
+fn load_flip_state() -> bool {
+    std::fs::read_to_string(flip_state_file())
+        .map(|s| s.trim() == "1")
+        .unwrap_or(false)
+}
+
+/// Persist the 180° flip flag so it survives an app or board restart.
+/// Failures are logged but non-fatal — a stale flag just means the next
+/// boot starts in the previous orientation.
+fn save_flip_state(flipped: bool) {
+    let path = flip_state_file();
+    if let Err(e) = std::fs::write(&path, if flipped { "1" } else { "0" }) {
+        tracing::warn!("save flip state {}: {}", path, e);
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -1115,7 +1145,16 @@ fn main() -> anyhow::Result<()> {
     let ui = AppWindow::new()?;
     init_bottom_nav(&ui);
     update_lock_palette(&ui);
+    // Restore the persisted 180° UI flip so the board comes back up in
+    // whatever orientation the user last chose.
+    ui.set_ui_flipped(load_flip_state());
     let api = Arc::new(Api::new(&base));
+    // Xiaomi cloud bridge — polls the local /opt/xiaomi-bridge (:8088)
+    // and injects a synthetic "米家" room. Override host with XIAOMI_BRIDGE_URL.
+    let xiaomi_base = std::env::var("XIAOMI_BRIDGE_URL")
+        .unwrap_or_else(|_| DEFAULT_XIAOMI_BRIDGE.to_string());
+    let xiaomi = Arc::new(XiaomiBridge::new(&xiaomi_base));
+    tracing::info!("Xiaomi bridge: {}", xiaomi_base);
     // Tracks the id of the last activity we surfaced as a banner; used
     // to detect "new event" deltas across state fetches.
     let last_activity_id: Arc<Mutex<i64>> = Arc::new(Mutex::new(0));
@@ -1155,15 +1194,57 @@ fn main() -> anyhow::Result<()> {
         let api = api.clone();
         let h = rt_handle.clone();
         let last_interaction = last_interaction.clone();
+        let xiaomi_cb = xiaomi.clone();
+        let ui_weak_toggle: Weak<AppWindow> = ui.as_weak();
         ui.on_device_toggled(move |id| {
             *last_interaction.lock().unwrap() = Instant::now();
-            let api = api.clone();
             let id = id.to_string();
+            // `xiaomi:<did>` ids route to the cloud bridge.
+            if let Some(did) = id.strip_prefix("xiaomi:") {
+                // Display devices (TV/monitor) have no cloud power-on and
+                // piid=1 is read-only, so a tap opens the remote dialog
+                // instead of firing a (likely unwanted) turn-off.
+                if XiaomiBridge::is_display(did) {
+                    if let Some(ui) = ui_weak_toggle.upgrade() {
+                        if let Some((name, _icon, _ty, is_on, value, _unit, _room)) =
+                            find_device_full(&ui, &id)
+                        {
+                            ui.set_tv_device_id(SharedString::from(id.clone()));
+                            ui.set_tv_device_name(SharedString::from(name));
+                            ui.set_tv_device_is_on(is_on);
+                            ui.set_tv_volume(value);
+                            ui.set_show_tv_dialog(true);
+                        }
+                    }
+                    return;
+                }
+                let xi = xiaomi_cb.clone();
+                let did = did.to_string();
+                h.spawn(async move {
+                    if let Err(e) = xi.toggle(&did).await {
+                        tracing::warn!("xiaomi toggle {}: {}", did, e);
+                    }
+                });
+                return;
+            }
+            let api = api.clone();
             h.spawn(async move {
                 if let Err(e) = api.toggle_device(&id).await {
                     tracing::warn!("toggle {}: {}", id, e);
                 }
             });
+        });
+    }
+    {
+        // Home-tab flip button → toggle the 180° rotation and persist it.
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_flip_toggled(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                let flipped = !ui.get_ui_flipped();
+                ui.set_ui_flipped(flipped);
+                save_flip_state(flipped);
+                tracing::info!("UI flip → {}", if flipped { "180°" } else { "0°" });
+            }
         });
     }
     {
@@ -1534,11 +1615,22 @@ fn main() -> anyhow::Result<()> {
     // Set a device continuous value (slider release / temp step).
     {
         let api = api.clone();
+        let xiaomi_cb = xiaomi.clone();
         let h = rt_handle.clone();
         ui.on_device_value_set(move |device_id, value| {
-            let api = api.clone();
             let id = device_id.to_string();
             let v = value as f64;
+            if let Some(did) = id.strip_prefix("xiaomi:") {
+                let xi = xiaomi_cb.clone();
+                let did = did.to_string();
+                h.spawn(async move {
+                    if let Err(e) = xi.set_value(&did, v as i64).await {
+                        tracing::warn!("xiaomi set_value {} = {}: {}", did, v, e);
+                    }
+                });
+                return;
+            }
+            let api = api.clone();
             h.spawn(async move {
                 if let Err(e) = api.set_device_value(&id, v).await {
                     tracing::warn!("set_value {}: {}", id, e);
@@ -1550,11 +1642,23 @@ fn main() -> anyhow::Result<()> {
     // Generic device command (TV key, AC mode/fan).
     {
         let api = api.clone();
+        let xiaomi_cb = xiaomi.clone();
         let h = rt_handle.clone();
         ui.on_device_command(move |device_id, cmd| {
-            let api = api.clone();
             let id = device_id.to_string();
             let c = cmd.to_string();
+            // Xiaomi TV/monitor remote keys route to the cloud bridge.
+            if let Some(did) = id.strip_prefix("xiaomi:") {
+                let xi = xiaomi_cb.clone();
+                let did = did.to_string();
+                h.spawn(async move {
+                    if let Err(e) = xi.remote_key(&did, &c).await {
+                        tracing::warn!("xiaomi remote {} {}: {}", did, c, e);
+                    }
+                });
+                return;
+            }
+            let api = api.clone();
             h.spawn(async move {
                 if let Err(e) = api.set_device_command(&id, &c).await {
                     tracing::warn!("cmd {} {}: {}", id, c, e);
@@ -1875,6 +1979,12 @@ fn main() -> anyhow::Result<()> {
         rt.spawn(async move { api.ws_loop(tx).await });
     }
 
+    // Xiaomi bridge poll loop — prop snapshots every 10s.
+    {
+        let xi = xiaomi.clone();
+        rt.spawn(async move { (*xi).clone().poll_loop().await });
+    }
+
     // Main state fetch loop (triggered by WS pushes)
     {
         let api = api.clone();
@@ -1885,11 +1995,17 @@ fn main() -> anyhow::Result<()> {
         let cam_url = api.cam_url().to_string();
         let rt_handle_inner = rt_handle.clone();
         let last_state_inner = last_state.clone();
+        let xiaomi_inner = xiaomi.clone();
         rt.spawn(async move {
             let _ = tx.send(()).await;
             while rx.recv().await.is_some() {
                 match api.fetch_state().await {
-                    Ok(state) => {
+                    Ok(mut state) => {
+                        // Inject the synthetic 米家 room from the Xiaomi
+                        // cloud bridge before handing state to the UI.
+                        if let Some(room) = xiaomi_inner.room_snapshot().await {
+                            state.rooms.push(room);
+                        }
                         let ui_weak_outer = ui_weak.clone();
                         let last_activity_id = last_activity_id.clone();
                         let last_doorbell_id = last_doorbell_id.clone();

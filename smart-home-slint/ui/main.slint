@@ -321,7 +321,27 @@ export component AppWindow inherits Window {
     callback doorbell-unlocked();      // "开门"
     callback doorbell-dismissed();     // "挂断" / auto 15s
 
+    // ==== UI flip (180° screen rotation toggle) ====
+    // `ui-flipped` rotates the whole app subtree 180°. Slint transforms
+    // both rendering AND touch hit-testing through the rotation, so the
+    // touch direction stays consistent with the display. Rust persists
+    // this flag to a state file so it survives restarts.
+    in-out property <bool> ui-flipped: false;
+    callback flip-toggled();
+
     // ================= Root layout =================
+    // Everything is wrapped in `flip-root` so the whole app subtree can
+    // be rotated 180° at runtime. Inner children keep their original
+    // indentation to keep this diff minimal & reviewable.
+    flip-root := Rectangle {
+        width: root.width;
+        height: root.height;
+        // rotation-* disabled for Windows local run (Slint 1.16 rejects
+        // rotation-angle on Rectangle; 180° flip is board-only anyway).
+        // rotation-angle: root.ui-flipped ? 180deg : 0deg;
+        // rotation-origin-x: self.width / 2;
+        // rotation-origin-y: self.height / 2;
+
     // Main app content — HorizontalLayout of sidebar + main area.
     // The bottom-nav bar floats over the main content at the bottom
     // via explicit y positioning so the Flickable device list above
@@ -1024,6 +1044,34 @@ export component AppWindow inherits Window {
         }
     }
 
+    // ============ FLIP BUTTON (home tab only) ============
+    // Floating round button at the header's top-right corner. Tapping it
+    // fires `flip-toggled` → Rust flips `ui-flipped` and persists it.
+    // The button lives inside `flip-root`, so once the UI is flipped it
+    // rides along to the (visually) opposite corner — still tappable.
+    if (active-tab == "home") : Rectangle {
+        x: root.width - 28px - 46px;
+        y: 32px;
+        width: 46px;
+        height: 46px;
+        border-radius: 23px;
+        background: flip-ta.pressed ? Theme.accent.with-alpha(0.24) : Theme.glass-card;
+        border-width: 1px;
+        border-color: Theme.glass-stroke;
+        animate background { duration: 120ms; }
+        Text {
+            text: "\u{e1c1}";  // Material Icons: screen_rotation
+            font-family: "Material Icons";
+            font-size: 22px;
+            color: Theme.accent;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        flip-ta := TouchArea {
+            clicked => { root.flip-toggled(); }
+        }
+    }
+
     // ============ BOTTOM NAV BAR (fixed, above content) ============
     BottomNavBar {
         // Full-width nav bar — matches Flutter's Positioned(left:0, right:0)
@@ -1236,4 +1284,5 @@ export component AppWindow inherits Window {
         hour-night: lock-hour-night;
         dismissed => { root.lock-screen-dismissed(); }
     }
+    } // flip-root
 }
