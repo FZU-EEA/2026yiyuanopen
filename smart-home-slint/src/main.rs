@@ -11,6 +11,12 @@
 // unsurfaced protocol fields (Scene.color, Cost.rate_yuan_per_kwh,
 // Automation.action_scene_id, LampState.wifi/mqtt) are kept for wire
 // completeness, so an allow is harmless here.
+//
+// AUDIT NOTE (kept intentionally): this is a *workaround*, not a
+// permanent silencing. When the toolchain is bumped past the fixed
+// rustc, this attribute should be removed (or narrowed to the specific
+// `models` / `xiaomi` modules with per-field `#[allow]`s) so genuine
+// dead code is surfaced again. The desktop build still needs it today.
 #![allow(dead_code)]
 
 mod api;
@@ -36,6 +42,12 @@ use tokio::sync::mpsc;
 
 slint::include_modules!();
 
+// Development-only fallback endpoints. Production / on-board builds
+// MUST override these via the `BACKEND_URL` / `SENSOR_URL` env vars
+// (see `main()`); the literals here only exist so a desktop dev build
+// starts without extra setup. If the host is unreachable the WS / HTTP
+// loops just retry with backoff and the UI shows "离线" — harmless.
+// Do NOT bake a real deployment address here.
 const DEFAULT_BACKEND: &str = "http://192.168.6.187:8765";
 const DEFAULT_SENSOR: &str = "http://106.126.2.127:5000"; // cloud upload_server
 
@@ -287,6 +299,69 @@ thread_local! {
         std::cell::RefCell::new(slint::Timer::default());
 }
 
+/// Lifecycle handle for a single MJPEG streaming task.
+///
+/// DUPLICATE-TASK FIX
+/// ------------------
+/// Each MJPEG entry point (camera dialog, security-tab embedded view,
+/// doorbell overlay) used to `spawn` a fresh `run_mjpeg*` task every
+/// time it was triggered, without ensuring the previous task had
+/// stopped. Re-opening the dialog, or flipping in/out of the security
+/// tab quickly, stacked multiple tasks all decoding JPEGs and racing
+/// to write the same Slint image property.
+///
+/// `MjpegTask` owns the task's `cancel` flag AND its `JoinHandle`.
+/// `restart()` (a) sets the old cancel flag, (b) `abort()`s the old
+/// `JoinHandle`, then (c) installs a fresh flag + handle for the new
+/// task — guaranteeing at most one live task per stream slot. The
+/// abort is clean because `run_mjpeg*` is fully cancel-safe (every
+/// read is bounded by a short timeout — see `camera.rs`).
+struct MjpegTask {
+    cancel: Arc<AtomicBool>,
+    handle: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl MjpegTask {
+    /// A stopped slot: no task running, cancel flag pre-set so any
+    /// `cancel.load()` reads as "cancelled/idle".
+    fn idle() -> Self {
+        Self {
+            cancel: Arc::new(AtomicBool::new(true)),
+            handle: None,
+        }
+    }
+
+    /// Stop whatever task this slot was running (cancel flag + abort)
+    /// and start a fresh one via `spawn_fn`, which receives the new
+    /// cancel flag and must return the spawned `JoinHandle`.
+    fn restart<F>(&mut self, spawn_fn: F)
+    where
+        F: FnOnce(Arc<AtomicBool>) -> tokio::task::JoinHandle<()>,
+    {
+        // Stop the previous task: flag it, then abort the handle so it
+        // is reaped even if it is mid-await.
+        self.cancel.store(true, Ordering::Relaxed);
+        if let Some(h) = self.handle.take() {
+            h.abort();
+        }
+        // Fresh flag for the new task so the just-cancelled one cannot
+        // be un-cancelled by a later `store(false)`.
+        let cancel = Arc::new(AtomicBool::new(false));
+        let handle = spawn_fn(cancel.clone());
+        self.cancel = cancel;
+        self.handle = Some(handle);
+    }
+
+    /// Stop the running task (cancel flag + abort) without starting a
+    /// new one.
+    fn stop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        if let Some(h) = self.handle.take() {
+            h.abort();
+        }
+    }
+}
+
 /// Populate `current-room-name`, `current-on-count`, `current-total-count`,
 /// `current-devices` from the given state snapshot and active-room id.
 /// Factored out so the `room-selected` callback can re-derive the device
@@ -307,6 +382,7 @@ fn update_current_room_ui(ui: &AppWindow, s: &State, active_id: &str) {
                 value: d.value as f32,
                 unit: SharedString::from(d.unit.as_str()),
                 value_label: SharedString::from(dev_value_label(d)),
+                type_key: SharedString::from(d.r#type.as_str()),
             })
             .collect();
         ui.set_current_devices(ModelRc::new(VecModel::from(devs)));
@@ -336,6 +412,7 @@ fn apply_state(
                     value: d.value as f32,
                     unit: SharedString::from(d.unit.as_str()),
                     value_label: SharedString::from(dev_value_label(d)),
+                    type_key: SharedString::from(d.r#type.as_str()),
                 })
                 .collect();
             RoomData {
@@ -1608,14 +1685,16 @@ fn main() -> anyhow::Result<()> {
     // Latest snapshot cache — lets room-selected re-derive current-devices
     // instantly without waiting for the next backend push.
     let last_state: Arc<Mutex<Option<models::State>>> = Arc::new(Mutex::new(None));
-    // MJPEG cancel flag for the doorbell overlay — separate from the
-    // camera-dialog one so opening/closing one doesn't kill the other.
-    let doorbell_cam_cancel: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
-    // MJPEG cancel flag for the security-tab embedded camera. Starts
-    // when the user flips to the security tab; stops when they flip
-    // away. Separate from camera_cancel (camera-dialog) and
-    // doorbell_cam_cancel (overlay) so their lifecycles don't interfere.
-    let security_cam_cancel: Arc<AtomicBool> = Arc::new(AtomicBool::new(true));
+    // MJPEG task slots — one per stream consumer. Each `MjpegTask`
+    // bundles the task's cancel flag with its `JoinHandle` so a new
+    // task can only ever start after the previous one for that slot is
+    // cancelled AND aborted (see `MjpegTask`). The three slots are kept
+    // separate so opening/closing one stream never disturbs another.
+    //   • doorbell_cam — the doorbell-overlay stream
+    //   • security_cam — the security-tab embedded camera view
+    //   • camera_dialog — the full-screen camera dialog
+    let doorbell_cam: Arc<Mutex<MjpegTask>> = Arc::new(Mutex::new(MjpegTask::idle()));
+    let security_cam: Arc<Mutex<MjpegTask>> = Arc::new(Mutex::new(MjpegTask::idle()));
     // Idle-secs threshold — overridable via env.
     let idle_secs: u64 = std::env::var("IDLE_SECS")
         .ok()
@@ -1700,31 +1779,30 @@ fn main() -> anyhow::Result<()> {
         // task reads from the same `/stream` endpoint).
         let api_cb = api.clone();
         let h_cb = rt_handle.clone();
-        let sec_cancel = security_cam_cancel.clone();
+        let sec_task = security_cam.clone();
         ui.on_tab_changed(move |id| {
             *last_interaction.lock().unwrap() = Instant::now();
             if let Some(ui) = ui_weak.upgrade() {
                 let id_str = id.to_string();
                 ui.set_active_tab(id);
                 if id_str == "security" {
-                    // Only spawn a task if the previous one has
-                    // already been cancelled (or was never started).
-                    // `load(Relaxed) == true` means cancelled/idle.
-                    if sec_cancel.load(Ordering::Relaxed) {
-                        sec_cancel.store(false, Ordering::Relaxed);
-                        let url = api_cb.cam_url().to_string();
-                        let ui_weak_t = ui_weak.clone();
-                        let c = sec_cancel.clone();
-                        h_cb.spawn(async move {
-                            camera::run_mjpeg(url, ui_weak_t, c).await;
-                        });
-                    }
+                    // Restart the security-tab MJPEG slot: this aborts
+                    // any still-running task (e.g. from a previous
+                    // rapid enter/leave) before spawning a fresh one,
+                    // so tasks can never stack up.
+                    let url = api_cb.cam_url().to_string();
+                    let ui_weak_t = ui_weak.clone();
+                    let h_inner = h_cb.clone();
+                    sec_task.lock().unwrap().restart(move |cancel| {
+                        h_inner.spawn(async move {
+                            camera::run_mjpeg(url, ui_weak_t, cancel).await;
+                        })
+                    });
                 } else {
-                    // Leaving the security tab — tell the task to
-                    // stop at its next cancel-check and flip the
-                    // online flag off so a re-entry paints "offline"
-                    // until the first frame lands.
-                    sec_cancel.store(true, Ordering::Relaxed);
+                    // Leaving the security tab — stop the task (cancel
+                    // flag + abort) and flip the online flag off so a
+                    // re-entry paints "offline" until the first frame.
+                    sec_task.lock().unwrap().stop();
                     ui.set_camera_online(false);
                 }
             }
@@ -1757,64 +1835,44 @@ fn main() -> anyhow::Result<()> {
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_automation_toggled(move |id| {
-            // Flip the enabled flag locally for instant feedback.
+            // Flip the enabled flag locally for instant feedback, and
+            // capture the post-flip value right here. The callback runs
+            // on the UI thread and already holds the model, so the new
+            // value is known synchronously — there is no need to round-
+            // trip back through `invoke_from_event_loop` (which the old
+            // code did via a blocking `std::sync::mpsc::recv()` inside
+            // the async block, parking one of only 2 tokio workers).
+            let mut new_enabled = false;
+            let mut found = false;
             if let Some(ui) = ui_weak.upgrade() {
                 if let Some(model) = ui
                     .get_automations()
                     .as_any()
                     .downcast_ref::<VecModel<AutomationData>>()
                 {
-                    let mut target: Option<(usize, AutomationData)> = None;
                     for i in 0..model.row_count() {
-                        if let Some(row) = model.row_data(i) {
+                        if let Some(mut row) = model.row_data(i) {
                             if row.id.as_str() == id.as_str() {
-                                target = Some((i, row));
+                                row.enabled = !row.enabled;
+                                new_enabled = row.enabled;
+                                found = true;
+                                model.set_row_data(i, row);
                                 break;
                             }
                         }
                     }
-                    if let Some((i, mut row)) = target {
-                        row.enabled = !row.enabled;
-                        model.set_row_data(i, row);
-                    }
                 }
             }
-            // Fire the PUT; next state push corrects any drift.
+            // If the row vanished (model swapped mid-tap) there is
+            // nothing meaningful to push.
+            if !found {
+                return;
+            }
+            // Fire the PUT with the value we already know; the next
+            // state push corrects any drift.
             let api = api.clone();
-            let ui_weak_async = ui_weak.clone();
             let id_str = id.to_string();
             h.spawn(async move {
-                // Read current enabled from UI (post-flip).
-                let mut new_enabled = false;
-                {
-                    let ui_weak_async = ui_weak_async.clone();
-                    let (tx, rx) = std::sync::mpsc::channel::<bool>();
-                    let id_clone = id_str.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = ui_weak_async.upgrade() {
-                            if let Some(model) = ui
-                                .get_automations()
-                                .as_any()
-                                .downcast_ref::<VecModel<AutomationData>>()
-                            {
-                                for i in 0..model.row_count() {
-                                    if let Some(row) = model.row_data(i) {
-                                        if row.id.as_str() == id_clone.as_str() {
-                                            let _ = tx.send(row.enabled);
-                                            return;
-                                        }
-                                    }
-                                }
-                            }
-                            let _ = tx.send(false);
-                        } else {
-                            let _ = tx.send(false);
-                        }
-                    });
-                    if let Ok(v) = rx.recv() {
-                        new_enabled = v;
-                    }
-                }
                 if let Err(e) = api.set_automation_enabled(&id_str, new_enabled).await {
                     tracing::warn!("automation {}: {}", id_str, e);
                 }
@@ -2491,9 +2549,10 @@ fn main() -> anyhow::Result<()> {
                     return Some((
                         d.name.to_string(),
                         d.icon.to_string(),
-                        // We don't have the raw type stored in DeviceData;
-                        // infer from icon for the label. Fall back to "".
-                        String::new(),
+                        // Raw backend device type, carried directly on
+                        // DeviceData.type_key — no more icon-glyph
+                        // reverse-mapping.
+                        d.type_key.to_string(),
                         d.is_on,
                         d.value,
                         d.unit.to_string(),
@@ -2513,25 +2572,17 @@ fn main() -> anyhow::Result<()> {
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_open_device_detail(move |device_id| {
             if let Some(ui) = ui_weak.upgrade() {
-                if let Some((name, icon, _ty_unused, is_on, value, unit, room_name)) =
+                if let Some((name, icon, ty_str, is_on, value, unit, room_name)) =
                     find_device_full(&ui, device_id.as_str())
                 {
-                    // Infer type from Material Icon glyph char since
-                    // DeviceData doesn't carry the raw backend type.
-                    let ty = match icon.chars().next() {
-                        Some(c) if c == icon_char("lightbulb_outline") => "light",
-                        Some(c) if c == icon_char("ac_unit") => "ac",
-                        Some(c) if c == icon_char("tv") => "tv",
-                        Some(c) if c == icon_char("blinds") => "curtain",
-                        Some(c) if c == icon_char("air") => "fan",
-                        Some(c) if c == icon_char("speaker") => "speaker",
-                        Some(c) if c == icon_char("lock_outline") => "lock",
-                        Some(c) if c == icon_char("videocam_outlined") => "camera",
-                        Some(c) if c == icon_char("bolt_outlined") => "plug",
-                        Some(c) if c == icon_char("smart_toy_outlined") => "robot",
-                        Some(c) if c == icon_char("water_drop_outlined") => "humi",
-                        Some(c) if c == icon_char("opacity") => "water",
-                        _ => "device",
+                    // Use the raw backend type carried on DeviceData
+                    // directly — no fragile icon-glyph reverse-mapping.
+                    // An empty type_key (older snapshot) falls back to
+                    // the generic "device" label, same as before.
+                    let ty: &str = if ty_str.is_empty() {
+                        "device"
+                    } else {
+                        ty_str.as_str()
                     };
                     ui.set_device_dialog_id(device_id.clone());
                     ui.set_device_dialog_name(SharedString::from(name));
@@ -2701,6 +2752,17 @@ fn main() -> anyhow::Result<()> {
                             let connected = st.connected;
                             let rx = st.rx_count;
                             let tx = st.tx_count;
+                            // Push the status AND read back the dialog
+                            // visibility in ONE event-loop hop, handing
+                            // the answer back through a `tokio::sync::
+                            // oneshot`. The old code used a blocking
+                            // `std::sync::mpsc::recv()` here, which
+                            // parked one of only 2 tokio workers until
+                            // the UI thread replied. `oneshot`'s
+                            // receiver is awaited, so the worker stays
+                            // free to drive other tasks.
+                            let (vis_tx, vis_rx) =
+                                tokio::sync::oneshot::channel::<bool>();
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(ui) = ui_weak_inner.upgrade() {
                                     ui.set_ble_detail_connected(connected);
@@ -2708,26 +2770,16 @@ fn main() -> anyhow::Result<()> {
                                     ui.set_ble_tx_count(tx as i32);
                                     ui.set_ble_last_rx_hex(SharedString::from(last.as_str()));
                                     ui.set_ble_messages(ModelRc::new(VecModel::from(msgs)));
-                                    // If the user closed the dialog, stop the loop.
-                                    if !ui.get_show_ble_dialog() {
-                                        // Signal the async loop.
-                                    }
-                                }
-                            });
-                            // Check the visibility flag from the UI thread via a quick
-                            // synchronous channel. Simpler: check the cancel arc.
-                            // We break when the UI flag is false.
-                            let ui_weak_check = ui_weak_t.clone();
-                            let (tx_c, rx_c) = std::sync::mpsc::channel::<bool>();
-                            let _ = slint::invoke_from_event_loop(move || {
-                                if let Some(ui) = ui_weak_check.upgrade() {
-                                    let _ = tx_c.send(ui.get_show_ble_dialog());
+                                    let _ = vis_tx.send(ui.get_show_ble_dialog());
                                 } else {
-                                    let _ = tx_c.send(false);
+                                    let _ = vis_tx.send(false);
                                 }
                             });
-                            if let Ok(false) = rx_c.recv() {
-                                break;
+                            // If the dialog was closed (flag false, or
+                            // the closure was dropped), stop the loop.
+                            match vis_rx.await {
+                                Ok(true) => {}
+                                _ => break,
                             }
                         }
                         Err(e) => {
@@ -2762,12 +2814,13 @@ fn main() -> anyhow::Result<()> {
     }
 
     // Camera dialog open / close + MJPEG task lifecycle.
-    let camera_cancel: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+    let camera_dialog_task: Arc<Mutex<MjpegTask>> =
+        Arc::new(Mutex::new(MjpegTask::idle()));
     {
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         let api = api.clone();
         let h = rt_handle.clone();
-        let cancel = camera_cancel.clone();
+        let cam_task = camera_dialog_task.clone();
         ui.on_open_camera(move |room_id| {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_camera_name(SharedString::from("客厅摄像头"));
@@ -2780,20 +2833,23 @@ fn main() -> anyhow::Result<()> {
                 ui.set_camera_online(false);
                 ui.set_show_camera_dialog(true);
             }
-            // Spawn the MJPEG task; set cancel=false first.
-            cancel.store(false, Ordering::Relaxed);
+            // Restart the camera-dialog MJPEG slot: aborts any task
+            // still running from a previous open before spawning the
+            // new one, so re-opening the dialog never stacks tasks.
             let url = api.cam_url().to_string();
             let ui_weak_t = ui_weak.clone();
-            let c = cancel.clone();
-            h.spawn(async move {
-                camera::run_mjpeg(url, ui_weak_t, c).await;
+            let h_inner = h.clone();
+            cam_task.lock().unwrap().restart(move |cancel| {
+                h_inner.spawn(async move {
+                    camera::run_mjpeg(url, ui_weak_t, cancel).await;
+                })
             });
         });
     }
     {
-        let cancel = camera_cancel.clone();
+        let cam_task = camera_dialog_task.clone();
         ui.on_close_camera(move || {
-            cancel.store(true, Ordering::Relaxed);
+            cam_task.lock().unwrap().stop();
         });
     }
 
@@ -2825,11 +2881,11 @@ fn main() -> anyhow::Result<()> {
     // the Flutter version does the same).
     {
         let ui_weak: Weak<AppWindow> = ui.as_weak();
-        let cancel = doorbell_cam_cancel.clone();
+        let db_task = doorbell_cam.clone();
         let last_interaction = last_interaction.clone();
         ui.on_doorbell_answered(move || {
             *last_interaction.lock().unwrap() = Instant::now();
-            cancel.store(true, Ordering::Relaxed);
+            db_task.lock().unwrap().stop();
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_show_doorbell_overlay(false);
             }
@@ -2842,12 +2898,13 @@ fn main() -> anyhow::Result<()> {
         let api = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
-        let cancel = doorbell_cam_cancel.clone();
+        let db_task = doorbell_cam.clone();
         let last_interaction = last_interaction.clone();
         ui.on_doorbell_unlocked(move || {
             *last_interaction.lock().unwrap() = Instant::now();
-            // Find the first lock device (icon is 🔒) in the current
-            // rooms model.
+            // Find the first lock device in the current rooms model.
+            // `type_key` carries the raw backend type now, so match on
+            // that instead of comparing icon glyphs.
             let mut lock_id: Option<String> = None;
             if let Some(ui) = ui_weak.upgrade() {
                 let rooms = ui.get_rooms();
@@ -2856,7 +2913,8 @@ fn main() -> anyhow::Result<()> {
                         let devs = room.devices.clone();
                         for j in 0..devs.row_count() {
                             if let Some(d) = devs.row_data(j) {
-                                if d.icon.chars().next() == Some(icon_char("lock_outline")) {
+                                let ty = d.type_key.as_str();
+                                if ty == "lock" || ty == "door" {
                                     lock_id = Some(d.id.to_string());
                                     break 'outer;
                                 }
@@ -2865,7 +2923,7 @@ fn main() -> anyhow::Result<()> {
                     }
                 }
             }
-            cancel.store(true, Ordering::Relaxed);
+            db_task.lock().unwrap().stop();
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_show_doorbell_overlay(false);
             }
@@ -2885,11 +2943,11 @@ fn main() -> anyhow::Result<()> {
     // Doorbell dismissed (挂断 / auto-15s).
     {
         let ui_weak: Weak<AppWindow> = ui.as_weak();
-        let cancel = doorbell_cam_cancel.clone();
+        let db_task = doorbell_cam.clone();
         let last_interaction = last_interaction.clone();
         ui.on_doorbell_dismissed(move || {
             *last_interaction.lock().unwrap() = Instant::now();
-            cancel.store(true, Ordering::Relaxed);
+            db_task.lock().unwrap().stop();
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_show_doorbell_overlay(false);
             }
@@ -2930,7 +2988,7 @@ fn main() -> anyhow::Result<()> {
         let ui_weak = ui.as_weak();
         let last_activity_id = last_activity_id.clone();
         let last_doorbell_id = last_doorbell_id.clone();
-        let doorbell_cancel = doorbell_cam_cancel.clone();
+        let doorbell_task = doorbell_cam.clone();
         let cam_url = api.cam_url().to_string();
         let rt_handle_inner = rt_handle.clone();
         let last_state_inner = last_state.clone();
@@ -2942,7 +3000,7 @@ fn main() -> anyhow::Result<()> {
                         let ui_weak_outer = ui_weak.clone();
                         let last_activity_id = last_activity_id.clone();
                         let last_doorbell_id = last_doorbell_id.clone();
-                        let doorbell_cancel_inner = doorbell_cancel.clone();
+                        let doorbell_task_inner = doorbell_task.clone();
                         let cam_url_inner = cam_url.clone();
                         let rt_handle_cb = rt_handle_inner.clone();
                         let last_state_cb = last_state_inner.clone();
@@ -2965,19 +3023,33 @@ fn main() -> anyhow::Result<()> {
                                     // If lock screen was up, drop it so the
                                     // user can see the doorbell.
                                     ui.set_show_lock_screen(false);
-                                    // Kick off MJPEG stream feeding the
+                                    // Kick off the MJPEG stream feeding the
                                     // doorbell overlay's frame property.
-                                    doorbell_cancel_inner.store(false, Ordering::Relaxed);
+                                    // `restart` aborts any task still
+                                    // running from a previous doorbell
+                                    // event before spawning the new one,
+                                    // so back-to-back doorbell rings never
+                                    // stack streaming tasks.
                                     let url = cam_url_inner.clone();
                                     let ui_weak_mjpeg = ui_weak_for_cb.clone();
-                                    let c = doorbell_cancel_inner.clone();
-                                    rt_handle_cb.spawn(async move {
-                                        camera::run_mjpeg_doorbell(url, ui_weak_mjpeg, c)
-                                            .await;
-                                    });
+                                    let rt_handle_spawn = rt_handle_cb.clone();
+                                    let c_auto = {
+                                        let mut slot = doorbell_task_inner.lock().unwrap();
+                                        slot.restart(move |cancel| {
+                                            rt_handle_spawn.spawn(async move {
+                                                camera::run_mjpeg_doorbell(
+                                                    url, ui_weak_mjpeg, cancel,
+                                                )
+                                                .await;
+                                            })
+                                        });
+                                        // Grab the fresh cancel flag so the
+                                        // 15s auto-dismiss can stop exactly
+                                        // this task.
+                                        slot.cancel.clone()
+                                    };
                                     // 15s auto-dismiss.
                                     let ui_auto = ui_weak_for_cb.clone();
-                                    let c_auto = doorbell_cancel_inner.clone();
                                     slint::Timer::single_shot(
                                         Duration::from_secs(15),
                                         move || {

@@ -1,4 +1,6 @@
 import { Theme } from "../theme.slint";
+import { DialogCard } from "dialog-card.slint";
+import { CloseButton } from "close-button.slint";
 
 component ChipPill inherits Rectangle {
     in property <string> label;
@@ -52,7 +54,7 @@ export component AcPanelDialog inherits Rectangle {
     animate mount-t { duration: 240ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
 
     visible: show-flag;
-    background: rgba(0,0,0,0.5);
+    background: Theme.scrim-normal;
     opacity: mount-t;
 
     TouchArea {
@@ -61,23 +63,16 @@ export component AcPanelDialog inherits Rectangle {
         clicked => { root.closed(); }
     }
 
-    card := Rectangle {
-        width: 520px;
-        height: min(620px, parent.height - 60px);
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2 + (1 - mount-t) * 16px;
-        opacity: mount-t;
-
-        TouchArea { }
-        cache-rendering-hint: true;
-        border-radius: Theme.r-xl;
-        background: Theme.glass-card-strong;
-        border-width: 1px;
-        border-color: Theme.glass-stroke-hi;
+    DialogCard {
+        stage-width: root.width;
+        stage-height: root.height;
+        target-width: 580px;
+        target-height: 660px;
+        mount-t: mount-t;
 
         VerticalLayout {
-            padding: 22px;
-            spacing: 14px;
+            padding: Theme.sp-5;
+            spacing: Theme.sp-4;
 
             // Header
             HorizontalLayout {
@@ -115,23 +110,9 @@ export component AcPanelDialog inherits Rectangle {
                         color: Theme.text3;
                     }
                 }
-                Rectangle {
-                    width: 36px;
-                    height: 36px;
-                    y: 4px;
-                    border-radius: 18px;
-                    background: close-ta.pressed
-                        ? rgba(0,0,0,0.10)
-                        : rgba(0,0,0,0.05);
-                    animate background { duration: 150ms; }
-                    Text {
-                        text: "×";
-                        font-size: 20px;
-                        color: Theme.text2;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    close-ta := TouchArea { clicked => { root.closed(); } }
+                CloseButton {
+                    y: 0;
+                    clicked => { root.closed(); }
                 }
             }
 

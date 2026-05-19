@@ -1,4 +1,6 @@
 import { Theme } from "../theme.slint";
+import { DialogCard } from "dialog-card.slint";
+import { CloseButton } from "close-button.slint";
 
 // Single entry in the BLE message history list.
 export struct BleMessageData {
@@ -27,7 +29,7 @@ export component BleDetailDialog inherits Rectangle {
     animate mount-t { duration: 240ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
 
     visible: show-flag;
-    background: rgba(0,0,0,0.5);
+    background: Theme.scrim-normal;
     opacity: mount-t;
 
     TouchArea {
@@ -36,29 +38,17 @@ export component BleDetailDialog inherits Rectangle {
         clicked => { root.closed(); }
     }
 
-    card := Rectangle {
-        width: 560px;
-        height: min(640px, parent.height - 40px);
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2 + (1 - mount-t) * 16px;
-        opacity: mount-t;
-
-        TouchArea { }
-
-        // Card body is static except for the message list + rx counters.
-        // We cache here and rely on the counter text bindings to
-        // invalidate only their own regions.
-        cache-rendering-hint: true;
-        border-radius: Theme.r-xl;
-        background: Theme.glass-card-strong;
-        border-width: 1px;
-        border-color: connected
-            ? Theme.stroke-active
-            : Theme.glass-stroke-hi;
+    DialogCard {
+        stage-width: root.width;
+        stage-height: root.height;
+        target-width: 600px;
+        target-height: 680px;
+        is-active: connected;
+        mount-t: mount-t;
 
         VerticalLayout {
-            padding: 22px;
-            spacing: 12px;
+            padding: Theme.sp-5;
+            spacing: Theme.sp-3;
 
             // Header
             HorizontalLayout {
@@ -114,23 +104,9 @@ export component BleDetailDialog inherits Rectangle {
                         }
                     }
                 }
-                Rectangle {
-                    width: 36px;
-                    height: 36px;
-                    y: 4px;
-                    border-radius: 18px;
-                    background: close-ta.pressed
-                        ? rgba(0,0,0,0.10)
-                        : rgba(0,0,0,0.05);
-                    animate background { duration: 150ms; }
-                    Text {
-                        text: "×";
-                        font-size: 20px;
-                        color: Theme.text2;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    close-ta := TouchArea { clicked => { root.closed(); } }
+                CloseButton {
+                    y: 0;
+                    clicked => { root.closed(); }
                 }
             }
 

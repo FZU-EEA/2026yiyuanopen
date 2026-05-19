@@ -17,13 +17,38 @@
 //! Settings tab is a fixed entry registered exactly once in
 //! `main::init_bottom_nav`.
 
+use std::process::Stdio;
 use std::sync::Arc;
+use std::time::Duration;
 
+use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 /// Default WiFi interface on the board. `wlan1` also exists but the
 /// task pins us to `wlan0`. Override with the `WIFI_IFACE` env var.
 pub const DEFAULT_IFACE: &str = "wlan0";
+
+/// Timeout for quick `nmcli` queries (scan list parsing, status).
+const QUERY_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Timeout for `nmcli` association operations (connect / disconnect /
+/// radio). A WiFi association — DHCP included — can legitimately take
+/// 10-20s on a weak link, so this is generous.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(40);
+
+/// Run `cmd` to completion under `timeout`, mapping an elapsed timeout
+/// into an `anyhow` error so callers never block the (2-worker) tokio
+/// runtime indefinitely on a hung `nmcli`.
+async fn output_with_timeout(
+    mut cmd: Command,
+    timeout: Duration,
+    what: &str,
+) -> anyhow::Result<std::process::Output> {
+    match tokio::time::timeout(timeout, cmd.output()).await {
+        Ok(r) => Ok(r?),
+        Err(_) => anyhow::bail!("{} timed out after {:?}", what, timeout),
+    }
+}
 
 /// One WiFi network discovered by a scan.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -90,17 +115,16 @@ impl Wifi {
     /// SSID) are dropped. Results are de-duplicated by SSID keeping the
     /// strongest signal, and sorted strongest-first.
     pub async fn scan(&self) -> anyhow::Result<Vec<Network>> {
-        let out = Command::new("nmcli")
-            .args([
-                "-t",
-                "-f",
-                "IN-USE,SIGNAL,SECURITY,SSID",
-                "dev",
-                "wifi",
-                "list",
-            ])
-            .output()
-            .await?;
+        let mut cmd = Command::new("nmcli");
+        cmd.args([
+            "-t",
+            "-f",
+            "IN-USE,SIGNAL,SECURITY,SSID",
+            "dev",
+            "wifi",
+            "list",
+        ]);
+        let out = output_with_timeout(cmd, QUERY_TIMEOUT, "nmcli wifi list").await?;
         if !out.status.success() {
             anyhow::bail!(
                 "nmcli wifi list failed: {}",
@@ -154,10 +178,9 @@ impl Wifi {
         let mut status = Status::default();
 
         // Radio on/off — `nmcli radio wifi` prints "enabled"/"disabled".
-        let radio = Command::new("nmcli")
-            .args(["radio", "wifi"])
-            .output()
-            .await?;
+        let mut radio_cmd = Command::new("nmcli");
+        radio_cmd.args(["radio", "wifi"]);
+        let radio = output_with_timeout(radio_cmd, QUERY_TIMEOUT, "nmcli radio wifi").await?;
         if radio.status.success() {
             status.radio_on =
                 String::from_utf8_lossy(&radio.stdout).trim() == "enabled";
@@ -166,17 +189,16 @@ impl Wifi {
         // Active SSID + IPv4 — query the device directly.
         // `nmcli -t -f GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS
         //  dev show <iface>` prints "FIELD:VALUE" lines.
-        let dev = Command::new("nmcli")
-            .args([
-                "-t",
-                "-f",
-                "GENERAL.CONNECTION,IP4.ADDRESS",
-                "dev",
-                "show",
-                &self.iface,
-            ])
-            .output()
-            .await?;
+        let mut dev_cmd = Command::new("nmcli");
+        dev_cmd.args([
+            "-t",
+            "-f",
+            "GENERAL.CONNECTION,IP4.ADDRESS",
+            "dev",
+            "show",
+            &self.iface,
+        ]);
+        let dev = output_with_timeout(dev_cmd, QUERY_TIMEOUT, "nmcli dev show").await?;
         if dev.status.success() {
             let text = String::from_utf8_lossy(&dev.stdout);
             for line in text.lines() {
@@ -198,17 +220,53 @@ impl Wifi {
 
     /// Connect to a secured network with a passphrase.
     ///
-    /// Runs `nmcli dev wifi connect "<ssid>" password "<pw>"`. nmcli
-    /// stores the connection profile so it auto-reconnects on reboot.
+    /// SECURITY: the passphrase is fed to `nmcli` over **stdin**, never
+    /// as a command-line argument. Passing `password <pw>` in argv (the
+    /// old implementation) leaks the secret to any local user via
+    /// `/proc/<pid>/cmdline` for the lifetime of the process. Instead we
+    /// run `nmcli --ask dev wifi connect "<ssid>"`: with `--ask`, nmcli
+    /// prompts for the passphrase interactively, and we satisfy that
+    /// prompt by writing `"<pw>\n"` to the child's stdin. The secret
+    /// therefore only ever lives in this process's memory and the pipe
+    /// — it is absent from argv and from any other process's view.
+    ///
+    /// nmcli still stores the resulting connection profile (keyfile,
+    /// root-readable) so the board auto-reconnects on reboot, exactly
+    /// like before.
     pub async fn connect(&self, ssid: &str, password: &str) -> anyhow::Result<()> {
         tracing::info!("wifi connect: {}", ssid);
-        let out = Command::new("nmcli")
+        let mut child = Command::new("nmcli")
             .args([
-                "dev", "wifi", "connect", ssid, "password", password, "ifname",
-                &self.iface,
+                "--ask", "dev", "wifi", "connect", ssid, "ifname", &self.iface,
             ])
-            .output()
-            .await?;
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+
+        // Feed the passphrase to nmcli's `--ask` prompt over stdin.
+        // Newline terminates the prompt answer.
+        if let Some(mut stdin) = child.stdin.take() {
+            let line = format!("{}\n", password);
+            // Errors here are non-fatal: nmcli may have already failed
+            // and closed the pipe; `wait_with_output` surfaces the real
+            // error below.
+            let _ = stdin.write_all(line.as_bytes()).await;
+            let _ = stdin.flush().await;
+            // Drop closes the pipe so nmcli sees EOF if it asks again.
+        }
+
+        let out = match tokio::time::timeout(CONNECT_TIMEOUT, child.wait_with_output()).await
+        {
+            Ok(r) => r?,
+            Err(_) => {
+                anyhow::bail!(
+                    "nmcli connect {} timed out after {:?}",
+                    ssid,
+                    CONNECT_TIMEOUT
+                );
+            }
+        };
         if !out.status.success() {
             anyhow::bail!(
                 "nmcli connect {} failed: {}",
@@ -222,10 +280,10 @@ impl Wifi {
     /// Connect to an open (un-secured) network — no passphrase.
     pub async fn connect_open(&self, ssid: &str) -> anyhow::Result<()> {
         tracing::info!("wifi connect (open): {}", ssid);
-        let out = Command::new("nmcli")
-            .args(["dev", "wifi", "connect", ssid, "ifname", &self.iface])
-            .output()
-            .await?;
+        let mut cmd = Command::new("nmcli");
+        cmd.args(["dev", "wifi", "connect", ssid, "ifname", &self.iface]);
+        let out =
+            output_with_timeout(cmd, CONNECT_TIMEOUT, "nmcli connect (open)").await?;
         if !out.status.success() {
             anyhow::bail!(
                 "nmcli connect {} failed: {}",
@@ -240,10 +298,9 @@ impl Wifi {
     /// leaves the radio on).
     pub async fn disconnect(&self) -> anyhow::Result<()> {
         tracing::info!("wifi disconnect: {}", self.iface);
-        let out = Command::new("nmcli")
-            .args(["dev", "disconnect", &self.iface])
-            .output()
-            .await?;
+        let mut cmd = Command::new("nmcli");
+        cmd.args(["dev", "disconnect", &self.iface]);
+        let out = output_with_timeout(cmd, CONNECT_TIMEOUT, "nmcli disconnect").await?;
         if !out.status.success() {
             anyhow::bail!(
                 "nmcli disconnect failed: {}",
@@ -257,10 +314,9 @@ impl Wifi {
     pub async fn set_radio(&self, on: bool) -> anyhow::Result<()> {
         let arg = if on { "on" } else { "off" };
         tracing::info!("wifi radio: {}", arg);
-        let out = Command::new("nmcli")
-            .args(["radio", "wifi", arg])
-            .output()
-            .await?;
+        let mut cmd = Command::new("nmcli");
+        cmd.args(["radio", "wifi", arg]);
+        let out = output_with_timeout(cmd, CONNECT_TIMEOUT, "nmcli radio wifi").await?;
         if !out.status.success() {
             anyhow::bail!(
                 "nmcli radio wifi {} failed: {}",

@@ -1,4 +1,6 @@
 import { Theme } from "../theme.slint";
+import { DialogCard } from "dialog-card.slint";
+import { CloseButton } from "close-button.slint";
 
 // One scanned WiFi network as exported to Rust. Mirrors the UI-facing
 // shape derived from `wifi::Network` in src/wifi.rs.
@@ -108,7 +110,7 @@ export component WifiDialog inherits Rectangle {
     animate mount-t { duration: 240ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
 
     visible: show-flag;
-    background: rgba(0, 0, 0, 0.5);
+    background: Theme.scrim-normal;
     opacity: mount-t;
 
     // Scrim tap closes.
@@ -118,24 +120,16 @@ export component WifiDialog inherits Rectangle {
         clicked => { root.closed(); }
     }
 
-    card := Rectangle {
-        width: 540px;
-        height: min(640px, parent.height - 64px);
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2 + (1 - mount-t) * 16px;
-        opacity: mount-t;
-
-        // Block scrim clicks reaching the outer TouchArea.
-        TouchArea { }
-
-        border-radius: Theme.r-xl;
-        background: Theme.glass-card-strong;
-        border-width: 1px;
-        border-color: Theme.glass-stroke-hi;
+    DialogCard {
+        stage-width: root.width;
+        stage-height: root.height;
+        target-width: 600px;
+        target-height: 680px;
+        mount-t: mount-t;
 
         VerticalLayout {
-            padding: 22px;
-            spacing: 14px;
+            padding: Theme.sp-5;
+            spacing: Theme.sp-4;
 
             // ---- Header: title + rescan + close ----
             HorizontalLayout {
@@ -158,48 +152,40 @@ export component WifiDialog inherits Rectangle {
                         color: Theme.text3;
                     }
                 }
-                // Rescan button.
+                // Rescan button — 44px hit target, 36px visible circle.
                 rescan-btn := Rectangle {
-                    width: 32px;
-                    height: 32px;
+                    width: Theme.touch-min;
+                    height: Theme.touch-min;
                     y: 0;
-                    border-radius: 16px;
-                    background: rescan-ta.pressed
-                        ? Theme.accent.with-alpha(0.20)
-                        : Theme.accent.with-alpha(0.10);
-                    animate background { duration: 120ms; }
-                    Text {
-                        text: "\u{e5d5}";
-                        font-family: "Material Icons";
-                        font-size: 18px;
-                        color: Theme.accent;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 18px;
+                        background: rescan-ta.pressed
+                            ? Theme.accent.with-alpha(0.20)
+                            : Theme.accent.with-alpha(0.10);
+                        animate background { duration: 120ms; }
+                        Text {
+                            text: "\u{e5d5}";
+                            font-family: "Material Icons";
+                            font-size: 18px;
+                            color: Theme.accent;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                     }
                     rescan-ta := TouchArea {
+                        width: 100%;
+                        height: 100%;
                         clicked => { root.rescan(); }
                     }
                 }
                 // Close button.
-                close-btn := Rectangle {
-                    width: 32px;
-                    height: 32px;
+                CloseButton {
                     y: 0;
-                    border-radius: 16px;
-                    background: close-ta.pressed
-                        ? rgba(0,0,0,0.10)
-                        : rgba(0,0,0,0.05);
-                    animate background { duration: 150ms; }
-                    Text {
-                        text: "×";
-                        font-size: 18px;
-                        color: Theme.text2;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    close-ta := TouchArea {
-                        clicked => { root.closed(); }
-                    }
+                    clicked => { root.closed(); }
                 }
             }
 

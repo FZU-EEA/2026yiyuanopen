@@ -215,6 +215,14 @@ impl Api {
     /// Long-lived WebSocket listener.  Signals `tx` with `()` every
     /// time the backend pushes a frame (we then pull /api/state).
     /// Auto-reconnects with exponential backoff.
+    ///
+    /// Signal sends use `try_send`, NOT `send().await`: the signal is a
+    /// pure "something changed" edge with no payload. If the channel is
+    /// `Full` the state-fetch task is still busy with a previous
+    /// snapshot — it will re-fetch the latest state anyway, so dropping
+    /// the redundant signal is correct. Using `.await` here would let a
+    /// lagging UI back-pressure and stall the WS read loop, which must
+    /// keep reading to answer pings and stay connected.
     pub async fn ws_loop(&self, tx: mpsc::Sender<()>) {
         let mut backoff_ms: u64 = 500;
         loop {
@@ -224,11 +232,11 @@ impl Api {
                     tracing::info!("ws: connected");
                     backoff_ms = 500;
                     // Initial fetch to hydrate immediately
-                    let _ = tx.send(()).await;
+                    let _ = tx.try_send(());
                     while let Some(msg) = stream.next().await {
                         match msg {
                             Ok(Message::Text(_)) | Ok(Message::Binary(_)) => {
-                                let _ = tx.send(()).await;
+                                let _ = tx.try_send(());
                             }
                             Ok(Message::Ping(p)) => {
                                 use futures_util::SinkExt;

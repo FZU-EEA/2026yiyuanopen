@@ -1,0 +1,71 @@
+import { Theme } from "../theme.slint";
+
+// GlassSlider — the single canonical drag slider for the whole app.
+//
+// Replaces three drifting hand-rolled implementations:
+//   • device-detail-dialog — 8px track, separate `value-set` on release
+//   • mqtt-page lamp card  — 22px pill track, no visible thumb
+//   • mqtt-strip-dialog    — 20px pill track, no visible thumb
+//
+// Contract:
+//   • `value` is 0..1. The caller binds it from backend state.
+//   • `changed(float)` fires continuously while dragging AND on tap —
+//     callers that previously only acted on release simply debounce
+//     on the Rust side (they already echo state back).
+//   • Fixed 28px track row with a visible 24px draggable thumb so the
+//     affordance is obvious on a finger touchscreen.
+export component GlassSlider inherits Rectangle {
+    in property <float> value: 0.0;          // 0..1
+    in property <color> fill-color: Theme.accent;
+    callback changed(float /*0..1*/);
+
+    // Scratch fraction — tracks the finger live; falls back to `value`
+    // when not being dragged so backend echoes flow through.
+    property <float> frac: ta.pressed ? ta.live-frac : value;
+
+    height: 28px;
+    horizontal-stretch: 1;
+
+    // Track groove — fixed 8px, vertically centred in the 28px row so
+    // the 24px thumb has clearance above and below.
+    track := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 8px;
+        border-radius: 4px;
+        background: rgba(0,0,0,0.08);
+
+        fill := Rectangle {
+            x: 0;
+            y: 0;
+            height: parent.height;
+            width: parent.width * root.frac;
+            border-radius: 4px;
+            background: fill-color;
+        }
+    }
+
+    // Visible draggable thumb — 24px, white, rides the full row height.
+    thumb := Rectangle {
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: white;
+        border-width: 1px;
+        border-color: Theme.glass-stroke-hi;
+        y: (parent.height - self.height) / 2;
+        x: (track.width - self.width) * root.frac;
+    }
+
+    ta := TouchArea {
+        width: 100%;
+        height: 100%;
+        // Live fraction derived from pointer x, clamped 0..1.
+        property <float> live-frac: clamp(self.mouse-x / self.width, 0.0, 1.0);
+        clicked => { root.changed(self.live-frac); }
+        moved => {
+            if (self.pressed) {
+                root.changed(self.live-frac);
+            }
+        }
+    }
+}

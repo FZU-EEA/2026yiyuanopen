@@ -128,10 +128,17 @@ pub fn icon_char(name: &str) -> char {
         // All verified present in assets/MaterialIcons-Regular.otf.
         "schedule" => '\u{e8b5}',              // device-card timer button
         "more_horiz" => '\u{e5d3}',            // device-card details button
-        "keyboard_arrow_up" => '\u{e316}',     // d-pad up (xiaomi / tv remote)
-        "keyboard_arrow_down" => '\u{e313}',   // d-pad down
-        "keyboard_arrow_left" => '\u{e314}',   // d-pad left
-        "keyboard_arrow_right" => '\u{e315}',  // d-pad right
+        // d-pad arrows (xiaomi / tv remote). Codepoints verified
+        // against the bundled font's cmap with fonttools — this font
+        // numbers glyphs as `<name>_baseline`, so the standard
+        // Material Icons codepoints do NOT apply. The previous values
+        // (e313/e314/e315/e316) were a copy-paste mistake: they map to
+        // `hiking` / `history` / `history_edu` / `history_toggle_off`
+        // in this font. The `keyboard_arrow_*_baseline` glyphs are:
+        "keyboard_arrow_up" => '\u{e356}',     // d-pad up
+        "keyboard_arrow_down" => '\u{e353}',   // d-pad down
+        "keyboard_arrow_left" => '\u{e354}',   // d-pad left
+        "keyboard_arrow_right" => '\u{e355}',  // d-pad right
         "arrow_back" => '\u{e5c4}',            // tv-remote back key
         "tv_filled" => '\u{e333}',             // tv-remote header icon
         "home_filled" => '\u{e88a}',           // tv-remote home key

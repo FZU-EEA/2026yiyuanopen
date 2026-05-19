@@ -1,0 +1,63 @@
+import { Theme } from "../theme.slint";
+
+// Toggle — the single canonical on/off switch for the whole app.
+//
+// Before this component existed, four separate hand-rolled toggle
+// rectangles (device-card 40x22, mqtt/xiaomi/settings 52x30) drifted
+// in size, colour and thumb travel. Everything now routes through here.
+//
+//   • default size  — 52x30, thumb 24px (Theme.toggle-* tokens)
+//   • compact: true  — 44x24, thumb 18px (device-card dense row)
+//   • ON colour is always Theme.green
+//
+// The visible switch is `Theme.toggle-w` wide but the TouchArea is
+// stretched to fill the host Rectangle, so callers size the host to a
+// >=44px finger target while keeping the switch visually compact.
+export component Toggle inherits Rectangle {
+    in property <bool> checked: false;
+    in property <bool> compact: false;
+    callback toggled();
+
+    property <length> sw-w: compact ? Theme.toggle-w-compact : Theme.toggle-w;
+    property <length> sw-h: compact ? Theme.toggle-h-compact : Theme.toggle-h;
+    property <length> thumb-d: compact ? Theme.toggle-thumb-compact : Theme.toggle-thumb;
+
+    // Host defaults to a 44px-tall hit target; width hugs the switch
+    // unless the caller stretches it.
+    min-width: sw-w;
+    min-height: Theme.touch-min;
+    horizontal-stretch: 0;
+
+    track := Rectangle {
+        width: sw-w;
+        height: sw-h;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.height / 2;
+        background: checked ? Theme.green : Theme.pill-off;
+        animate background { duration: Theme.motion-fast; easing: ease-in-out; }
+
+        thumb := Rectangle {
+            width: thumb-d;
+            height: thumb-d;
+            border-radius: self.height / 2;
+            background: white;
+            y: (parent.height - self.height) / 2;
+            x: checked
+                ? parent.width - self.width - (parent.height - self.height) / 2
+                : (parent.height - self.height) / 2;
+            animate x {
+                duration: 260ms;
+                easing: cubic-bezier(0.34, 1.4, 0.64, 1);
+            }
+        }
+    }
+
+    // Full-host hit area — finger target stays >=44px even when the
+    // visible switch is the compact 44x24.
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.toggled(); }
+    }
+}

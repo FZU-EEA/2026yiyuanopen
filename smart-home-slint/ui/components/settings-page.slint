@@ -1,5 +1,7 @@
 import { Theme } from "../theme.slint";
 import { GlassCard } from "glass-card.slint";
+import { Toggle } from "toggle.slint";
+import { PageHeader } from "page-header.slint";
 
 // Settings tab page — a scrollable stack of self-contained sections.
 //
@@ -93,26 +95,11 @@ component WifiSection inherits SettingsSection {
                 color: radio-on ? Theme.green : Theme.text3;
             }
         }
-        // Toggle pill — same visual language as MqttLampCard.
-        toggle := Rectangle {
-            width: 52px;
-            height: 30px;
+        // Shared Toggle.
+        Toggle {
+            checked: radio-on;
             y: (parent.height - self.height) / 2;
-            border-radius: 15px;
-            background: radio-on ? Theme.green : Theme.pill-off;
-            animate background { duration: 180ms; }
-            Rectangle {
-                width: 24px;
-                height: 24px;
-                border-radius: 12px;
-                background: white;
-                y: 3px;
-                x: radio-on ? parent.width - self.width - 3px : 3px;
-                animate x { duration: 180ms; easing: ease-in-out; }
-            }
-            TouchArea {
-                clicked => { root.radio-toggled(!radio-on); }
-            }
+            toggled => { root.radio-toggled(!radio-on); }
         }
     }
 
@@ -165,9 +152,9 @@ component WifiSection inherits SettingsSection {
                 }
             }
             Text {
-                text: "›";
+                text: Theme.icon-chevron;
+                font-family: "Material Icons";
                 font-size: 20px;
-                font-weight: 700;
                 color: Theme.text3;
                 vertical-alignment: center;
             }
@@ -213,26 +200,11 @@ component BluetoothSection inherits SettingsSection {
                 color: powered ? Theme.green : Theme.text3;
             }
         }
-        // Toggle pill — same visual language as WifiSection.
-        toggle := Rectangle {
-            width: 52px;
-            height: 30px;
+        // Shared Toggle.
+        Toggle {
+            checked: powered;
             y: (parent.height - self.height) / 2;
-            border-radius: 15px;
-            background: powered ? Theme.green : Theme.pill-off;
-            animate background { duration: 180ms; }
-            Rectangle {
-                width: 24px;
-                height: 24px;
-                border-radius: 12px;
-                background: white;
-                y: 3px;
-                x: powered ? parent.width - self.width - 3px : 3px;
-                animate x { duration: 180ms; easing: ease-in-out; }
-            }
-            TouchArea {
-                clicked => { root.power-toggled(!powered); }
-            }
+            toggled => { root.power-toggled(!powered); }
         }
     }
 
@@ -288,9 +260,9 @@ component BluetoothSection inherits SettingsSection {
                 }
             }
             Text {
-                text: "›";
+                text: Theme.icon-chevron;
+                font-family: "Material Icons";
                 font-size: 20px;
-                font-weight: 700;
                 color: Theme.text3;
                 vertical-alignment: center;
             }
@@ -327,15 +299,15 @@ export component SettingsPage inherits Rectangle {
 
         sections := VerticalLayout {
             padding: 4px;
-            spacing: 16px;
+            // Bottom padding so the last section clears the floating
+            // bottom-nav bar when scrolled to the end.
+            padding-bottom: 16px;
+            spacing: Theme.sp-4;
             alignment: start;
 
-            // ---- Page title ----
-            Text {
-                text: "设置";
-                font-size: 24px;
-                font-weight: 800;
-                color: Theme.text1;
+            // ---- Page title — unified PageHeader ----
+            PageHeader {
+                title: "设置";
             }
 
             // ============ WiFi / 网络 SECTION ============
