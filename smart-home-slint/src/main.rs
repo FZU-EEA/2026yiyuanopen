@@ -1228,6 +1228,79 @@ fn mqtt_status_str(s: mqtt::ConnStatus) -> &'static str {
     }
 }
 
+/// Build the Slint per-strip model rows for one lamp.
+///
+/// The per-strip dialog expects exactly 5 rows. If the device echoed
+/// fewer (older firmware, or a partial payload) the list is left empty
+/// so the dialog shows its "firmware unsupported" note rather than a
+/// half-populated UI. A full 5-entry array is mapped 1:1.
+fn mqtt_strip_rows(strips: &[mqtt::StripState]) -> Vec<MqttStripData> {
+    if strips.len() != 5 {
+        return Vec::new();
+    }
+    strips
+        .iter()
+        .map(|s| MqttStripData {
+            power: s.power,
+            brightness: s.brightness as f32,
+            effect: SharedString::from(s.effect.as_str()),
+            color_r: s.color[0] as i32,
+            color_g: s.color[1] as i32,
+            color_b: s.color[2] as i32,
+        })
+        .collect()
+}
+
+/// Optimistically mutate strip `idx` of the lamp `suffix` in the UI.
+///
+/// Applies `f` to the matching `MqttStripData`. The `strips` field is a
+/// `ModelRc` (a ref-counted handle): the lamps-list row and the
+/// `mqtt-strip-dialog-lamp` copy share the SAME underlying `VecModel`,
+/// so a single `set_row_data` here updates both the lamp card swatch
+/// and the open per-strip dialog instantly. We prefer the dialog's
+/// lamp copy as the lookup source (it always carries a 5-entry strips
+/// array while the dialog is open); otherwise we scan the list model.
+/// Returns whatever `f` returns, or `None` if no such strip exists.
+fn mqtt_mutate_strip<R>(
+    ui: &AppWindow,
+    suffix: &str,
+    idx: i32,
+    f: impl Fn(&mut MqttStripData) -> R,
+) -> Option<R> {
+    if !(0..=4).contains(&idx) {
+        return None;
+    }
+    let idx = idx as usize;
+
+    // Resolve the strips VecModel for this lamp — via the open dialog
+    // copy if it matches, else by scanning the lamps list model.
+    let strips: Option<ModelRc<MqttStripData>> = {
+        let dlamp = ui.get_mqtt_strip_dialog_lamp();
+        if ui.get_show_mqtt_strip_dialog() && dlamp.suffix.as_str() == suffix {
+            Some(dlamp.strips)
+        } else {
+            let lamps = ui.get_mqtt_lamps();
+            let mut found = None;
+            for i in 0..lamps.row_count() {
+                if let Some(lamp) = lamps.row_data(i) {
+                    if lamp.suffix.as_str() == suffix {
+                        found = Some(lamp.strips);
+                        break;
+                    }
+                }
+            }
+            found
+        }
+    };
+
+    let strips = strips?;
+    let sm = strips.as_any().downcast_ref::<VecModel<MqttStripData>>()?;
+    let mut strip = sm.row_data(idx)?;
+    let result = f(&mut strip);
+    sm.set_row_data(idx, strip);
+    Some(result)
+}
+
 /// Convert discovered DSLamps into the Slint model rows.
 fn mqtt_rows(lamps: &[mqtt::Lamp]) -> Vec<MqttLampData> {
     lamps
@@ -1246,6 +1319,7 @@ fn mqtt_rows(lamps: &[mqtt::Lamp]) -> Vec<MqttLampData> {
             color_r: l.state.color[0] as i32,
             color_g: l.state.color[1] as i32,
             color_b: l.state.color[2] as i32,
+            strips: ModelRc::new(VecModel::from(mqtt_strip_rows(&l.state.strips))),
         })
         .collect()
 }
@@ -1256,10 +1330,26 @@ fn mqtt_rows(lamps: &[mqtt::Lamp]) -> Vec<MqttLampData> {
 /// append a nav tab. The MQTT tab is fixed (see `init_bottom_nav`).
 fn refresh_mqtt_ui(client: &mqtt::Mqtt, ui_weak: Weak<AppWindow>) {
     let status = mqtt_status_str(client.status());
-    let rows = mqtt_rows(&client.lamps());
+    // Send the raw `Vec<mqtt::Lamp>` (it is `Send`) across the event
+    // loop boundary, then build the Slint rows INSIDE the closure.
+    // `MqttLampData` carries a `ModelRc` (Rc-based, not `Send`), so the
+    // rows themselves must never be constructed off the UI thread.
+    let lamps = client.lamps();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_mqtt_broker_status(SharedString::from(status));
+            let rows = mqtt_rows(&lamps);
+            // If the per-strip dialog is open, refresh its lamp from the
+            // freshly-decoded rows so per-strip state stays live (the
+            // device retains state and re-echoes it on every change).
+            if ui.get_show_mqtt_strip_dialog() {
+                let open = ui.get_mqtt_strip_dialog_lamp().suffix;
+                if let Some(updated) =
+                    rows.iter().find(|r| r.suffix == open).cloned()
+                {
+                    ui.set_mqtt_strip_dialog_lamp(updated);
+                }
+            }
             ui.set_mqtt_lamps(ModelRc::new(VecModel::from(rows)));
         }
     });
@@ -1772,6 +1862,174 @@ fn main() -> anyhow::Result<()> {
             h.spawn(async move {
                 if let Err(e) = mc.set_color(&suffix, rgb).await {
                     tracing::warn!("mqtt lamp {} color: {}", suffix, e);
+                }
+            });
+        });
+    }
+
+    // MQTT: open the per-strip control dialog for a lamp. Locates the
+    // tapped lamp in the current `mqtt-lamps` model, copies its row
+    // (which already carries the 5-entry `strips` array) into the
+    // dialog-lamp property, then flips the dialog visible. Mirrors the
+    // `open-device-detail` pattern.
+    {
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        let last_interaction = last_interaction.clone();
+        ui.on_mqtt_open_strip_dialog(move |suffix| {
+            *last_interaction.lock().unwrap() = Instant::now();
+            if let Some(ui) = ui_weak.upgrade() {
+                let lamps = ui.get_mqtt_lamps();
+                for i in 0..lamps.row_count() {
+                    if let Some(row) = lamps.row_data(i) {
+                        if row.suffix.as_str() == suffix.as_str() {
+                            ui.set_mqtt_strip_dialog_lamp(row);
+                            ui.set_show_mqtt_strip_dialog(true);
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    // ---- MQTT per-strip callbacks ----
+    // Each mirrors the whole-lamp pattern: flip the matching strip in
+    // BOTH the `mqtt-lamps` model row and the open dialog-lamp copy for
+    // instant optimistic feedback, then publish the per-strip command
+    // (carrying the `"strip"` integer). The retained state echo —
+    // including the `strips` array — reconciles any drift.
+
+    // Helper-free inline mutation: applies `f` to strip `idx` of the
+    // lamp `suffix`, in the lamps model and the dialog-lamp copy.
+    // (Implemented per-callback below to avoid a closure-capturing
+    // helper that would fight the borrow checker.)
+
+    // MQTT per-strip: toggle one strip on/off.
+    {
+        let mc = mqtt_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        let last_interaction = last_interaction.clone();
+        ui.on_mqtt_strip_toggled(move |suffix, idx| {
+            *last_interaction.lock().unwrap() = Instant::now();
+            let mut want_on = true;
+            if let Some(ui) = ui_weak.upgrade() {
+                want_on = mqtt_mutate_strip(&ui, &suffix, idx, |s| {
+                    s.power = !s.power;
+                    s.power
+                })
+                .unwrap_or(true);
+            }
+            let mc = mc.clone();
+            let suffix = suffix.to_string();
+            h.spawn(async move {
+                if idx >= 0 && idx <= 4 {
+                    if let Err(e) =
+                        mc.set_strip_power(&suffix, idx as u8, want_on).await
+                    {
+                        tracing::warn!(
+                            "mqtt strip {}/{} power: {}",
+                            suffix, idx, e
+                        );
+                    }
+                }
+            });
+        });
+    }
+    // MQTT per-strip: set one strip's brightness.
+    {
+        let mc = mqtt_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        let last_interaction = last_interaction.clone();
+        ui.on_mqtt_strip_brightness(move |suffix, idx, b| {
+            *last_interaction.lock().unwrap() = Instant::now();
+            if let Some(ui) = ui_weak.upgrade() {
+                mqtt_mutate_strip(&ui, &suffix, idx, |s| {
+                    s.brightness = b;
+                });
+            }
+            let mc = mc.clone();
+            let suffix = suffix.to_string();
+            h.spawn(async move {
+                if idx >= 0 && idx <= 4 {
+                    if let Err(e) = mc
+                        .set_strip_brightness(&suffix, idx as u8, b as f64)
+                        .await
+                    {
+                        tracing::warn!(
+                            "mqtt strip {}/{} brightness: {}",
+                            suffix, idx, e
+                        );
+                    }
+                }
+            });
+        });
+    }
+    // MQTT per-strip: set one strip's light effect.
+    {
+        let mc = mqtt_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        let last_interaction = last_interaction.clone();
+        ui.on_mqtt_strip_effect(move |suffix, idx, effect| {
+            *last_interaction.lock().unwrap() = Instant::now();
+            if let Some(ui) = ui_weak.upgrade() {
+                let eff = effect.clone();
+                mqtt_mutate_strip(&ui, &suffix, idx, |s| {
+                    s.effect = eff.clone();
+                });
+            }
+            let mc = mc.clone();
+            let suffix = suffix.to_string();
+            let effect = effect.to_string();
+            h.spawn(async move {
+                if idx >= 0 && idx <= 4 {
+                    if let Err(e) =
+                        mc.set_strip_effect(&suffix, idx as u8, &effect).await
+                    {
+                        tracing::warn!(
+                            "mqtt strip {}/{} effect {}: {}",
+                            suffix, idx, effect, e
+                        );
+                    }
+                }
+            });
+        });
+    }
+    // MQTT per-strip: set one strip's static colour.
+    {
+        let mc = mqtt_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        let last_interaction = last_interaction.clone();
+        ui.on_mqtt_strip_color(move |suffix, idx, r, g, b| {
+            *last_interaction.lock().unwrap() = Instant::now();
+            let rgb: [u8; 3] = [
+                r.clamp(0, 255) as u8,
+                g.clamp(0, 255) as u8,
+                b.clamp(0, 255) as u8,
+            ];
+            if let Some(ui) = ui_weak.upgrade() {
+                mqtt_mutate_strip(&ui, &suffix, idx, |s| {
+                    s.color_r = rgb[0] as i32;
+                    s.color_g = rgb[1] as i32;
+                    s.color_b = rgb[2] as i32;
+                    s.effect = SharedString::from("static");
+                });
+            }
+            let mc = mc.clone();
+            let suffix = suffix.to_string();
+            h.spawn(async move {
+                if idx >= 0 && idx <= 4 {
+                    if let Err(e) =
+                        mc.set_strip_color(&suffix, idx as u8, rgb).await
+                    {
+                        tracing::warn!(
+                            "mqtt strip {}/{} color: {}",
+                            suffix, idx, e
+                        );
+                    }
                 }
             });
         });

@@ -1,11 +1,26 @@
 import { Theme } from "../theme.slint";
 import { GlassCard } from "glass-card.slint";
 
+// One LED strip's UI-facing state. Mirrors `mqtt::StripData` derived
+// from `mqtt::StripState`. A DSLamp has exactly 5 of these (index 0 =
+// leftmost); the per-strip dialog renders one row per entry.
+export struct MqttStripData {
+    power: bool,
+    brightness: float,        // 0.0 .. 1.0
+    effect: string,           // static / rainbow_cycle / rainbow_chase / breath / off
+    color-r: int,             // 0 .. 255
+    color-g: int,
+    color-b: int,
+}
+
 // One discovered DSLamp row as exported to Rust. Mirrors the UI-facing
 // shape derived from `mqtt::Lamp` / `mqtt::LampState` in src/mqtt.rs.
 //
 // `color-r/g/b` are 0..255 ints; Rust composes the swatch colour. The
 // brightness `0..1` float from the protocol is passed through verbatim.
+//
+// `strips` carries the 5 per-strip states for the per-strip control
+// dialog. Empty when the firmware predates the per-strip protocol.
 export struct MqttLampData {
     // Topic suffix, e.g. "FFFE14" — the stable key for every command.
     suffix: string,
@@ -17,6 +32,7 @@ export struct MqttLampData {
     color-r: int,             // 0 .. 255
     color-g: int,
     color-b: int,
+    strips: [MqttStripData],  // 5 entries, index 0 = leftmost (may be empty)
 }
 
 // A small effect-selector chip. Highlights when it is the lamp's
@@ -59,6 +75,9 @@ component MqttLampCard inherits GlassCard {
     callback brightness-changed(string /*suffix*/, float /*0..1*/);
     callback effect-set(string /*suffix*/, string /*effect*/);
     callback color-set(string /*suffix*/, int /*r*/, int /*g*/, int /*b*/);
+    // Emitted when the user taps the "5 条灯带" expand affordance — the
+    // page routes it to open the per-strip control dialog.
+    callback opened(string /*suffix*/);
 
     cache-rendering-hint: true;
     tint: Theme.glass-card;
@@ -258,6 +277,50 @@ component MqttLampCard inherits GlassCard {
                 }
             }
         }
+
+        // ---- "5 条灯带" expand affordance — opens the per-strip dialog ----
+        // A dedicated full-width button keeps the tap target unambiguous
+        // and never overlaps the power / brightness / chip / colour
+        // TouchAreas above it.
+        expand-btn := Rectangle {
+            height: 38px;
+            border-radius: 12px;
+            background: expand-ta.pressed
+                ? Theme.accent.with-alpha(0.22)
+                : Theme.accent.with-alpha(0.12);
+            border-width: 1px;
+            border-color: Theme.accent.with-alpha(0.30);
+            animate background { duration: 150ms; }
+            HorizontalLayout {
+                spacing: 7px;
+                alignment: center;
+                Text {
+                    // `tune` glyph — per-strip fine control.
+                    text: "\u{e429}";
+                    font-family: "Material Icons";
+                    font-size: 15px;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "5 条灯带 · 单独控制";
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "›";
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+            }
+            expand-ta := TouchArea {
+                clicked => { root.opened(lamp.suffix); }
+            }
+        }
     }
 }
 
@@ -275,6 +338,8 @@ export component MqttPage inherits Rectangle {
     callback brightness-changed(string /*suffix*/, float /*0..1*/);
     callback effect-set(string /*suffix*/, string /*effect*/);
     callback color-set(string /*suffix*/, int /*r*/, int /*g*/, int /*b*/);
+    // Bubbled up from a lamp card's "5 条灯带" button.
+    callback strip-dialog-opened(string /*suffix*/);
 
     property <bool> connected: broker-status == "online";
 
@@ -353,6 +418,7 @@ export component MqttPage inherits Rectangle {
                         brightness-changed(s, b) => { root.brightness-changed(s, b); }
                         effect-set(s, e) => { root.effect-set(s, e); }
                         color-set(s, r, g, b) => { root.color-set(s, r, g, b); }
+                        opened(s) => { root.strip-dialog-opened(s); }
                     }
                     if (row * 2 + 1 < lamps.length) : MqttLampCard {
                         horizontal-stretch: 1;
@@ -361,6 +427,7 @@ export component MqttPage inherits Rectangle {
                         brightness-changed(s, b) => { root.brightness-changed(s, b); }
                         effect-set(s, e) => { root.effect-set(s, e); }
                         color-set(s, r, g, b) => { root.color-set(s, r, g, b); }
+                        opened(s) => { root.strip-dialog-opened(s); }
                     }
                 }
             }

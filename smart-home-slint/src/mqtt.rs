@@ -70,10 +70,39 @@ pub struct LampState {
     #[allow(dead_code)]
     #[serde(default)]
     pub mqtt: bool,
+    /// Per-strip state — exactly 5 objects, index 0 = leftmost. Older
+    /// firmware that predates the per-strip protocol omits this field;
+    /// `#[serde(default)]` then yields an empty vec and the UI falls
+    /// back to whole-lamp control only.
+    #[serde(default)]
+    pub strips: Vec<StripState>,
 }
 
 fn default_true() -> bool {
     true
+}
+
+/// One LED strip's parsed state, decoded from an element of the
+/// `strips` array in a retained `lamp/{SUFFIX}/state` message.
+///
+/// The DSLamp has exactly 5 strips; index 0 = leftmost. Strip 3 has
+/// 14 LEDs while the others differ, but that count never reaches the
+/// UI — only power / colour / brightness / effect do.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct StripState {
+    /// On/off power state for this strip.
+    #[serde(default)]
+    pub power: bool,
+    /// This strip's RGB colour, each channel 0..=255.
+    #[serde(default)]
+    pub color: [u8; 3],
+    /// This strip's brightness, 0.0..=1.0.
+    #[serde(default)]
+    pub brightness: f64,
+    /// This strip's active light effect: `static` / `rainbow_cycle`
+    /// / `rainbow_chase` / `breath` / `off`.
+    #[serde(default)]
+    pub effect: String,
 }
 
 /// A discovered DSLamp: its topic suffix plus the latest decoded state.
@@ -90,6 +119,11 @@ pub struct Lamp {
 /// every unspecified field at its current value.
 #[derive(Debug, Clone, serde::Serialize, Default)]
 pub struct LampCommand {
+    /// Optional strip index 0..=4. When set, `power`/`color`/
+    /// `brightness`/`effect` apply ONLY to that strip; when absent,
+    /// they apply to all strips (whole-lamp command).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strip: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub power: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -255,6 +289,85 @@ impl Mqtt {
         self.publish_command(
             suffix,
             &LampCommand {
+                effect: Some(effect.to_string()),
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    // ---- Per-strip commands -------------------------------------------
+    // Each adds the `"strip"` integer (0..=4) so the command targets a
+    // single LED strip rather than the whole lamp. The device's retained
+    // state echo (now carrying the `strips` array) reconciles the UI.
+
+    /// Per-strip: turn one strip on/off (`strip` 0..=4).
+    pub async fn set_strip_power(
+        &self,
+        suffix: &str,
+        strip: u8,
+        on: bool,
+    ) -> anyhow::Result<()> {
+        self.publish_command(
+            suffix,
+            &LampCommand {
+                strip: Some(strip),
+                power: Some(on),
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// Per-strip: set one strip's brightness, 0.0..=1.0.
+    pub async fn set_strip_brightness(
+        &self,
+        suffix: &str,
+        strip: u8,
+        b: f64,
+    ) -> anyhow::Result<()> {
+        self.publish_command(
+            suffix,
+            &LampCommand {
+                strip: Some(strip),
+                brightness: Some(b.clamp(0.0, 1.0)),
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// Per-strip: set one strip's static colour (also forces the
+    /// `static` effect so the colour is actually shown).
+    pub async fn set_strip_color(
+        &self,
+        suffix: &str,
+        strip: u8,
+        rgb: [u8; 3],
+    ) -> anyhow::Result<()> {
+        self.publish_command(
+            suffix,
+            &LampCommand {
+                strip: Some(strip),
+                color: Some(rgb),
+                effect: Some("static".to_string()),
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// Per-strip: set one strip's light effect.
+    pub async fn set_strip_effect(
+        &self,
+        suffix: &str,
+        strip: u8,
+        effect: &str,
+    ) -> anyhow::Result<()> {
+        self.publish_command(
+            suffix,
+            &LampCommand {
+                strip: Some(strip),
                 effect: Some(effect.to_string()),
                 ..Default::default()
             },
