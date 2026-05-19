@@ -14,10 +14,12 @@
 #![allow(dead_code)]
 
 mod api;
+mod bluetooth;
 mod camera;
 mod icons;
 mod models;
 mod mqtt;
+mod wifi;
 mod xiaomi;
 
 use api::Api;
@@ -1381,6 +1383,185 @@ fn spawn_mqtt_listener(
     });
 }
 
+/// Build the Slint scan-list model rows from a `wifi::Network` slice.
+fn wifi_rows(nets: &[wifi::Network]) -> Vec<WifiNetworkData> {
+    nets.iter()
+        .map(|n| WifiNetworkData {
+            ssid: SharedString::from(n.ssid.as_str()),
+            signal: n.signal as i32,
+            secured: n.secured,
+            active: n.active,
+        })
+        .collect()
+}
+
+/// Push the current WiFi status into the Settings-tab model.
+///
+/// Like `refresh_mqtt_ui`, this only writes the `wifi-*` model
+/// properties — it must never append a nav tab. The Settings tab is a
+/// fixed entry (see `init_bottom_nav`).
+fn refresh_wifi_status(
+    h: &tokio::runtime::Handle,
+    client: &wifi::Wifi,
+    ui_weak: Weak<AppWindow>,
+) {
+    let client = client.clone();
+    h.spawn(async move {
+        let status = client.status().await.unwrap_or_default();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_wifi_radio_on(status.radio_on);
+                ui.set_wifi_ssid(SharedString::from(status.ssid.as_str()));
+                ui.set_wifi_ip(SharedString::from(status.ip.as_str()));
+            }
+        });
+    });
+}
+
+/// Run one WiFi scan and push the result into the `wifi-networks`
+/// model, toggling `wifi-scanning` around the (slow) `nmcli` call.
+fn refresh_wifi_scan(
+    h: &tokio::runtime::Handle,
+    client: &wifi::Wifi,
+    ui_weak: Weak<AppWindow>,
+) {
+    let client = client.clone();
+    h.spawn(async move {
+        {
+            let ui_weak = ui_weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_wifi_scanning(true);
+                }
+            });
+        }
+        let nets = client.scan().await;
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_wifi_scanning(false);
+                match nets {
+                    Ok(nets) => {
+                        let rows = wifi_rows(&nets);
+                        ui.set_wifi_networks(ModelRc::new(VecModel::from(rows)));
+                    }
+                    Err(e) => tracing::warn!("wifi scan: {}", e),
+                }
+            }
+        });
+    });
+}
+
+/// Spawn the periodic WiFi status poll.
+///
+/// Refreshes the `wifi-*` status model every 8s so the Settings tab
+/// reflects connect/disconnect events driven from outside the app.
+/// CRITICAL: only writes the `wifi-*` model — never the bottom-nav.
+fn spawn_wifi_poll(
+    rt: &tokio::runtime::Runtime,
+    client: wifi::Wifi,
+    ui_weak: Weak<AppWindow>,
+) {
+    let h = rt.handle().clone();
+    rt.spawn(async move {
+        loop {
+            refresh_wifi_status(&h, &client, ui_weak.clone());
+            tokio::time::sleep(Duration::from_secs(8)).await;
+        }
+    });
+}
+
+/// Build the Slint scan-list model rows from a `bluetooth::Device`
+/// slice. Mirrors `wifi_rows`.
+fn bt_rows(devs: &[bluetooth::Device]) -> Vec<BtDeviceData> {
+    devs.iter()
+        .map(|d| BtDeviceData {
+            mac: SharedString::from(d.mac.as_str()),
+            name: SharedString::from(d.name.as_str()),
+            connected: d.connected,
+            paired: d.paired,
+        })
+        .collect()
+}
+
+/// Push the current Bluetooth controller status into the Settings-tab
+/// model. Like `refresh_wifi_status`, only writes the `bt-*` model
+/// properties — never appends a nav tab.
+fn refresh_bt_status(
+    h: &tokio::runtime::Handle,
+    client: &bluetooth::Bluetooth,
+    ui_weak: Weak<AppWindow>,
+) {
+    let client = client.clone();
+    h.spawn(async move {
+        let status = client.status().await.unwrap_or_default();
+        // Paired count for the Settings summary row.
+        let paired = client.paired().await.unwrap_or_default();
+        let paired_count = paired.len() as i32;
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_bt_powered(status.powered);
+                ui.set_bt_controller_name(SharedString::from(
+                    status.name.as_str(),
+                ));
+                ui.set_bt_paired_count(paired_count);
+            }
+        });
+    });
+}
+
+/// Run one Bluetooth scan and push the result into the `bt-devices`
+/// model, toggling `bt-scanning` around the (slow) `bluetoothctl`
+/// discovery pass. Mirrors `refresh_wifi_scan`.
+fn refresh_bt_scan(
+    h: &tokio::runtime::Handle,
+    client: &bluetooth::Bluetooth,
+    ui_weak: Weak<AppWindow>,
+) {
+    let client = client.clone();
+    h.spawn(async move {
+        {
+            let ui_weak = ui_weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_bt_scanning(true);
+                }
+            });
+        }
+        let devs = client.scan().await;
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_bt_scanning(false);
+                match devs {
+                    Ok(devs) => {
+                        let rows = bt_rows(&devs);
+                        ui.set_bt_devices(ModelRc::new(VecModel::from(rows)));
+                    }
+                    Err(e) => tracing::warn!("bluetooth scan: {}", e),
+                }
+            }
+        });
+    });
+}
+
+/// Spawn the periodic Bluetooth status poll.
+///
+/// Refreshes the `bt-*` status model every 8s so the Settings tab
+/// reflects power/pair changes driven from outside the app.
+/// CRITICAL: only writes the `bt-*` model — never the bottom-nav.
+fn spawn_bt_poll(
+    rt: &tokio::runtime::Runtime,
+    client: bluetooth::Bluetooth,
+    ui_weak: Weak<AppWindow>,
+) {
+    let h = rt.handle().clone();
+    rt.spawn(async move {
+        loop {
+            refresh_bt_status(&h, &client, ui_weak.clone());
+            tokio::time::sleep(Duration::from_secs(8)).await;
+        }
+    });
+}
+
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -1410,6 +1591,12 @@ fn main() -> anyhow::Result<()> {
     // Controls DSLamp devices over the JSON command/state protocol.
     let mqtt_client = mqtt::Mqtt::from_env();
     ui.set_mqtt_broker_address(SharedString::from(mqtt_client.broker()));
+    // WiFi controller — wraps `nmcli` for the Settings tab. Default
+    // interface `wlan0`, overridable via `WIFI_IFACE`.
+    let wifi_client = wifi::Wifi::from_env();
+    // Bluetooth controller — wraps `bluetoothctl` (BlueZ) for the
+    // Settings tab. Scan window overridable via `BT_SCAN_SECS`.
+    let bt_client = bluetooth::Bluetooth::from_env();
     // Tracks the id of the last activity we surfaced as a banner; used
     // to detect "new event" deltas across state fetches.
     let last_activity_id: Arc<Mutex<i64>> = Arc::new(Mutex::new(0));
@@ -2035,6 +2222,177 @@ fn main() -> anyhow::Result<()> {
         });
     }
 
+    // ---- Settings / WiFi callbacks ----
+    // Each spawns one `nmcli` invocation on the tokio runtime, then
+    // refreshes the `wifi-*` model with the result. Like the MQTT
+    // callbacks they only touch the `wifi-*` model — never the nav.
+
+    // WiFi: scan for networks (from the Settings row tap or the
+    // dialog's rescan button).
+    {
+        let wc = wifi_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_wifi_scan_requested(move || {
+            refresh_wifi_scan(&h, &wc, ui_weak.clone());
+        });
+    }
+    // WiFi: turn the radio on/off.
+    {
+        let wc = wifi_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_wifi_radio_toggled(move |on| {
+            // Optimistic UI flip — the poll reconciles.
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_wifi_radio_on(on);
+            }
+            let wc = wc.clone();
+            let h2 = h.clone();
+            let ui_weak = ui_weak.clone();
+            h.spawn(async move {
+                if let Err(e) = wc.set_radio(on).await {
+                    tracing::warn!("wifi radio {}: {}", on, e);
+                }
+                refresh_wifi_status(&h2, &wc, ui_weak);
+            });
+        });
+    }
+    // WiFi: connect to an open (un-secured) network.
+    {
+        let wc = wifi_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_wifi_connect_open(move |ssid| {
+            let wc = wc.clone();
+            let h2 = h.clone();
+            let ui_weak = ui_weak.clone();
+            let ssid = ssid.to_string();
+            h.spawn(async move {
+                if let Err(e) = wc.connect_open(&ssid).await {
+                    tracing::warn!("wifi connect (open) {}: {}", ssid, e);
+                }
+                refresh_wifi_status(&h2, &wc, ui_weak);
+            });
+        });
+    }
+    // WiFi: connect to a secured network with the passphrase entered
+    // through the on-screen keyboard.
+    {
+        let wc = wifi_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_wifi_connect_secured(move |ssid, password| {
+            let wc = wc.clone();
+            let h2 = h.clone();
+            let ui_weak = ui_weak.clone();
+            let ssid = ssid.to_string();
+            let password = password.to_string();
+            h.spawn(async move {
+                if let Err(e) = wc.connect(&ssid, &password).await {
+                    tracing::warn!("wifi connect {}: {}", ssid, e);
+                }
+                refresh_wifi_status(&h2, &wc, ui_weak);
+            });
+        });
+    }
+    // WiFi: disconnect the active connection.
+    {
+        let wc = wifi_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_wifi_disconnect_requested(move || {
+            let wc = wc.clone();
+            let h2 = h.clone();
+            let ui_weak = ui_weak.clone();
+            h.spawn(async move {
+                if let Err(e) = wc.disconnect().await {
+                    tracing::warn!("wifi disconnect: {}", e);
+                }
+                refresh_wifi_status(&h2, &wc, ui_weak);
+            });
+        });
+    }
+
+    // ---- Settings / Bluetooth callbacks ----
+    // Each spawns one `bluetoothctl` invocation on the tokio runtime,
+    // then refreshes the `bt-*` model with the result. Like the WiFi
+    // callbacks they only touch the `bt-*` model — never the nav.
+
+    // Bluetooth: scan for devices (from the Settings row tap or the
+    // dialog's rescan button).
+    {
+        let bc = bt_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_bt_scan_requested(move || {
+            refresh_bt_scan(&h, &bc, ui_weak.clone());
+        });
+    }
+    // Bluetooth: turn the controller power on/off.
+    {
+        let bc = bt_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_bt_power_toggled(move |on| {
+            // Optimistic UI flip — the poll reconciles.
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_bt_powered(on);
+            }
+            let bc = bc.clone();
+            let h2 = h.clone();
+            let ui_weak = ui_weak.clone();
+            h.spawn(async move {
+                if let Err(e) = bc.set_power(on).await {
+                    tracing::warn!("bluetooth power {}: {}", on, e);
+                }
+                refresh_bt_status(&h2, &bc, ui_weak);
+            });
+        });
+    }
+    // Bluetooth: pair with an un-paired device (BlueZ auto-connects
+    // after a successful pair).
+    {
+        let bc = bt_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_bt_device_pair(move |mac| {
+            let bc = bc.clone();
+            let h2 = h.clone();
+            let ui_weak = ui_weak.clone();
+            let mac = mac.to_string();
+            h.spawn(async move {
+                if let Err(e) = bc.pair(&mac).await {
+                    tracing::warn!("bluetooth pair {}: {}", mac, e);
+                }
+                // Best-effort connect — harmless if pair already
+                // auto-connected.
+                let _ = bc.connect(&mac).await;
+                refresh_bt_scan(&h2, &bc, ui_weak.clone());
+                refresh_bt_status(&h2, &bc, ui_weak);
+            });
+        });
+    }
+    // Bluetooth: connect to an already-paired device.
+    {
+        let bc = bt_client.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_bt_device_connect(move |mac| {
+            let bc = bc.clone();
+            let h2 = h.clone();
+            let ui_weak = ui_weak.clone();
+            let mac = mac.to_string();
+            h.spawn(async move {
+                if let Err(e) = bc.connect(&mac).await {
+                    tracing::warn!("bluetooth connect {}: {}", mac, e);
+                }
+                refresh_bt_scan(&h2, &bc, ui_weak.clone());
+                refresh_bt_status(&h2, &bc, ui_weak);
+            });
+        });
+    }
+
     // Batch 1: long-press / clock-icon opens timer sheet for a device.
     {
         let ui_weak: Weak<AppWindow> = ui.as_weak();
@@ -2556,6 +2914,15 @@ fn main() -> anyhow::Result<()> {
     // `mqtt-broker-status` model — never the bottom-nav (the MQTT tab
     // is fixed in init_bottom_nav).
     spawn_mqtt_listener(&rt, mqtt_client.clone(), ui.as_weak());
+
+    // WiFi status poll (Settings tab). Updates only the `wifi-*` model
+    // — never the bottom-nav (the Settings tab is fixed in
+    // init_bottom_nav).
+    spawn_wifi_poll(&rt, wifi_client.clone(), ui.as_weak());
+
+    // Bluetooth status poll (Settings tab). Updates only the `bt-*`
+    // model — never the bottom-nav.
+    spawn_bt_poll(&rt, bt_client.clone(), ui.as_weak());
 
     // Main state fetch loop (triggered by WS pushes)
     {

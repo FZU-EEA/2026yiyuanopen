@@ -1,0 +1,447 @@
+import { Theme } from "../theme.slint";
+
+// On-screen (virtual) keyboard — reusable modal for touch text entry.
+//
+// The RK3568 board has no physical keyboard, so text fields (chiefly
+// WiFi passwords) route through this component. The integrating team
+// drives `show-flag` and listens on `submitted` / `dismissed`.
+//
+// Design language: mirrors device-detail-dialog / timer-sheet —
+//   - dim scrim (rgba 0,0,0,0.5) covering the whole AppWindow
+//   - glass-card-strong panel docked at the bottom
+//   - `init` mount-t drives the scrim fade + panel slide-up
+//   - `changed show-flag` resets internal state
+//   - cache-rendering-hint on static chrome; NO drop-shadow / blur
+//     (Mali G52 is fillrate-limited).
+//
+// CONTRACT (do not change — another team integrates against this):
+//   in property <bool>   show-flag       caller sets true to show
+//   in property <string> prompt          e.g. "输入 WiFi 密码"
+//   in property <bool>   password-mode   mask the display with bullets
+//   callback submitted(string)           final text on OK
+//   callback dismissed()                 cancel / scrim tap
+
+// ---------------------------------------------------------------
+// KeyCap — one finger-sized key. Internal helper, not exported.
+// ---------------------------------------------------------------
+component KeyCap inherits Rectangle {
+    in property <string> label;          // glyph shown on the cap
+    in property <bool> wide: false;      // stretch flag for Space etc.
+    in property <bool> accent: false;    // accent-tinted (OK key)
+    in property <bool> active: false;    // lit state (Shift engaged)
+    callback pressed();
+
+    horizontal-stretch: wide ? 2.6 : 1.0;
+    height: 52px;                        // > 44px finger target
+    border-radius: Theme.r-sm;
+
+    background: ta.pressed
+        ? (accent ? Theme.accent.with-alpha(0.85) : rgba(0, 0, 0, 0.14))
+        : (accent
+            ? Theme.accent
+            : (active ? Theme.accent.with-alpha(0.20) : Theme.glass-card-strong));
+    border-width: 1px;
+    border-color: accent
+        ? Theme.accent.with-alpha(0.55)
+        : (active ? Theme.stroke-active : Theme.separator);
+    animate background { duration: 90ms; }
+
+    Text {
+        text: label;
+        font-size: 17px;
+        font-weight: accent ? 800 : 600;
+        color: accent
+            ? white
+            : (active ? Theme.accent : Theme.text1);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    ta := TouchArea {
+        clicked => { root.pressed(); }
+    }
+}
+
+export component OnScreenKeyboard inherits Rectangle {
+    // ---- CONTRACT properties ----
+    in property <bool> show-flag: false;
+    in property <string> prompt: "请输入";
+    in property <bool> password-mode: false;
+
+    callback submitted(string);
+    callback dismissed();
+
+    // ---- Internal state ----
+    // Slint 1.8 cannot slice strings (`substring` does not exist),
+    // concatenate `[T]` arrays, iterate inside function bodies, or use
+    // recursion (binding-loop detection rejects it). The only mutating
+    // operations available are: string `+=`, indexed array writes, and
+    // scalar assignment.
+    //
+    // So the typed text is kept as a PREFIX TABLE: `prefixes[k]` holds
+    // the full text after `k` characters (`prefixes[0]` is always "").
+    // Typing writes `prefixes[len + 1] = prefixes[len] + ch` and bumps
+    // `len`; backspace just decrements `len`. The current text is then
+    // a plain indexed read `prefixes[len]` — no join needed. `masks`
+    // is the same table in bullet form for password display.
+    // 65 slots = the empty prefix + the 64-char capacity (comfortably
+    // above the 63-char WPA passphrase maximum).
+    property <[string]> prefixes: [
+        "","","","","","","","","","","","","","","","","",
+        "","","","","","","","","","","","","","","","",
+        "","","","","","","","","","","","","","","","",
+        "","","","","","","","","","","","","","","","",""];
+    property <[string]> masks: [
+        "","","","","","","","","","","","","","","","","",
+        "","","","","","","","","","","","","","","","",
+        "","","","","","","","","","","","","","","","",
+        "","","","","","","","","","","","","","","","",""];
+    // len: number of characters currently entered (0 .. 64).
+    property <int> len: 0;
+    // shift: when true, letter keys produce upper-case and the Shift
+    // cap lights up. Reset to false on each open.
+    property <bool> shift: false;
+    // page: 0 = letters/QWERTY, 1 = symbols. Reset to 0 on each open.
+    property <int> page: 0;
+
+    // buffer / masked — plain indexed reads into the prefix tables.
+    property <string> buffer: prefixes[len];
+    property <string> masked: masks[len];
+
+    // Reset all internal state whenever the modal is (re)opened.
+    // Slint 1.8: `changed <prop>` fires on any value change; guard
+    // with the new value so closing does not also wipe state.
+    changed show-flag => {
+        if (show-flag) {
+            len = 0;
+            shift = false;
+            page = 0;
+        }
+    }
+
+    // ---- Mount animation (scrim fade + panel slide-up) ----
+    property <float> mount-t: 0;
+    init => { mount-t = 1; }
+    animate mount-t { duration: 240ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+    // type-char(): extend the prefix table by one character, then bump
+    // the cursor. Drops sticky Shift after a letter, mirroring
+    // phone-keyboard behaviour. Caps at the 64-char capacity.
+    function type-char(ch: string) {
+        if (len >= 64) {
+            return;
+        }
+        prefixes[len + 1] = prefixes[len] + ch;
+        masks[len + 1] = masks[len] + "•";
+        len += 1;
+        if (shift) {
+            shift = false;
+        }
+    }
+
+    // backspace(): drop the final character by retreating the cursor.
+    // The stale higher-index prefix slots are simply overwritten by
+    // the next `type-char`, so no clean-up is needed.
+    function backspace() {
+        if (len > 0) {
+            len -= 1;
+        }
+    }
+
+    visible: show-flag;
+    background: rgba(0, 0, 0, 0.5);
+    opacity: mount-t;
+
+    // Scrim tap — dismiss.
+    scrim-ta := TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.dismissed(); }
+    }
+
+    // ---- Keyboard panel, docked bottom ----
+    panel := Rectangle {
+        width: parent.width;
+        height: 392px;
+        x: 0;
+        y: parent.height - self.height + (1 - mount-t) * 140px;
+        opacity: mount-t;
+
+        // Swallow scrim clicks landing on the panel.
+        TouchArea { }
+
+        cache-rendering-hint: true;
+        border-top-left-radius: Theme.r-xl;
+        border-top-right-radius: Theme.r-xl;
+        background: Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: Theme.glass-stroke-hi;
+
+        VerticalLayout {
+            padding: 16px;
+            padding-bottom: 18px;
+            spacing: 12px;
+
+            // ---- Header: prompt + input display ----
+            VerticalLayout {
+                spacing: 8px;
+
+                Text {
+                    text: prompt;
+                    font-size: Theme.text-md;
+                    font-weight: 600;
+                    color: Theme.text3;
+                    letter-spacing: 0.4px;
+                }
+
+                // Input display line — bordered field showing typed
+                // text (or bullets in password-mode) + a static caret.
+                Rectangle {
+                    height: 48px;
+                    border-radius: Theme.r-sm;
+                    background: rgba(0, 0, 0, 0.04);
+                    border-width: 1.5px;
+                    border-color: Theme.stroke-active;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 2px;
+                        alignment: start;
+
+                        Text {
+                            text: password-mode ? masked : buffer;
+                            font-size: 18px;
+                            font-weight: 600;
+                            color: Theme.text1;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        // Caret — thin accent bar, blinks via timer.
+                        Rectangle {
+                            width: 2px;
+                            height: 22px;
+                            y: (parent.height - self.height) / 2;
+                            background: Theme.accent;
+                            opacity: caret-on ? 1.0 : 0.0;
+                        }
+                        // Placeholder hint when buffer is empty.
+                        if (buffer == "") : Text {
+                            text: password-mode ? "密码" : "在此输入…";
+                            font-size: 16px;
+                            color: Theme.text4;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            // ===== Letters page (QWERTY) =====
+            if (page == 0) : VerticalLayout {
+                spacing: 7px;
+
+                // Digit row 1-0
+                HorizontalLayout {
+                    spacing: 6px;
+                    for d in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] :
+                        KeyCap {
+                            label: d;
+                            pressed => { root.type-char(d); }
+                        }
+                }
+                // QWERTY row 1
+                HorizontalLayout {
+                    spacing: 6px;
+                    for k in ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"] :
+                        KeyCap {
+                            label: shift ? root.up(k) : k;
+                            pressed => { root.type-char(shift ? root.up(k) : k); }
+                        }
+                }
+                // QWERTY row 2 (indented)
+                HorizontalLayout {
+                    spacing: 6px;
+                    padding-left: 26px;
+                    padding-right: 26px;
+                    for k in ["a", "s", "d", "f", "g", "h", "j", "k", "l"] :
+                        KeyCap {
+                            label: shift ? root.up(k) : k;
+                            pressed => { root.type-char(shift ? root.up(k) : k); }
+                        }
+                }
+                // QWERTY row 3 — Shift + letters + Backspace
+                HorizontalLayout {
+                    spacing: 6px;
+                    KeyCap {
+                        label: "\u{21E7}";        // ⇧ shift glyph
+                        wide: false;
+                        active: shift;
+                        horizontal-stretch: 1.5;
+                        pressed => { root.shift = !root.shift; }
+                    }
+                    for k in ["z", "x", "c", "v", "b", "n", "m"] :
+                        KeyCap {
+                            label: shift ? root.up(k) : k;
+                            pressed => { root.type-char(shift ? root.up(k) : k); }
+                        }
+                    KeyCap {
+                        label: "\u{232B}";        // ⌫ erase glyph
+                        horizontal-stretch: 1.5;
+                        pressed => { root.backspace(); }
+                    }
+                }
+            }
+
+            // ===== Symbols page =====
+            if (page == 1) : VerticalLayout {
+                spacing: 7px;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    for s in ["!", "@", "#", "$", "%", "^", "&", "*", "(", ")"] :
+                        KeyCap {
+                            label: s;
+                            pressed => { root.type-char(s); }
+                        }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for s in ["-", "_", "=", "+", "/", "\\", ":", ";", "\"", "'"] :
+                        KeyCap {
+                            label: s;
+                            pressed => { root.type-char(s); }
+                        }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    padding-left: 26px;
+                    padding-right: 26px;
+                    for s in [".", ",", "?", "<", ">", "[", "]", "{", "}"] :
+                        KeyCap {
+                            label: s;
+                            pressed => { root.type-char(s); }
+                        }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for s in ["~", "`", "|", "€", "£", "¥", "·", "…"] :
+                        KeyCap {
+                            label: s;
+                            pressed => { root.type-char(s); }
+                        }
+                    KeyCap {
+                        label: "\u{232B}";        // ⌫ backspace
+                        horizontal-stretch: 1.5;
+                        pressed => { root.backspace(); }
+                    }
+                }
+            }
+
+            // ===== Bottom action row =====
+            // Layout-toggle · Space · Cancel · OK
+            HorizontalLayout {
+                spacing: 6px;
+
+                // Page toggle: ABC <-> #+=
+                KeyCap {
+                    label: page == 0 ? "#+=" : "ABC";
+                    horizontal-stretch: 1.4;
+                    pressed => { root.page = page == 0 ? 1 : 0; }
+                }
+
+                KeyCap {
+                    label: "空格";
+                    wide: true;
+                    pressed => { root.type-char(" "); }
+                }
+
+                // Cancel
+                cancel-key := Rectangle {
+                    horizontal-stretch: 1.4;
+                    height: 52px;
+                    border-radius: Theme.r-sm;
+                    background: cancel-ta.pressed
+                        ? Theme.rose.with-alpha(0.22)
+                        : rgba(0, 0, 0, 0.05);
+                    border-width: 1px;
+                    border-color: Theme.separator;
+                    animate background { duration: 90ms; }
+                    Text {
+                        text: "取消";
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: Theme.rose;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    cancel-ta := TouchArea {
+                        clicked => { root.dismissed(); }
+                    }
+                }
+
+                // OK — accent-filled, emits submitted(buffer)
+                ok-key := Rectangle {
+                    horizontal-stretch: 1.6;
+                    height: 52px;
+                    border-radius: Theme.r-sm;
+                    background: ok-ta.pressed
+                        ? Theme.accent.with-alpha(0.85)
+                        : Theme.accent;
+                    animate background { duration: 90ms; }
+                    Text {
+                        text: "确定";
+                        font-size: 15px;
+                        font-weight: 800;
+                        color: white;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    ok-ta := TouchArea {
+                        clicked => { root.submitted(root.buffer); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Caret blink ----
+    property <bool> caret-on: true;
+    caret-timer := Timer {
+        interval: 600ms;
+        running: show-flag;
+        triggered => { root.caret-on = !root.caret-on; }
+    }
+
+    // up(): upper-case a single-char letter string. Slint has no
+    // built-in to-uppercase, so this is an explicit lookup table.
+    // Kept pure so the compiler can fold it.
+    pure function up(c: string) -> string {
+        return c == "q" ? "Q"
+            : c == "w" ? "W"
+            : c == "e" ? "E"
+            : c == "r" ? "R"
+            : c == "t" ? "T"
+            : c == "y" ? "Y"
+            : c == "u" ? "U"
+            : c == "i" ? "I"
+            : c == "o" ? "O"
+            : c == "p" ? "P"
+            : c == "a" ? "A"
+            : c == "s" ? "S"
+            : c == "d" ? "D"
+            : c == "f" ? "F"
+            : c == "g" ? "G"
+            : c == "h" ? "H"
+            : c == "j" ? "J"
+            : c == "k" ? "K"
+            : c == "l" ? "L"
+            : c == "z" ? "Z"
+            : c == "x" ? "X"
+            : c == "c" ? "C"
+            : c == "v" ? "V"
+            : c == "b" ? "B"
+            : c == "n" ? "N"
+            : c == "m" ? "M"
+            : c;
+    }
+}
