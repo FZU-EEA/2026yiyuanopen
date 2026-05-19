@@ -1,15 +1,20 @@
 [Unit]
-Description=Smart Home Backend (FastAPI)
+Description=Smart Home Backend (FastAPI) — runs on the RK3568 board itself
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=huye
-Group=huye
+# Board runs Ubuntu 22.04 with the default root account (see ubuntu-port).
+User=root
+Group=root
 WorkingDirectory=/opt/smart-home-backend
 Environment=SMART_HOME_STATE=/var/lib/smart-home-backend/state.json
-ExecStart=/opt/smart-home-backend/venv/bin/uvicorn smart_home_backend.main:app --host 0.0.0.0 --port 8765
+# The board has no python3.10-venv package, so deps are installed
+# system-wide with pip3; run uvicorn via the system interpreter.
+# Bind to loopback only: the Slint UI client lives on the SAME board now,
+# so there is no need to expose the backend on the LAN. No Raspberry Pi.
+ExecStart=/usr/bin/python3 -m uvicorn smart_home_backend.main:app --host 127.0.0.1 --port 8765
 Restart=on-failure
 RestartSec=3
 StandardOutput=append:/var/log/smart-home-backend.log

@@ -34,7 +34,10 @@ use tokio::sync::mpsc;
 
 slint::include_modules!();
 
-const DEFAULT_BACKEND: &str = "http://192.168.6.187:8765";
+// Backend runs on the board itself now — the Slint UI and the FastAPI
+// backend share the board, so they talk over loopback. The Raspberry
+// Pi is no longer part of the deployment. Override with BACKEND_URL.
+const DEFAULT_BACKEND: &str = "http://127.0.0.1:8765";
 const DEFAULT_SENSOR: &str = "http://106.126.2.127:5000"; // cloud upload_server
 
 /// Convert a Material Icon char into a SharedString for Slint.

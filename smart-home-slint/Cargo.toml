@@ -5,10 +5,11 @@ edition = "2021"
 description = "Slint port of the QSM368ZP smart home Flutter UI"
 
 [dependencies]
+# Common Slint features for every platform. Platform-specific backend +
+# renderer features are added in the [target.*] sections below so the
+# same Cargo.toml builds both the RK3568 board and a Windows dev host.
 slint = { version = "1.8", default-features = false, features = [
-  "backend-linuxkms-noseat",  # DRM+KMS for flutter-pi replacement on board
-  "backend-winit",            # desktop dev
-  "renderer-femtovg",         # OpenGL ES 2.0, ideal for Mali G52
+  "backend-winit",            # desktop dev (also a fallback on the board)
   "std",
   "compat-1-2",
 ] }
@@ -32,6 +33,24 @@ bytes = "1"
 # multi-thread tokio runtime. `url` feature is NOT needed — we build
 # MqttOptions directly from host:port.
 rumqttc = "0.24"
+
+# ---- Platform-specific Slint backend + renderer ----
+# Cargo unions features across these and the base [dependencies] entry.
+#
+# RK3568 board (Linux/aarch64): DRM+KMS direct rendering via the Mali G52
+# GPU — selected at runtime with SLINT_BACKEND=linuxkms-femtovg.
+[target.'cfg(unix)'.dependencies]
+slint = { version = "1.8", default-features = false, features = [
+  "backend-linuxkms-noseat",
+  "renderer-femtovg",
+] }
+
+# Windows dev host: no GPU OpenGL in a remote-desktop session, so use the
+# CPU software renderer with the winit backend.
+[target.'cfg(windows)'.dependencies]
+slint = { version = "1.8", default-features = false, features = [
+  "renderer-software",
+] }
 
 [build-dependencies]
 slint-build = "1.8"
