@@ -1,0 +1,18 @@
+[Unit]
+Description=Reload RTL8821CS WiFi driver after /persist is mounted
+# The 8821cs module auto-loads on SDIO detection very early in boot,
+# before /persist (mmcblk0p5) is mounted, so it cannot read the RF
+# calibration / MAC files and fails to create wlan0. Reloading it once
+# /persist is available brings the interface up cleanly.
+After=local-fs.target
+Before=NetworkManager.service
+ConditionPathExists=/persist/wifi_efuse_8821cs.map
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/sbin/modprobe -r 8821cs
+ExecStart=/sbin/modprobe 8821cs
+
+[Install]
+WantedBy=multi-user.target
