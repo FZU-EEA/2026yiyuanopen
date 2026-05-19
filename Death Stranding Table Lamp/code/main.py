@@ -11,10 +11,11 @@ import bluetooth
 from micropython import const
 
 # ============= USER CONFIG =============
-NUM_LEDS = 16
+# Per-strip LED counts, left -> right (strips wired to D0/D1/D2/D3/D4).
+STRIP_LENS = (16, 16, 14, 16, 16)
 PINS = (0, 1, 2, 21, 22)              # XIAO ESP32-C6: D0 D1 D2 D3 D4
 DEFAULT_BRIGHTNESS = 0.3
-LED_ORDER = "RGB"                      # 实测此灯带为 RGB 顺序; 可选: GRB/RGB/BGR/GBR/BRG/RBG
+LED_ORDER = "GRB"                      # standard WS2812(B) byte order
 
 MQTT_BROKER = "192.168.3.193"          # WSL2 Mosquitto broker on the LAN
 MQTT_PORT = 1883
@@ -45,7 +46,7 @@ _ORDER_MAP = {
     "GBR": (1, 2, 0, 3), "BRG": (2, 0, 1, 3), "RBG": (0, 2, 1, 3),
 }
 neopixel.NeoPixel.ORDER = _ORDER_MAP[LED_ORDER]
-strips = [neopixel.NeoPixel(Pin(p), NUM_LEDS) for p in PINS]
+strips = [neopixel.NeoPixel(Pin(p), n) for p, n in zip(PINS, STRIP_LENS)]
 boot_btn = Pin(9, Pin.IN, Pin.PULL_UP)
 
 # XIAO ESP32-C6 RF antenna switch — route RF to the onboard ceramic
@@ -81,7 +82,7 @@ def _scale(rgb, b):
 
 def fill_all(color):
     for s in strips:
-        for i in range(NUM_LEDS):
+        for i in range(len(s)):
             s[i] = color
         s.write()
 
@@ -111,8 +112,9 @@ def render():
         lamp["_step"] = (step + 2) & 255
     elif eff == "rainbow_chase":
         for s in strips:
-            for i in range(NUM_LEDS):
-                s[i] = wheel((i*256//NUM_LEDS + step) & 255, b)
+            n = len(s)
+            for i in range(n):
+                s[i] = wheel((i*256//n + step) & 255, b)
             s.write()
         lamp["_step"] = (step + 4) & 255
     elif eff == "breath":
