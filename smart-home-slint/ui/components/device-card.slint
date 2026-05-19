@@ -134,9 +134,9 @@ export component DeviceCard inherits Rectangle {
             : rgba(0,0,0,0.05);
         animate background { duration: 150ms; }
         Text {
-            // `schedule` (\u{e8b5}) — clock/timer glyph. Was a literal
-            // "⏱" U+23F1 which the board UI font lacks → tofu box.
-            text: "\u{e8b5}";
+            // settings_outlined (\u{f36e}) — gear glyph. Verified against
+            // the bundled Flutter MaterialIcons font cmap.
+            text: "\u{f36e}";
             font-family: "Material Icons";
             font-size: 15px;
             color: Theme.text2;
@@ -160,9 +160,9 @@ export component DeviceCard inherits Rectangle {
             : rgba(0,0,0,0.05);
         animate background { duration: 150ms; }
         Text {
-            // `more_horiz` (\u{e5d3}). Was a literal "⋯" U+22EF which
-            // the board UI font lacks → tofu box.
-            text: "\u{e5d3}";
+            // dehaze (\u{e8b5}) — three-bars / list glyph. Verified
+            // against the bundled Flutter MaterialIcons font cmap.
+            text: "\u{e8b5}";
             font-family: "Material Icons";
             font-size: 16px;
             color: Theme.text2;
