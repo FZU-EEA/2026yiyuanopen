@@ -21,7 +21,7 @@ D:\code\quactel\FCM360W\FCM360X系列开发板产品规格及用户指导.pdf
 
 不是 `FCM360W-TE-B_User_Guide` 那块开发板。
 
-FCM360X EVB 关键引脚：
+FCM360X EVB 关键引脚
 
 ### J1
 
