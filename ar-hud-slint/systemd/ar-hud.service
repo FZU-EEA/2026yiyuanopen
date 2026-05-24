@@ -1,0 +1,30 @@
+[Unit]
+Description=AR HUD (Slint X11/winit, V2)
+After=lightdm.service
+Requires=lightdm.service
+
+[Service]
+Type=simple
+# X11 on lightdm — the IMG BXM GPU works through Xorg + Mesa fine.
+# We deliberately do NOT use linuxkms-noseat: see memory a7z-dp-hotplug-recovery.
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=/var/run/lightdm/root/:0
+Environment=SLINT_BACKEND=winit
+# Lock all DPI scaling to 1.0 so 1920x1080 logical == 1920x1080 physical.
+Environment=SLINT_SCALE_FACTOR=1.0
+Environment=WINIT_X11_SCALE_FACTOR=1.0
+Environment=GDK_SCALE=1
+Environment=GDK_DPI_SCALE=1
+Environment=QT_AUTO_SCREEN_SCALE_FACTOR=0
+Environment=QT_SCALE_FACTOR=1
+ExecStart=/usr/local/bin/ar-hud --demo
+# /usr/local/bin/ar-hud-fullscreen is a tiny wmctrl/xdotool helper that
+# moves the winit window to fullscreen on DP-1 after it appears. It's
+# installed manually on the board — see scripts comment in tools/.
+ExecStartPost=/usr/local/bin/ar-hud-fullscreen
+Restart=on-failure
+RestartSec=3
+User=root
+
+[Install]
+WantedBy=graphical.target

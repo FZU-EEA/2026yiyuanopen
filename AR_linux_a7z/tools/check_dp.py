@@ -1,0 +1,17 @@
+import paramiko
+c = paramiko.SSHClient()
+c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+c.connect("192.168.3.203", username="radxa", password="radxa")
+def run(cmd):
+    _, o, e = c.exec_command(cmd)
+    print(f"$ {cmd}\n{o.read().decode('utf-8',errors='replace').rstrip()}")
+    err = e.read().decode("utf-8", errors="replace").rstrip()
+    if err: print(f"[err] {err}")
+run("cat /sys/class/drm/card0-DP-1/status")
+run("cat /sys/class/extcon/extcon0/state 2>&1; cat /sys/class/extcon/extcon1/state 2>&1")
+run("echo radxa | sudo -S dmesg 2>&1 | grep -E 'phy_switcher|et7304' | tail -8")
+run("ls /etc/udev/rules.d/ | grep -i dp")
+run("cat /usr/local/bin/dp-hotplug.sh 2>/dev/null")
+run("tail -10 /tmp/dp-hotplug.log 2>/dev/null")
+run("DISPLAY=:0 XAUTHORITY=/var/run/lightdm/root/:0 xrandr --query 2>&1 | grep -E 'DP-1|HDMI'")
+c.close()

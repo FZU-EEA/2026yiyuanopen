@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>AR HUD V2 — Design Spec</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0a0d12;
+    --bg-elev: #131720;
+    --fg: #e8edf2;
+    --fg-dim: #8995a3;
+    --fg-faint: #4a525e;
+    --accent: #7BFF59;
+    --nav: #22D3EE;
+    --hr: #FF59C7;
+    --warn: #FFB020;
+    --danger: #FF3B30;
+    --line: #1f2733;
+  }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: 'Inter', sans-serif; line-height: 1.55; }
+  * { box-sizing: border-box; }
+  .mono { font-family: 'JetBrains Mono', monospace; }
+
+  .doc { max-width: 1400px; margin: 0 auto; padding: 80px 60px 120px; }
+
+  /* Header */
+  header.hero {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 56px; margin-bottom: 72px;
+  }
+  header.hero .eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px; letter-spacing: 4px; color: var(--accent);
+    text-transform: uppercase; margin-bottom: 18px;
+  }
+  header.hero h1 { font-size: 64px; font-weight: 300; margin: 0 0 12px; letter-spacing: -1.5px; line-height: 1.05; }
+  header.hero .sub { font-size: 22px; color: var(--fg-dim); font-weight: 300; max-width: 700px; }
+  header.hero .meta {
+    margin-top: 40px; display: flex; gap: 60px; flex-wrap: wrap;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px; color: var(--fg-dim); letter-spacing: 1.5px;
+  }
+  header.hero .meta dt { color: var(--fg-faint); font-size: 11px; margin-bottom: 4px; }
+  header.hero .meta dd { color: var(--fg); margin: 0; font-size: 14px; }
+
+  /* Sections */
+  section { margin-bottom: 96px; }
+  .sec-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px; letter-spacing: 4px; color: var(--accent);
+    text-transform: uppercase; margin-bottom: 14px;
+  }
+  h2 { font-size: 36px; font-weight: 400; letter-spacing: -0.5px; margin: 0 0 16px; }
+  h2 + .lead { font-size: 18px; color: var(--fg-dim); max-width: 800px; margin-bottom: 40px; line-height: 1.6; }
+  h3 { font-size: 20px; font-weight: 600; letter-spacing: 0.3px; margin: 48px 0 16px; color: var(--fg); }
+  p { color: var(--fg-dim); max-width: 800px; }
+
+  /* Principle cards */
+  .principles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px; margin: 40px 0; }
+  .principle {
+    border: 1px solid var(--line); padding: 28px 32px;
+    background: rgba(255,255,255,0.015);
+  }
+  .principle .pnum {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px; color: var(--accent); letter-spacing: 3px;
+    margin-bottom: 12px;
+  }
+  .principle h4 { font-size: 18px; font-weight: 600; margin: 0 0 8px; color: var(--fg); }
+  .principle p { font-size: 14px; color: var(--fg-dim); margin: 0; line-height: 1.6; }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; font-family: 'JetBrains Mono', monospace; font-size: 14px; margin: 24px 0; }
+  thead { border-bottom: 1.5px solid var(--accent); }
+  th { text-align: left; padding: 14px 16px 14px 0; font-weight: 600; color: var(--fg); font-size: 13px; letter-spacing: 2px; text-transform: uppercase; }
+  td { padding: 14px 16px 14px 0; border-bottom: 1px solid var(--line); color: var(--fg-dim); vertical-align: top; }
+  td:first-child { color: var(--fg); font-weight: 500; }
+
+  /* Color swatches in tables */
+  .swatch { display: inline-block; width: 16px; height: 16px; margin-right: 8px; vertical-align: middle; border: 1px solid var(--line); }
+
+  /* Code */
+  code { font-family: 'JetBrains Mono', monospace; background: var(--bg-elev); padding: 2px 6px; font-size: 0.9em; color: var(--accent); }
+
+  /* The annotated scene frame */
+  .scene-wrap {
+    position: relative; margin: 32px 0;
+    background: var(--bg-elev); padding: 32px;
+    border: 1px solid var(--line);
+  }
+  .scene-frame {
+    position: relative;
+    width: 1200px; height: 675px; /* scaled from 1920×1080 to 62.5% */
+    margin: 0 auto;
+    overflow: hidden;
+  }
+  .scene-frame > .scaled {
+    position: absolute; left: 0; top: 0;
+    width: 1920px; height: 1080px;
+    transform: scale(0.625); transform-origin: 0 0;
+  }
+  .scene-caption {
+    margin-top: 20px; font-family: 'JetBrains Mono', monospace;
+    font-size: 12px; color: var(--fg-faint); letter-spacing: 1.5px;
+    text-align: center; text-transform: uppercase;
+  }
+
+  /* Annotation dots */
+  .anno {
+    position: absolute; z-index: 10;
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent); color: #000;
+    font-family: 'JetBrains Mono', monospace; font-weight: 700;
+    font-size: 13px; display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 0 4px rgba(123, 255, 89, 0.2), 0 0 12px var(--accent);
+    cursor: default;
+  }
+  .anno.warn { background: var(--warn); box-shadow: 0 0 0 4px rgba(255, 176, 32, 0.2), 0 0 12px var(--warn); }
+  .anno.danger { background: var(--danger); color: #fff; box-shadow: 0 0 0 4px rgba(255, 59, 48, 0.2), 0 0 12px var(--danger); }
+  .anno.nav { background: var(--nav); box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.2), 0 0 12px var(--nav); }
+  .anno.hr { background: var(--hr); color: #fff; box-shadow: 0 0 0 4px rgba(255, 89, 199, 0.2), 0 0 12px var(--hr); }
+
+  /* Callout grid */
+  .callouts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px 32px; margin: 32px 0; }
+  .callout { display: flex; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .callout .cnum {
+    flex: 0 0 28px; height: 28px; border-radius: 50%;
+    background: var(--accent); color: #000;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 12px;
+  }
+  .callout.warn .cnum { background: var(--warn); }
+  .callout.danger .cnum { background: var(--danger); color: #fff; }
+  .callout.nav .cnum { background: var(--nav); }
+  .callout.hr .cnum { background: var(--hr); color: #fff; }
+  .callout .ctitle { font-weight: 600; color: var(--fg); font-size: 14px; margin-bottom: 2px; }
+  .callout .ctext { color: var(--fg-dim); font-size: 13px; line-height: 1.5; }
+  .callout .cspec { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--fg-faint); margin-top: 4px; letter-spacing: 1px; }
+
+  /* Color row */
+  .color-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 24px 0; }
+  .color-card { border: 1px solid var(--line); padding: 0; overflow: hidden; }
+  .color-card .swatch-big { height: 80px; }
+  .color-card .info { padding: 14px 16px; font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+  .color-card .name { color: var(--fg); font-weight: 600; font-size: 13px; }
+  .color-card .hex { color: var(--fg-dim); margin-top: 4px; }
+  .color-card .role { color: var(--fg-faint); margin-top: 8px; font-size: 11px; line-height: 1.5; }
+
+  /* Type scale */
+  .type-row { display: flex; align-items: baseline; gap: 24px; padding: 14px 0; border-bottom: 1px solid var(--line); font-family: 'JetBrains Mono', monospace; }
+  .type-row .sz { flex: 0 0 80px; color: var(--accent); font-size: 13px; }
+  .type-row .specimen { flex: 1; color: var(--fg); }
+  .type-row .role { flex: 0 0 280px; color: var(--fg-faint); font-size: 12px; }
+
+  /* Footer */
+  footer {
+    margin-top: 120px; padding-top: 40px; border-top: 1px solid var(--line);
+    font-family: 'JetBrains Mono', monospace; font-size: 12px;
+    color: var(--fg-faint); letter-spacing: 1px;
+    display: flex; justify-content: space-between;
+  }
+
+  /* Anchors for scene wrap */
+  .scene-frame .scaled .scene-content { position: relative; width: 100%; height: 100%; }
+</style>
+
+<!-- React + babel + same components used in the prototype -->
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+<style>
+  @keyframes pulse { 0%, 100% { opacity: 1 } 50% { opacity: 0.35 } }
+  @keyframes blink { 0%, 100% { opacity: 1 } 50% { opacity: 0.5 } }
+  @keyframes sweep-x { 0% { transform: translateX(-100%) } 100% { transform: translateX(2000%) } }
+</style>
+
+<script type="text/babel" src="../ar-hud-tactical.jsx"></script>
+<script type="text/babel" src="../ar-hud-compact.jsx"></script>
+<script type="text/babel" src="../ar-hud-compact-bars-v2.jsx"></script>
+</head>
+<body>
+<div class="doc">
+
+<header class="hero">
+  <div class="eyebrow">AR Cycling HUD · Design Specification</div>
+  <h1>Compact + Bottom Bars V2</h1>
+  <p class="sub">High-readability heads-up display for AR cycling glasses. 1920×1080 raster, 45° field of view. Optimized for instant-glance comprehension during motion.</p>
+  <dl class="meta">
+    <div><dt>VERSION</dt><dd>2.0</dd></div>
+    <div><dt>UPDATED</dt><dd>2026-05-24</dd></div>
+    <div><dt>FRAME</dt><dd>1920 × 1080</dd></div>
+    <div><dt>FOV</dt><dd>45°</dd></div>
+    <div><dt>REFRESH</dt><dd>90 Hz</dd></div>
+    <div><dt>STATUS</dt><dd>For implementation</dd></div>
+  </dl>
+</header>
+
+<!-- Sections injected here -->
+<div id="content"></div>
+
+<footer>
+  <div>AR Cycling HUD · V2 Design Spec · Page 1 of 1</div>
+  <div>Source: ../ar-hud-compact-bars-v2.jsx</div>
+</footer>
+
+</div>
+
+<script type="text/babel" src="spec-content.jsx"></script>
+</body>
+</html>

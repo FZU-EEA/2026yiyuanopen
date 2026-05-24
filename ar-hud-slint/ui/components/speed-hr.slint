@@ -1,0 +1,108 @@
+// SpeedHRCompact — compact pill: speed left, HR right, divider in middle.
+// Spec §Components.SpeedHRCompact. Padding 18×36, gap 40, divider 2×60px.
+
+import { Theme } from "../theme.slint";
+import { BigBrackets } from "brackets.slint";
+
+export component SpeedHRCompact inherits Rectangle {
+    in property <float>  speed-kmh: 0.0;
+    in property <int>    hr-bpm:    0;
+    in property <bool>   hr-online: true;
+    in property <color>  accent:    Theme.primary;
+    in property <color>  hr-accent: Theme.hr;
+
+    width: 740px;
+    height: 124px;
+    background: transparent;
+
+    // Glow halo behind (subtle, hair-thin)
+    Rectangle {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        background: transparent;
+        border-width: Theme.stroke-hair;
+        border-color: Theme.text-25;
+    }
+    BigBrackets {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        stroke: parent.accent;
+        arm: 22px;
+        thick: Theme.stroke-heavy;
+    }
+
+    // ─── Speed (left half, centred as a value+unit group) ───────────
+    HorizontalLayout {
+        x: 0; y: 0;
+        width: parent.width / 2;
+        height: parent.height;
+        alignment: center;
+        spacing: 12px;
+        padding-left: 24px;
+        padding-right: 24px;
+        Text {
+            vertical-alignment: center;
+            text: floor(root.speed-kmh) + "." + floor(mod(root.speed-kmh * 10.0, 10.0));
+            font-family: Theme.font;
+            font-size: Theme.fs-display-sm;
+            font-weight: 400;
+            letter-spacing: -2.5px;
+            color: root.accent;
+        }
+        Text {
+            vertical-alignment: center;
+            text: "KMH";
+            font-family: Theme.font;
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: 3px;
+            color: Theme.text-60;
+        }
+    }
+
+    // ─── Vertical divider ─────────────────────────────────────────
+    Rectangle {
+        x: parent.width / 2 - 1px; y: (parent.height - 60px) / 2;
+        width: 2px; height: 60px;
+        background: parent.accent;
+        opacity: 0.27;
+    }
+
+    // ─── HR (right half) ──────────────────────────────────────────
+    property <color> hr-color:
+        root.hr-bpm > 170 ? Theme.danger : root.hr-accent;
+    property <string> hr-zone:
+        root.hr-bpm > 165 ? "Z5" :
+        root.hr-bpm > 145 ? "Z4" :
+        root.hr-bpm > 125 ? "Z3" : "Z2";
+
+    Text {
+        x: parent.width / 2 + 24px; y: 14px;
+        width: 210px; height: 90px;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        text: parent.hr-online ? parent.hr-bpm : "—";
+        font-family: Theme.font;
+        font-size: Theme.fs-display-xs;
+        font-weight: 400;
+        letter-spacing: -2px;
+        color: hr-color;
+    }
+    Text {
+        x: parent.width / 2 + 244px; y: 28px;
+        text: "BPM";
+        font-family: Theme.font;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: 3px;
+        color: Theme.text-60;
+    }
+    // Zone label below BPM
+    Text {
+        x: parent.width / 2 + 244px; y: 62px;
+        text: parent.hr-online ? hr-zone : "—";
+        font-family: Theme.font;
+        font-size: 26px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        color: hr-color;
+    }
+}

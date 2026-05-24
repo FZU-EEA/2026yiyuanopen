@@ -1,0 +1,79 @@
+// Design tokens for the V2 (Tactical Cycling AR HUD).
+// All values are LIFTED FROM `spec/Design Tokens.md`. Do not eyeball any of
+// these — if the spec changes, update this file, not the call sites.
+
+export global Theme {
+    // ─── Colour ────────────────────────────────────────────────────────
+    // Brand & functional (see spec §Color)
+    out property <color> primary:  #7BFF59;          // accent.primary  · tactical green
+    out property <color> nav:      #22D3EE;          // accent.nav      · cyan
+    out property <color> hr:       #FF59C7;          // accent.hr       · pink
+    out property <color> warn:     #FFB020;          // state.warn      · amber (CLOSING)
+    out property <color> danger:   #FF3B30;          // state.danger    · red (CRITICAL)
+
+    // Background — pure #000000 so OLED panels (AR glasses) render true black
+    // = pixels OFF = effective transparent passthrough. Spec calls for
+    // `bg.transparent` in production; pure black on OLED achieves the same.
+    out property <color> bg:       #000000;
+    out property <color> bg-deep:  #000000;
+    out property <color> bg-vignette: rgba(0, 0, 0, 0.0);
+
+    // Text on dark (spec §Opacity stops applied to primary)
+    out property <color> text-100: rgba(123, 255, 89, 1.00);
+    out property <color> text-88:  rgba(123, 255, 89, 0.88);
+    out property <color> text-75:  rgba(123, 255, 89, 0.75);
+    out property <color> text-60:  rgba(123, 255, 89, 0.60);
+    out property <color> text-45:  rgba(123, 255, 89, 0.45);
+    out property <color> text-25:  rgba(123, 255, 89, 0.25);
+
+    // ─── Typography ────────────────────────────────────────────────────
+    // The whole HUD is JetBrains Mono — monospace ensures numeric stability.
+    // Falls back to DejaVu Sans Mono if the TTFs failed to embed.
+    out property <string> font: "JetBrains Mono";
+
+    // Spec §Typography scale (px)
+    out property <length> fs-display-lg: 130px; // turn distance
+    out property <length> fs-display-sm:  82px; // speed compact
+    out property <length> fs-display-xs:  64px; // HR compact
+    out property <length> fs-heading-lg:  68px; // threat banner title
+    out property <length> fs-heading-md:  52px; // top time
+    out property <length> fs-heading-sm:  44px; // lane distance
+    out property <length> fs-label-lg:    42px; // lane number L1/L2/L3
+    out property <length> fs-label-md:    32px; // heading 047°
+    out property <length> fs-label-sm:    28px; // top status pills, route timeline
+    out property <length> fs-body-lg:     26px; // lane status TRACKED/CLOSING
+    out property <length> fs-body-md:     22px; // map header, ETA
+    out property <length> fs-body-sm:     20px; // map subtext, scale labels
+    out property <length> fs-caption:     18px; // street labels
+
+    // ─── Spacing (8-pt grid) ───────────────────────────────────────────
+    out property <length> sp-4:   4px;
+    out property <length> sp-8:   8px;
+    out property <length> sp-12:  12px;
+    out property <length> sp-16:  16px;
+    out property <length> sp-20:  20px;
+    out property <length> sp-24:  24px;
+    out property <length> sp-28:  28px;
+    out property <length> sp-32:  32px;
+    out property <length> sp-40:  40px;
+    out property <length> sp-48:  48px;
+    out property <length> sp-60:  60px;
+    out property <length> sp-80:  80px;
+
+    // ─── Strokes ───────────────────────────────────────────────────────
+    out property <length> stroke-hair:   1px;
+    out property <length> stroke-thin:   1.5px;
+    out property <length> stroke-normal: 2px;
+    out property <length> stroke-heavy:  2.5px;
+    out property <length> stroke-banner: 3.5px;
+
+    // L-bracket length (16-20 px per spec)
+    out property <length> bracket-len:   18px;
+
+    // ─── Motion ────────────────────────────────────────────────────────
+    out property <duration> motion-fast:   200ms;
+    out property <duration> motion-normal: 350ms;
+    out property <duration> motion-blink:  700ms;
+    out property <duration> motion-scan:   3500ms;
+    out property <duration> motion-pulse:  500ms;
+}

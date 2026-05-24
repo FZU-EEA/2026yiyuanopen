@@ -1,0 +1,14 @@
+#!/bin/bash
+# Wait for AR HUD window then push it fullscreen + on top.
+export DISPLAY=:0
+export XAUTHORITY=/var/run/lightdm/root/:0
+for i in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 1
+    if wmctrl -l 2>/dev/null | grep -q 'AR HUD'; then
+        wmctrl -r 'AR HUD' -b add,fullscreen 2>/dev/null
+        wmctrl -r 'AR HUD' -b add,above 2>/dev/null
+        wmctrl -a 'AR HUD' 2>/dev/null
+        exit 0
+    fi
+done
+exit 1

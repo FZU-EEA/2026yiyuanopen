@@ -1,0 +1,23 @@
+# Large vendored build tooling (download via tools/build_jinjing_mbtiles.ps1)
+tools/jdk21/
+tools/jdk21.zip
+tools/planetiler.jar
+
+# Source OSM data (Geofabrik download, regeneratable)
+tools/*.osm.pbf
+tools/data/
+
+# Test debris
+tools/tile-samples/
+tools/intercept*.log
+tools/recover.log
+tools/recover.err
+tools/boot.log
+tools/boot.filtered.txt
+
+# Kernel snapshot tarballs (50+MB each, kept locally only)
+_bsp/kernel-archive/
+
+# Python cache
+__pycache__/
+*.pyc

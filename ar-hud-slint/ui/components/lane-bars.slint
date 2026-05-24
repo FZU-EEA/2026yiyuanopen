@@ -1,0 +1,116 @@
+// RearLaneBarsV2 — minimal 3 hollow bars hugging viewport bottom.
+//
+// Spec (post-refactor): NO text labels, NO status text, NO distance/closing
+// numbers, NO scale ticks, NO "← REAR" hint. Just 3 hollow rectangles whose
+// fill grows RIGHT→LEFT (rear approaching rider) as dist-m → 0.
+//
+// Colour smoothly interpolates: tactical-green (>90m) → amber (40-90m) → red (<40m).
+// `dist-m = -1` → bar stays empty (faint outline only).
+// `lane{0,1,2}-dist` / `lane{0,1,2}-closing` inputs are preserved for upstream compat;
+// closing is no longer rendered.
+
+import { Theme } from "../theme.slint";
+
+// Smoothly interpolate between two colours by factor t∈[0,1].
+// Slint lacks a built-in mix() for colours, so we hand-roll via .red/.green/.blue.
+// (Falls back to discrete swap if interpolation unsupported in the target version.)
+
+component LaneBar inherits Rectangle {
+    in property <float>  dist-m: -1;
+    in property <float>  anim-t: 0.0;
+    in property <bool>   radar-ok: true;
+
+    in property <color>  accent: Theme.primary;     // tactical green far
+    in property <color>  warn:   Theme.warn;        // amber mid
+    in property <color>  danger: Theme.danger;      // red near
+
+    background: transparent;
+
+    // active = a real reading present
+    property <bool>  active: root.radar-ok && root.dist-m >= 0;
+
+    // Distance clamped to [0, 150] → normalised proximity p ∈ [0,1] where
+    // p=0 is far (150m) and p=1 is at-rider (0m). Fill width follows p.
+    property <float> dist-clamped: max(0.0, min(150.0, root.dist-m));
+    property <float> proximity: root.active ? (1.0 - root.dist-clamped / 150.0) : 0.0;
+
+    // Smooth colour interpolation: 0..0.4 green→amber, 0.4..0.75 amber→red.
+    // Slint colour algebra: c1.mix(c2, factor) — fall back to manual rgba blend
+    // because mix() blends *toward* c2 with factor 0=c1.
+    property <float> mix-ga: root.proximity < 0.40
+        ? root.proximity / 0.40
+        : 1.0;                               // 0 = green, 1 = amber
+    property <float> mix-ar: root.proximity < 0.40
+        ? 0.0
+        : (root.proximity < 0.75 ? (root.proximity - 0.40) / 0.35 : 1.0);
+    property <color> fill-color: root.mix-ar <= 0.0
+        ? root.accent.mix(root.warn, 1.0 - root.mix-ga)
+        : root.warn.mix(root.danger, 1.0 - root.mix-ar);
+
+    // ─── Hollow outline ─────────────────────────────────────────────
+    Rectangle {
+        x: 0; y: 0;
+        width: parent.width; height: parent.height;
+        background: transparent;
+        border-width: root.proximity > 0.75 ? Theme.stroke-heavy :
+                      root.proximity > 0.40 ? Theme.stroke-normal : Theme.stroke-hair;
+        border-color: root.active ? root.fill-color : Theme.text-25;
+        border-radius: 2px;
+
+        // Fill grows RIGHT → LEFT (rear approaching rider)
+        Rectangle {
+            x: parent.width * (1.0 - root.proximity);
+            y: 0;
+            width: parent.width * root.proximity;
+            height: parent.height;
+            background: root.fill-color;
+            border-radius: 2px;
+            opacity:
+                root.proximity > 0.75 ? (mod(root.anim-t * 1.6, 1.0) < 0.5 ? 0.90 : 0.55) :
+                root.proximity > 0.40 ? 0.78 :
+                root.active ? 0.55 : 0.0;
+            animate opacity { duration: 220ms; easing: ease-out; }
+            animate background { duration: 220ms; easing: ease-out; }
+            animate x { duration: 220ms; easing: ease-out; }
+            animate width { duration: 220ms; easing: ease-out; }
+        }
+    }
+}
+
+export component RearLaneBarsV2 inherits Rectangle {
+    in property <float> lane0-dist: -1;
+    in property <float> lane0-closing: 0;       // accepted for compat, unused
+    in property <float> lane1-dist: -1;
+    in property <float> lane1-closing: 0;
+    in property <float> lane2-dist: -1;
+    in property <float> lane2-closing: 0;
+    in property <float> anim-t: 0.0;
+    in property <bool>  radar-ok: true;
+
+    // Span the viewport's bottom edge: width 1768 (matches caller), height 44.
+    width: 1768px;
+    height: 44px;
+    background: transparent;
+
+    // 3 bars + 2 gaps of 28 px → each bar = (1768 - 56) / 3 = 570.66 ≈ 570
+    property <length> bar-w: (root.width - 56px) / 3;
+
+    LaneBar {
+        x: 0;
+        width: root.bar-w; height: parent.height;
+        dist-m: root.lane0-dist;
+        anim-t: root.anim-t; radar-ok: root.radar-ok;
+    }
+    LaneBar {
+        x: root.bar-w + 28px;
+        width: root.bar-w; height: parent.height;
+        dist-m: root.lane1-dist;
+        anim-t: root.anim-t; radar-ok: root.radar-ok;
+    }
+    LaneBar {
+        x: (root.bar-w + 28px) * 2;
+        width: root.bar-w; height: parent.height;
+        dist-m: root.lane2-dist;
+        anim-t: root.anim-t; radar-ok: root.radar-ok;
+    }
+}

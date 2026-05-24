@@ -1,0 +1,63 @@
+// L-shaped corner brackets — the only module border in the V2 spec.
+// 4 thin Rectangles per corner = 8 total. No rounded corners ever.
+//
+// Sizing: the brackets sit AT the parent's edges; the `inset` property lets
+// the caller shrink them in by a few px when the parent has its own padding.
+
+import { Theme } from "../theme.slint";
+
+export component BigBrackets inherits Rectangle {
+    in property <color> stroke: Theme.primary;
+    in property <length> arm: Theme.bracket-len;
+    in property <length> thick: Theme.stroke-normal;
+    in property <length> inset: 0px;
+
+    background: transparent;
+
+    // ── Top-left ────────────────────────────────────────────────
+    Rectangle {
+        x: parent.inset; y: parent.inset;
+        width: parent.arm; height: parent.thick;
+        background: parent.stroke;
+    }
+    Rectangle {
+        x: parent.inset; y: parent.inset;
+        width: parent.thick; height: parent.arm;
+        background: parent.stroke;
+    }
+    // ── Top-right ───────────────────────────────────────────────
+    Rectangle {
+        x: parent.width - parent.inset - parent.arm; y: parent.inset;
+        width: parent.arm; height: parent.thick;
+        background: parent.stroke;
+    }
+    Rectangle {
+        x: parent.width - parent.inset - parent.thick; y: parent.inset;
+        width: parent.thick; height: parent.arm;
+        background: parent.stroke;
+    }
+    // ── Bottom-left ─────────────────────────────────────────────
+    Rectangle {
+        x: parent.inset; y: parent.height - parent.inset - parent.thick;
+        width: parent.arm; height: parent.thick;
+        background: parent.stroke;
+    }
+    Rectangle {
+        x: parent.inset; y: parent.height - parent.inset - parent.arm;
+        width: parent.thick; height: parent.arm;
+        background: parent.stroke;
+    }
+    // ── Bottom-right ────────────────────────────────────────────
+    Rectangle {
+        x: parent.width - parent.inset - parent.arm;
+        y: parent.height - parent.inset - parent.thick;
+        width: parent.arm; height: parent.thick;
+        background: parent.stroke;
+    }
+    Rectangle {
+        x: parent.width - parent.inset - parent.thick;
+        y: parent.height - parent.inset - parent.arm;
+        width: parent.thick; height: parent.arm;
+        background: parent.stroke;
+    }
+}

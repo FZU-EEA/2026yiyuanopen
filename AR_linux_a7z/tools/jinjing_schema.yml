@@ -1,0 +1,132 @@
+# Planetiler YAML schema for the AR-HUD Jinjing/Weitou-bay vector map.
+#
+# Output layers mimic the OpenMapTiles names that mbtiles_map.rs already keys off:
+#   - layer "transportation" with `class` = OSM `highway` value
+#     (motorway/trunk/primary/secondary/tertiary/residential/service/...)
+#   - layer "water" (polygons)
+#   - layer "building" (polygons)
+#   - layer "landcover" (forest/grass/park polygons)
+#
+# Why a custom schema instead of the OpenMapTiles profile?
+#   The OpenMapTiles profile mandates external archives
+#   (water-polygons-split-3857.zip ~924MB, natural_earth ~434MB,
+#   lake_centerlines ~80MB) hosted on osmdata.openstreetmap.de which is
+#   bandwidth-throttled from CN (<100 KB/s, ~3h ETA). The Jinjing AOI is tiny
+#   (~12km x 13km, 41MB fujian.pbf) so an OSM-only schema gives us the layers
+#   we actually render in seconds without those archives.
+schema_name: jinjing-hud
+schema_description: Jinjing AR HUD vector tiles (OSM-only)
+attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+sources:
+  osm:
+    type: osm
+    local_path: fujian-latest.osm.pbf
+
+layers:
+  - id: transportation
+    features:
+      - source: osm
+        geometry: line
+        min_zoom: 10
+        include_when:
+          highway:
+            - motorway
+            - motorway_link
+            - trunk
+            - trunk_link
+            - primary
+            - primary_link
+            - secondary
+            - secondary_link
+            - tertiary
+            - tertiary_link
+            - unclassified
+            - residential
+            - living_street
+            - service
+            - road
+            - track
+            - path
+            - footway
+            - cycleway
+            - pedestrian
+            - steps
+        attributes:
+          - key: class
+            tag_value: highway
+          - key: name
+            tag_value: name
+            min_zoom: 13
+          - key: oneway
+            type: boolean
+            tag_value: oneway
+          - key: bridge
+            type: boolean
+            tag_value: bridge
+          - key: tunnel
+            type: boolean
+            tag_value: tunnel
+
+  - id: water
+    features:
+      - source: osm
+        geometry: polygon
+        min_zoom: 10
+        include_when:
+          __any__:
+            - natural: water
+            - waterway:
+                - riverbank
+                - dock
+                - canal
+            - landuse:
+                - reservoir
+                - basin
+            - water:
+                - lake
+                - reservoir
+                - pond
+                - river
+                - ocean
+                - sea
+        attributes:
+          - key: class
+            value: water
+
+  - id: building
+    features:
+      - source: osm
+        geometry: polygon
+        min_zoom: 13
+        include_when:
+          building:
+            __not__: 'no'
+        attributes:
+          - key: type
+            tag_value: building
+
+  - id: landcover
+    features:
+      - source: osm
+        geometry: polygon
+        min_zoom: 11
+        include_when:
+          __any__:
+            - landuse:
+                - forest
+                - grass
+                - park
+                - meadow
+                - recreation_ground
+            - natural:
+                - wood
+                - scrub
+                - grassland
+                - heath
+            - leisure:
+                - park
+                - garden
+                - golf_course
+        attributes:
+          - key: class
+            tag_value: landuse

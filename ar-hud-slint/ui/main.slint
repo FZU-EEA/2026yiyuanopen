@@ -1,0 +1,213 @@
+// MainWindow — AR Cycling HUD V2.
+// 1920 × 1080 reference frame. Production target is transparent over AR
+// pass-through; on the dev/X11 board the background uses Theme.bg so we
+// can see the modules against the desktop.
+//
+// Spec: every coordinate matches `spec-content.jsx` AnnotatedCruise.
+// The central 640 × 360 region is intentionally EMPTY in cruise state;
+// only the ThreatBanner and TurnCueV2 are permitted to enter it.
+
+// JetBrains Mono — bundled in assets/fonts/, embedded by slint-build into
+// the binary at compile time. No runtime fontconfig lookup needed.
+import "../assets/fonts/JetBrainsMono-Regular.ttf";
+import "../assets/fonts/JetBrainsMono-Medium.ttf";
+import "../assets/fonts/JetBrainsMono-SemiBold.ttf";
+import "../assets/fonts/JetBrainsMono-Bold.ttf";
+
+import { Theme }            from "theme.slint";
+import { TopStripV2 }       from "components/top-strip.slint";
+import { HeadingUpMap }     from "components/heading-up-map.slint";
+import { TurnCueV2 }        from "components/turn-cue.slint";
+import { RearLaneBarsV2 }   from "components/lane-bars.slint";
+import { ThreatBannerV2 }   from "components/threat-banner.slint";
+
+// Map turn direction code → English street label for the spec's TurnCue.
+// Falls back to the original CJK turn label only when we have no map name.
+
+export component MainWindow inherits Window {
+    title: "AR HUD V2";
+    width: 1920px;
+    height: 1080px;
+    background: Theme.bg;           // dev: dark; prod: change to transparent
+    no-frame: true;
+    default-font-family: Theme.font;
+    default-font-size: 18px;
+
+    // ─── Animation timer / clock ──────────────────────────────────
+    in property <float>  anim-t: 0.0;
+    in property <string> clock-time: "00:00";
+    in property <string> ride-duration: "00:00:00";
+
+    // ─── Legacy BLE-protocol fields (kept so Rust binding compiles) ──
+    in property <int>    heart-rate: 0;
+    in property <int>    speed: 0;
+    in property <string> destination: "—";
+    in property <string> remaining-time: "—";
+    in property <string> remaining-distance: "—";
+    in property <string> current-location: "—";
+    in property <int>    turn-direction-code: 0;
+    in property <string> turn-distance: "—";
+    in property <bool>   left-signal: false;
+    in property <bool>   right-signal: false;
+
+    // ─── V2 spec fields ───────────────────────────────────────────
+    in property <float>  speed-kmh: 0.0;
+    in property <float>  heading-deg: 0.0;
+    in property <int>    satellites: 0;
+    in property <int>    battery-pct: 100;
+
+    in property <bool>   bt-connected: false;
+    in property <bool>   ant-connected: false;
+    in property <bool>   gps-ok: false;
+    in property <bool>   radar-ok: true;
+
+    // Per-lane radar inputs (−1 = no threat). Closing > 0 = closing speed.
+    in property <float>  lane0-dist: -1;
+    in property <float>  lane0-closing: 0;
+    in property <float>  lane1-dist: -1;
+    in property <float>  lane1-closing: 0;
+    in property <float>  lane2-dist: -1;
+    in property <float>  lane2-closing: 0;
+
+    // Threat banner inputs (set by Rust when any lane crosses CRITICAL).
+    in property <bool>   threat-active: false;
+    in property <int>    threat-lane: 1;
+    in property <float>  threat-dist: 0.0;
+    in property <float>  threat-closing: 0.0;
+
+    // ─── Map inputs (vector, heading-up rotated by Rust) ─────────────
+    in property <string> map-roads-d;
+    in property <string> map-route-d;
+
+    // ─── Layer 0: subtle vignette (background brightness drop at edges) ──
+    Rectangle {
+        x: 0; y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: @radial-gradient(circle,
+            transparent 0%,
+            transparent 55%,
+            Theme.bg-vignette 100%);
+    }
+
+    // ─── 1. Top status strip ──────────────────────────────────────
+    TopStripV2 {
+        x: 80px; y: 60px;
+        accent: Theme.primary;
+        bt-online: root.bt-connected;
+        gps-online: root.gps-ok;
+        ant-online: root.ant-connected;
+        satellites: root.satellites;
+        battery-pct: root.battery-pct;
+        hr-bpm: root.heart-rate;
+        time-text: root.clock-time;
+        duration-text: root.ride-duration;
+        heading-deg: root.heading-deg;
+        current-location: root.current-location;
+    }
+
+    // Hair separator under the strip
+    Rectangle {
+        x: 80px; y: 152px;
+        width: 1760px; height: 1px;
+        background: Theme.primary;
+        opacity: 0.18;
+    }
+
+    // ─── 2. Threat banner (top-centre, y=170) — solo, no SpeedHR placeholder ──
+    // The previous SpeedHRCompact pill was removed; the top-centre area at
+    // y≈180 is intentionally empty now (no brackets, no frame). Threat
+    // banner still owns this slot when a critical lane fires.
+    ThreatBannerV2 {
+        x: (1920px - 1300px) / 2;
+        y: 170px;
+        lane: root.threat-lane;
+        dist-m: root.threat-dist;
+        speed-kmh: root.threat-closing;
+        anim-t: root.anim-t;
+        visible: root.threat-active;
+    }
+
+    // ─── Central FOV protection zone — intentionally empty.
+    // (640 × 360 centered on 960,540 spans x [640,1280], y [360,720])
+    // Nothing renders here in cruise. Threat banner above and turn cue
+    // below are allowed to extend into this strip per spec §Safety.
+
+    // ─── 2b. Free-standing speed readout (above the map, left-aligned) ──
+    // Big tactical-green number with a small "KMH" suffix in dim green.
+    // Lives directly above the map at x=20, baseline-aligned.
+    Rectangle {
+        x: 20px; y: 480px;
+        width: 460px; height: 96px;
+        background: transparent;
+        HorizontalLayout {
+            x: 0; y: 0;
+            width: parent.width; height: parent.height;
+            alignment: start;
+            spacing: 12px;
+            Text {
+                vertical-alignment: center;
+                text: floor(root.speed-kmh) + "." + floor(mod(root.speed-kmh * 10.0, 10.0));
+                font-family: Theme.font;
+                font-size: Theme.fs-display-sm;
+                font-weight: 400;
+                letter-spacing: -2.5px;
+                color: Theme.primary;
+            }
+            Text {
+                vertical-alignment: bottom;
+                text: "KMH";
+                font-family: Theme.font;
+                font-size: 22px;
+                font-weight: 600;
+                letter-spacing: 3px;
+                color: Theme.text-60;
+            }
+        }
+    }
+
+    // ─── 3. Heading-up map (bottom-left, 70% size, hugging left edge) ──
+    // Original spec 620×400 → shrunk to 434×280 (70%). Bottom edge kept
+    // at y=860 (=1080-220) to align with turn-cue + lane-bar baseline.
+    HeadingUpMap {
+        x: 20px;
+        y: 1080px - 220px - 280px;   // 580
+        width: 434px;
+        height: 280px;
+        accent: Theme.primary;
+        nav: Theme.nav;
+        heading-deg: root.heading-deg;
+        roads-d: root.map-roads-d;
+        route-d: root.map-route-d;
+    }
+
+    // ─── 4. Turn cue (bottom-right, 70% size, hugging right edge) ──
+    // Original 700×400 → 490×280 (70%).
+    TurnCueV2 {
+        x: 1920px - 20px - 490px;    // 1410
+        y: 1080px - 220px - 280px;   // 580
+        width: 490px;
+        height: 280px;
+        accent: Theme.nav;
+        distance-text: root.turn-distance;
+        direction-code: root.turn-direction-code;
+        street-name: root.destination;
+        eta-text: root.remaining-time;
+        rem-distance: root.remaining-distance;
+    }
+
+    // ─── 5. Rear lane bars (3 hollow bars, hugging viewport bottom) ──
+    // 12 px from the bottom edge; 44 px tall (no labels/scale anymore).
+    RearLaneBarsV2 {
+        x: (1920px - 1768px) / 2;    // 76
+        y: 1080px - 12px - 44px;     // 1024
+        anim-t: root.anim-t;
+        radar-ok: root.radar-ok;
+        lane0-dist: root.lane0-dist;
+        lane0-closing: root.lane0-closing;
+        lane1-dist: root.lane1-dist;
+        lane1-closing: root.lane1-closing;
+        lane2-dist: root.lane2-dist;
+        lane2-closing: root.lane2-closing;
+    }
+}

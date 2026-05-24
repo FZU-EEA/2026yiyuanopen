@@ -1,0 +1,7 @@
+target/
+
+# Pre-fetched OSM raster tiles — reproducible via tools/prefetch_tiles.py
+assets/tiles/
+
+# Stub mbtiles (superseded by jinjing.mbtiles)
+assets/map/xiamen.mbtiles

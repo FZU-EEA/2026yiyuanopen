@@ -1,0 +1,194 @@
+// HeadingUpMap — vector road outline viewport + rider arrow.
+//
+// Rust pushes three SVG-path command strings (roads / water / route) built
+// by `src/vector_map.rs` from a pre-fetched Overpass JSON. The rider sits
+// fixed at the viewport bottom-centre (always north-up); the polylines pan
+// underneath as GPS advances.
+//
+// Tactical V2 spec: 1.5 px green road strokes, 1 px dim-green coastline,
+// 2.5 px cyan route polyline. No fills, no labels, no icons.
+
+import { Theme } from "../theme.slint";
+import { BigBrackets } from "brackets.slint";
+
+export component HeadingUpMap inherits Rectangle {
+    in property <color>  accent:  Theme.primary;
+    in property <color>  nav:     Theme.nav;
+    in property <float>  heading-deg: 0.0;
+
+    // Slint Path command strings — pre-rotated by Rust so the rider's
+    // direction-of-travel is always UP (heading-up). Single tactical-green
+    // mono style; no fills, no labels, no water/building clutter.
+    in property <string> roads-d;
+    in property <string> route-d;
+
+    width: 620px;
+    height: 400px;
+    background: transparent;
+
+    BigBrackets {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        stroke: parent.accent;
+        arm: 18px;
+        thick: Theme.stroke-normal;
+    }
+
+    // ─── Header strip: MAP label + heading badge ──────────────────
+    Rectangle {
+        x: 0; y: 0; width: parent.width; height: 50px;
+        background: transparent;
+        Text {
+            x: 18px; y: 0;
+            width: 100px; height: parent.height;
+            vertical-alignment: center;
+            text: "MAP";
+            font-family: Theme.font;
+            font-size: Theme.fs-body-sm;
+            font-weight: 700;
+            letter-spacing: 4px;
+            color: Theme.text-75;
+        }
+        Text {
+            x: parent.width - 130px; y: 0;
+            width: 112px; height: parent.height;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            text: "Z16  ·  HEAD-UP";
+            font-family: Theme.font;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 2px;
+            color: Theme.text-45;
+        }
+        // Bottom hair separator
+        Rectangle {
+            x: 14px; y: parent.height - 1px;
+            width: parent.width - 28px; height: 1px;
+            background: root.accent;
+            opacity: 0.20;
+        }
+    }
+
+    // ─── Viewport (the actual vector map) ─────────────────────────
+    Rectangle {
+        x: 14px; y: 56px;
+        width: parent.width - 28px; height: parent.height - 56px - 50px;
+        clip: true;
+        background: transparent;       // OLED-friendly: pixels OFF outside lines
+
+        // Tactical mono: just roads + route, both green. Rider arrow
+        // stays fixed pointing UP; Rust rotates the path geometry by
+        // -heading_deg so the direction of travel is always forward.
+        Path {
+            x: 0; y: 0; width: parent.width; height: parent.height;
+            commands: root.roads-d;
+            stroke: rgba(123, 255, 89, 0.65);
+            stroke-width: 1.5px;
+            fill: transparent;
+        }
+        // Navigation route — layered blue with brightness gradient.
+        // Three stacked Paths give a glow: wide dim halo → mid → bright core.
+        // Slint Path can't do a true linear gradient stroke; layered widths
+        // approximate the "引导式 leading-light" feel.
+        Path {
+            x: 0; y: 0; width: parent.width; height: parent.height;
+            commands: root.route-d;
+            stroke: rgba(34, 211, 238, 0.18);   // #22D3EE wide halo
+            stroke-width: 9px;
+            fill: transparent;
+        }
+        Path {
+            x: 0; y: 0; width: parent.width; height: parent.height;
+            commands: root.route-d;
+            stroke: rgba(34, 211, 238, 0.45);   // mid glow
+            stroke-width: 5px;
+            fill: transparent;
+        }
+        Path {
+            x: 0; y: 0; width: parent.width; height: parent.height;
+            commands: root.route-d;
+            stroke: #7DE7FF;                    // bright core (slightly lifted cyan)
+            stroke-width: 2px;
+            fill: transparent;
+        }
+
+        // ─── Rider indicator — small wind-vane (filled chevron) ────
+        // Top tip at parent.height-43, bottom edges at parent.height-29.
+        // Chevron has a notch so it reads like a paper-airplane / wind vane,
+        // not a solid triangle.
+        Path {
+            x: parent.width / 2 - 7px;
+            y: parent.height - 43px;
+            width: 14px; height: 14px;
+            commands: "M 7 0 L 0 14 L 7 10 L 14 14 Z";
+            fill: root.accent;
+        }
+
+        // ─── North indicator (top-right) ──────────────────────────
+        Rectangle {
+            x: parent.width - 50px; y: 10px;
+            width: 36px; height: 36px;
+            background: rgba(0, 0, 0, 0.55);
+            border-width: 1px; border-color: root.accent; opacity: 0.85;
+        }
+        Text {
+            x: parent.width - 50px; y: 10px;
+            width: 36px; height: 36px;
+            horizontal-alignment: center; vertical-alignment: center;
+            text: "N"; font-family: Theme.font;
+            font-size: 20px; font-weight: 700; color: root.accent;
+        }
+    }
+
+    // ─── Footer: "↑ TRAVEL" + 200 M scale bar ────────────────────
+    Rectangle {
+        x: 0; y: parent.height - 44px;
+        width: parent.width; height: 44px;
+        background: transparent;
+        Rectangle {
+            x: 14px; y: 0;
+            width: parent.width - 28px; height: 1px;
+            background: root.accent;
+            opacity: 0.20;
+        }
+        Text {
+            x: 18px; y: 0;
+            width: 200px; height: parent.height;
+            vertical-alignment: center;
+            text: "↑ TRAVEL";
+            font-family: Theme.font;
+            font-size: 18px;
+            font-weight: 600;
+            letter-spacing: 3px;
+            color: Theme.text-60;
+        }
+        Rectangle {
+            x: parent.width - 168px;
+            y: (parent.height - 1px) / 2;
+            width: 100px; height: 1px;
+            background: root.accent;
+        }
+        Rectangle {
+            x: parent.width - 168px; y: (parent.height - 8px) / 2;
+            width: 1px; height: 8px;
+            background: root.accent;
+        }
+        Rectangle {
+            x: parent.width - 69px; y: (parent.height - 8px) / 2;
+            width: 1px; height: 8px;
+            background: root.accent;
+        }
+        Text {
+            x: parent.width - 60px; y: 0;
+            width: 48px; height: parent.height;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            text: "200M";
+            font-family: Theme.font;
+            font-size: 18px;
+            font-weight: 600;
+            letter-spacing: 2px;
+            color: Theme.text-60;
+        }
+    }
+}

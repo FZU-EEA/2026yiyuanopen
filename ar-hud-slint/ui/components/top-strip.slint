@@ -1,0 +1,288 @@
+// TopStripV2 — full-width status row across the top of the FOV.
+// Per spec §Components.TopStripV2: 3 status pills + battery + time +
+// duration + heading badge. Height ≈ 70 px, full width less 80 px margin.
+
+import { Theme } from "../theme.slint";
+
+// Single connectivity pill — dot + 2-letter label. Dims to 30 % when offline.
+component StatusPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> online;
+    in property <color> tint: Theme.primary;
+
+    width: 116px;
+    height: 38px;
+    background: transparent;
+    opacity: online ? 1.0 : 0.30;
+
+    // Hair-stroke bracket
+    Rectangle {
+        x: 0; y: 0; width: 12px; height: Theme.stroke-hair;
+        background: parent.tint;
+    }
+    Rectangle {
+        x: 0; y: 0; width: Theme.stroke-hair; height: 12px;
+        background: parent.tint;
+    }
+    Rectangle {
+        x: parent.width - 12px; y: parent.height - Theme.stroke-hair;
+        width: 12px; height: Theme.stroke-hair;
+        background: parent.tint;
+    }
+    Rectangle {
+        x: parent.width - Theme.stroke-hair; y: parent.height - 12px;
+        width: Theme.stroke-hair; height: 12px;
+        background: parent.tint;
+    }
+
+    // Dot
+    Rectangle {
+        x: 14px; y: (parent.height - 13px) / 2;
+        width: 13px; height: 13px;
+        background: parent.tint;
+    }
+    // Label
+    Text {
+        x: 34px; y: 0;
+        width: parent.width - 34px; height: parent.height;
+        vertical-alignment: center;
+        text: parent.label;
+        font-family: Theme.font;
+        font-size: Theme.fs-label-sm;
+        font-weight: 600;
+        letter-spacing: 2px;
+        color: parent.tint;
+    }
+}
+
+// Beating-heart widget — replaces the ANT pill. 1 Hz cardiac rhythm with
+// a quick scale punch + alpha flicker, then a slow release. Heart shape
+// built from two semicircles and a triangular base via a Slint Path
+// (cubic-bezier so it reads cleanly at 24×20).
+component BeatingHeart inherits Rectangle {
+    in property <int>   bpm: 0;
+    in property <color> tint: Theme.danger;
+
+    width: 150px;
+    height: 44px;
+    background: transparent;
+
+    // 1 Hz cardiac pulse loop. Slint property animation, ping-pongs forever.
+    property <float> pulse: 1.0;
+    animate pulse {
+        duration: 1000ms;
+        iteration-count: -1;
+        easing: ease-in-out;
+    }
+    init => { pulse = 0.0; }
+
+    // Heart icon — a Slint Path. Classic SVG 24-unit heart with both
+    // lobes formed by a single CubicTo each, meeting at the bottom point.
+    heart-frame := Rectangle {
+        x: 0; y: (parent.height - 36px) / 2;
+        width: 40px; height: 36px;
+        background: transparent;
+
+        Path {
+            // Pulse the icon size with a small scale punch.
+            x: (heart-frame.width  - (32px + root.pulse * 4px)) / 2;
+            y: (heart-frame.height - (28px + root.pulse * 3.5px)) / 2;
+            width:  32px + root.pulse * 4px;
+            height: 28px + root.pulse * 3.5px;
+            viewbox-width: 24;
+            viewbox-height: 22;
+            fill: root.tint;
+            opacity: 0.60 + root.pulse * 0.40;
+            // Heart: start at bottom point, up-left into left lobe, across
+            // to right lobe, back down to point. Single closed shape.
+            MoveTo  { x: 12; y: 21; }
+            CubicTo { control-1-x:  3; control-1-y: 14;
+                      control-2-x:  0; control-2-y:  9;
+                      x:  0; y:  6; }
+            CubicTo { control-1-x:  0; control-1-y:  2;
+                      control-2-x:  3; control-2-y:  0;
+                      x:  6; y:  0; }
+            CubicTo { control-1-x:  9; control-1-y:  0;
+                      control-2-x: 11; control-2-y:  2;
+                      x: 12; y:  4; }
+            CubicTo { control-1-x: 13; control-1-y:  2;
+                      control-2-x: 15; control-2-y:  0;
+                      x: 18; y:  0; }
+            CubicTo { control-1-x: 21; control-1-y:  0;
+                      control-2-x: 24; control-2-y:  2;
+                      x: 24; y:  6; }
+            CubicTo { control-1-x: 24; control-1-y:  9;
+                      control-2-x: 21; control-2-y: 14;
+                      x: 12; y: 21; }
+            Close { }
+        }
+    }
+
+    // BPM number, right of the heart.
+    Text {
+        x: 48px; y: 0;
+        width: 64px; height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: left;
+        text: root.bpm > 0 ? root.bpm : "—";
+        font-family: Theme.font;
+        font-size: 30px;
+        font-weight: 600;
+        letter-spacing: -1px;
+        color: white;
+    }
+    Text {
+        x: 112px; y: 14px;
+        width: 36px; height: 18px;
+        vertical-alignment: center;
+        horizontal-alignment: left;
+        text: "BPM";
+        font-family: Theme.font;
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: 2px;
+        color: Theme.text-60;
+    }
+}
+
+export component TopStripV2 inherits Rectangle {
+    in property <color>  accent:        Theme.primary;
+    in property <bool>   bt-online:     false;
+    in property <bool>   gps-online:    false;
+    in property <bool>   ant-online:    false;
+    in property <int>    satellites:    0;
+    in property <int>    battery-pct:   100;
+    in property <int>    hr-bpm:        0;
+    in property <string> time-text:     "00:00";
+    in property <string> duration-text: "00:00:00";
+    in property <float>  heading-deg:   0.0;
+    in property <string> current-location: "—";
+
+    // Derived — must use root. not parent. at property-definition scope
+    property <color> bat-tint:
+        root.battery-pct < 5  ? Theme.danger :
+        root.battery-pct < 10 ? Theme.warn   : root.accent;
+    property <int> bat-cells:
+        root.battery-pct >= 80 ? 5 :
+        root.battery-pct >= 60 ? 4 :
+        root.battery-pct >= 40 ? 3 :
+        root.battery-pct >= 20 ? 2 : 1;
+    property <string> cardinal:
+        root.heading-deg < 22.5  ? "N"  :
+        root.heading-deg < 67.5  ? "NE" :
+        root.heading-deg < 112.5 ? "E"  :
+        root.heading-deg < 157.5 ? "SE" :
+        root.heading-deg < 202.5 ? "S"  :
+        root.heading-deg < 247.5 ? "SW" :
+        root.heading-deg < 292.5 ? "W"  :
+        root.heading-deg < 337.5 ? "NW" : "N";
+    property <string> hdg-prefix:
+        root.heading-deg < 10.0  ? "00" :
+        root.heading-deg < 100.0 ? "0"  : "";
+
+    width: 1760px;
+    height: 80px;
+    background: transparent;
+
+    // ─── Left: 2 status pills + beating heart (was ANT pill) ─────
+    StatusPill { x: 0px;   y: 21px; label: "BT";  online: root.bt-online;  tint: root.accent; }
+    StatusPill { x: 148px; y: 21px; label: "GPS"; online: root.gps-online; tint: root.accent; width: 96px; }
+
+    // Satellite count tucked right of GPS pill (relocated from on top of ANT).
+    Text {
+        x: 248px; y: 21px; width: 36px; height: 38px;
+        vertical-alignment: center; horizontal-alignment: left;
+        text: root.satellites + "S";
+        font-family: Theme.font; font-size: 20px; font-weight: 600;
+        color: root.accent; opacity: 0.70;
+    }
+
+    // Beating heart + HR — drop-in replacement for the ANT pill block.
+    BeatingHeart {
+        x: 296px; y: 18px;
+        bpm: root.hr-bpm;
+        tint: Theme.danger;
+    }
+
+    // ─── Battery ─────────────────────────────────────────────────
+    Rectangle {
+        x: 480px; y: (parent.height - 26px) / 2;
+        width: 70px; height: 26px;
+        background: transparent;
+        border-width: 1px; border-color: root.bat-tint;
+        for i[idx] in 5: Rectangle {
+            x: 3px + idx * 13px; y: 3px;
+            width: 9px; height: 20px;
+            background: idx < root.bat-cells ? root.bat-tint : transparent;
+            opacity: idx < root.bat-cells ? 1.0 : 0.20;
+        }
+    }
+    Rectangle {
+        x: 550px; y: (parent.height - 10px) / 2;
+        width: 4px; height: 10px;
+        background: root.bat-tint;
+    }
+    Text {
+        x: 560px; y: 0; width: 72px; height: parent.height;
+        vertical-alignment: center;
+        text: root.battery-pct + "%";
+        font-family: Theme.font; font-size: 26px; font-weight: 600;
+        color: root.bat-tint;
+    }
+
+    // ─── Centre: time + duration ──────────────────────────────────
+    Text {
+        x: (parent.width - 360px) / 2; y: 0px;
+        width: 360px; height: 52px;
+        horizontal-alignment: center; vertical-alignment: center;
+        text: root.time-text;
+        font-family: Theme.font; font-size: Theme.fs-heading-md;
+        font-weight: 500; letter-spacing: -2px; color: root.accent;
+    }
+    Text {
+        x: (parent.width - 360px) / 2; y: 52px;
+        width: 360px; height: 26px;
+        horizontal-alignment: center;
+        text: "T+ " + root.duration-text;
+        font-family: Theme.font; font-size: Theme.fs-body-md;
+        font-weight: 500; letter-spacing: 3px; color: Theme.text-60;
+    }
+
+    // ─── Right: heading + cardinal ────────────────────────────────
+    Text {
+        x: parent.width - 290px; y: 0px;
+        width: 40px; height: parent.height;
+        vertical-alignment: center; horizontal-alignment: center;
+        text: "↑";
+        font-family: Theme.font; font-size: 26px; color: root.accent; opacity: 0.65;
+    }
+    Text {
+        x: parent.width - 242px; y: 0px;
+        width: 150px; height: parent.height;
+        vertical-alignment: center; horizontal-alignment: right;
+        text: root.hdg-prefix + floor(root.heading-deg) + "°";
+        font-family: Theme.font; font-size: 48px; font-weight: 500;
+        letter-spacing: -2px; color: root.accent;
+    }
+    Text {
+        x: parent.width - 84px; y: 0px;
+        width: 76px; height: parent.height;
+        vertical-alignment: center; horizontal-alignment: right;
+        text: root.cardinal;
+        font-family: Theme.font; font-size: Theme.fs-label-md;
+        font-weight: 600; letter-spacing: 3px; color: root.accent;
+    }
+
+    // Current road label — sits directly under the heading badge, right-anchored.
+    Text {
+        x: parent.width - 400px; y: parent.height - 4px;
+        width: 392px; height: 28px;
+        vertical-alignment: center; horizontal-alignment: right;
+        text: root.current-location;
+        font-family: Theme.font;
+        font-size: 22px;
+        font-weight: 500;
+        letter-spacing: 1px;
+        color: root.accent;
+    }
+}

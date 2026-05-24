@@ -1,0 +1,70 @@
+// ThreatBannerV2 — full-width CRITICAL alert. Spec §Components.ThreatBannerV2.
+//
+// Replaces SpeedHRCompact at top-center (y=170, width 1300) when any lane
+// goes CRITICAL. Blinks at 0.7 s (700 ms linear, infinite). Audio cue is
+// handled separately by the host system (not implemented in Slint).
+
+import { Theme } from "../theme.slint";
+
+export component ThreatBannerV2 inherits Rectangle {
+    in property <int>   lane:        2;       // 1-indexed
+    in property <float> dist-m:      38.0;
+    in property <float> speed-kmh:   64.0;
+    in property <float> anim-t:      0.0;
+
+    width: 1300px;
+    height: 156px;
+    background: transparent;
+    // Blink: 700 ms cycle, 50 % luminance oscillation
+    opacity: mod(root.anim-t / 0.7, 1.0) < 0.5 ? 1.0 : 0.55;
+
+    // Heavy banner border + faint inner fill
+    Rectangle {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        background: rgba(255, 59, 48, 0.10);
+        border-width: Theme.stroke-banner;
+        border-color: Theme.danger;
+    }
+    // Inner secondary border for the glow-ish double-stroke effect
+    Rectangle {
+        x: 8px; y: 8px;
+        width: parent.width - 16px; height: parent.height - 16px;
+        background: transparent;
+        border-width: Theme.stroke-hair;
+        border-color: Theme.danger;
+        opacity: 0.45;
+    }
+
+    // ─── Warning icon — Unicode ⚠ glyph (no Rectangle rotation needed) ──
+    Text {
+        x: 28px; y: 0;
+        width: 120px; height: parent.height;
+        vertical-alignment: center; horizontal-alignment: center;
+        text: "⚠";
+        font-family: Theme.font; font-size: 84px; font-weight: 700;
+        color: Theme.danger;
+    }
+
+    // ─── Title: "VEHICLE · LANE N" ───────────────────────────────
+    Text {
+        x: 160px; y: 24px;
+        text: "VEHICLE · LANE " + root.lane;
+        font-family: Theme.font;
+        font-size: Theme.fs-heading-lg;
+        font-weight: 700;
+        letter-spacing: 2px;
+        color: Theme.danger;
+    }
+    // ─── Subtitle: distance · speed · TTC · HOLD LINE ────────────
+    property <float>  ttc-raw:  root.dist-m / max(root.speed-kmh * 0.278, 0.1);
+    property <string> ttc-text: floor(root.ttc-raw * 10.0) / 10.0 + "S";
+    Text {
+        x: 160px; y: 96px;
+        text: floor(root.dist-m) + "M  ·  " + floor(root.speed-kmh) + " KMH  ·  TTC " + root.ttc-text + "  ·  HOLD LINE";
+        font-family: Theme.font;
+        font-size: 38px;
+        font-weight: 600;
+        letter-spacing: 1.5px;
+        color: Theme.danger;
+    }
+}
