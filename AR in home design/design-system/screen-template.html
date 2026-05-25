@@ -1,0 +1,136 @@
+<!doctype html>
+<!--
+  =====================================================================
+  OPTIC AR HUD · 屏幕模板 (Screen Template) v1.0
+  ---------------------------------------------------------------------
+  这是新建任何 AR 屏的起点。复制 → 替换 SLOT → 删除注释。
+  禁止修改：背景色、stage/safe 结构、字体令牌、scale-to-fit 脚本。
+  允许修改：region-main 内部内容、添加屏幕专属样式（放在第二个 <style> 块）。
+  =====================================================================
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1920,initial-scale=1" />
+<title>OPTIC HUD · <!-- SLOT: 屏幕中文名 --></title>
+<style>
+/* ===== Design tokens (内联 tokens.css) ===== */
+:root{
+  --fg:#ffffff;
+  --fg-dim:rgba(255,255,255,0.80);
+  --muted:rgba(255,255,255,0.46);
+  --line:rgba(140,220,255,0.34);
+  --line-soft:rgba(140,220,255,0.16);
+  --accent:#7be3ff;
+  --accent-dim:rgba(123,227,255,0.55);
+  --ok:#7df5b4;
+  --warn:#ffd166;
+  --danger:#ff7a7a;
+  --font-display:-apple-system,BlinkMacSystemFont,'SF Pro Display','Inter',system-ui,sans-serif;
+  --font-mono:'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;width:100%;background:#000;color:var(--fg);font-family:var(--font-display);overflow:hidden;-webkit-font-smoothing:antialiased}
+.stage{position:fixed;left:0;top:0;width:1920px;height:1080px;transform-origin:top left;overflow:hidden;background:#000}
+.safe{position:absolute;left:200px;top:120px;right:200px;bottom:120px}
+
+/* ===== 区域锚定（三段式）===== */
+.top{position:absolute;left:0;right:0;top:0;display:flex;align-items:flex-start;justify-content:space-between}
+.main{position:absolute;left:0;right:0;top:180px;bottom:170px}
+.bot{position:absolute;left:0;right:0;bottom:0}
+
+/* ===== 屏幕标题三件套 ===== */
+.eyebrow{font:500 22px/1 var(--font-mono);color:var(--accent);letter-spacing:0.36em;text-transform:uppercase}
+.top h1{margin-top:14px;font:200 76px/1 var(--font-display);color:var(--fg);letter-spacing:-0.03em}
+.top .sub{margin-top:14px;font:400 24px/1 var(--font-display);color:var(--fg-dim)}
+.top .right{text-align:right;padding-top:6px}
+
+/* ===== 标准组件（按需保留）===== */
+.pill{display:inline-block;padding:10px 22px;border:1.5px solid var(--line);font:400 22px/1 var(--font-mono);letter-spacing:0.22em;text-transform:uppercase;color:var(--fg-dim)}
+.pill.on{border-color:var(--ok);color:var(--ok)}
+.pill.on::before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 12px var(--ok);margin-right:12px;vertical-align:middle}
+
+.card{position:relative;padding:28px 32px 24px;border:1.5px solid var(--line);background:rgba(0,0,0,0.65)}
+.card::before,.card::after{content:'';position:absolute;width:18px;height:18px;border-color:var(--accent);border-style:solid;border-width:2px}
+.card::before{top:-2px;left:-2px;border-right:0;border-bottom:0}
+.card::after{bottom:-2px;right:-2px;border-left:0;border-top:0}
+
+.anchor{position:absolute;width:30px;height:30px;border:2px solid var(--accent);pointer-events:none}
+.anchor::before,.anchor::after{content:'';position:absolute;background:var(--accent)}
+.anchor::before{left:50%;top:-8px;bottom:-8px;width:2px;transform:translateX(-50%)}
+.anchor::after{top:50%;left:-8px;right:-8px;height:2px;transform:translateY(-50%)}
+</style>
+<style>
+/* ===== 屏幕专属样式（在此处添加，不要污染上方令牌块）===== */
+/* SLOT: 屏幕专属类 */
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+
+  <!-- AR 空间锚定标记（可选，0-4 个）-->
+  <div class="anchor" style="left:80px;top:160px"></div>
+  <div class="anchor" style="right:80px;top:160px"></div>
+
+  <div class="safe">
+
+    <!-- ===== Header (y 0-140) ===== -->
+    <div class="top">
+      <div>
+        <div class="eyebrow"><!-- SLOT: eyebrow 标签 --></div>
+        <h1><!-- SLOT: 屏幕主标题 --></h1>
+        <div class="sub"><!-- SLOT: 副标题（可选）--></div>
+      </div>
+      <div class="right">
+        <!-- SLOT: 右上角状态药丸 -->
+        <span class="pill on">在线</span>
+      </div>
+    </div>
+
+    <!-- ===== Main (y 180-690) ===== -->
+    <div class="main">
+      <!-- SLOT: 主内容（卡片 / 仪表 / 列表 / Grid）
+
+           常见结构：
+           1. 三卡 grid:
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:36px">
+                <div class="card">...</div>
+                <div class="card">...</div>
+                <div class="card">...</div>
+              </div>
+
+           2. 左主 + 右副 (1.1fr 1fr):
+              <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:36px;height:100%">
+                ...
+              </div>
+
+           3. 居中 dial + 控件 (1fr 1fr):
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:60px;align-items:center;height:100%">
+                <div class="dial">...</div>
+                <div>...</div>
+              </div>
+      -->
+    </div>
+
+    <!-- ===== Footer (y 740-840) ===== -->
+    <div class="bot">
+      <!-- SLOT: 底部交互/提示行 -->
+    </div>
+
+  </div>
+</div>
+
+<!-- ===== Scale-to-Fit 脚本（强制一字不改）===== -->
+<script>
+  (function(){
+    var stage=document.getElementById('stage');
+    function fit(){
+      var s=Math.min(window.innerWidth/1920, window.innerHeight/1080);
+      var tx=(window.innerWidth-1920*s)/2, ty=(window.innerHeight-1080*s)/2;
+      stage.style.transform='translate('+tx+'px,'+ty+'px) scale('+s+')';
+    }
+    window.addEventListener('resize',fit); fit();
+  })();
+</script>
+</body>
+</html>

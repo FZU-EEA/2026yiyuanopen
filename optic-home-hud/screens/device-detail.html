@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1920,initial-scale=1" />
+<title>OPTIC HUD · 净化器详情</title>
+<style>
+  :root{
+    --fg:#ffffff;
+    --fg-dim:rgba(255,255,255,0.80);
+    --muted:rgba(255,255,255,0.46);
+    --line:rgba(140,220,255,0.34);
+    --line-soft:rgba(140,220,255,0.16);
+    --accent:#7be3ff;
+    --accent-dim:rgba(123,227,255,0.55);
+    --ok:#7df5b4;
+    --warn:#ffd166;
+    --font-display:-apple-system,BlinkMacSystemFont,'SF Pro Display','Inter',system-ui,sans-serif;
+    --font-mono:'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;width:100%;background:#000;color:var(--fg);font-family:var(--font-display);overflow:hidden;-webkit-font-smoothing:antialiased}
+  .stage{position:fixed;left:0;top:0;width:1920px;height:1080px;transform-origin:top left;overflow:hidden;background:#000}
+
+  .safe{position:absolute;left:200px;top:120px;right:200px;bottom:120px}
+
+  /* TOP */
+  .top{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start}
+  .top .eyebrow{font:500 22px/1 var(--font-mono);color:var(--accent);letter-spacing:0.36em;text-transform:uppercase}
+  .top h1{margin-top:14px;font:200 76px/1 var(--font-display);color:var(--fg);letter-spacing:-0.03em}
+  .top .sub{margin-top:14px;font:400 24px/1 var(--font-display);color:var(--fg-dim)}
+  .top .right{text-align:right;padding-top:6px}
+  .top .right .pill{display:inline-block;padding:10px 22px;border:1.5px solid var(--line);font:400 22px/1 var(--font-mono);letter-spacing:0.22em;color:var(--fg-dim);text-transform:uppercase}
+  .top .right .pill.on{border-color:var(--ok);color:var(--ok)}
+  .top .right .pill.on::before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 12px var(--ok);margin-right:12px;vertical-align:middle}
+  .top .right .pillrow{display:flex;gap:14px;justify-content:flex-end}
+  .top .right .meta{margin-top:18px;font:400 22px/1.4 var(--font-mono);color:var(--muted);letter-spacing:0.18em}
+
+  /* MAIN */
+  .main{
+    position:absolute;left:0;right:0;top:200px;bottom:170px;
+    display:grid;grid-template-columns:1fr 1fr;gap:60px;align-items:center;
+  }
+
+  .dial{position:relative;width:440px;height:440px;justify-self:center}
+  .dial svg{width:100%;height:100%;display:block}
+  .dial .center{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    text-align:center;
+  }
+  .dial .center .pre{font:500 20px/1 var(--font-mono);color:var(--accent);letter-spacing:0.34em;text-transform:uppercase}
+  .dial .center .num{
+    margin-top:14px;
+    font:100 168px/0.9 var(--font-display);color:var(--fg);letter-spacing:-0.06em;
+    font-variant-numeric:tabular-nums;
+  }
+  .dial .center .num sup{font-size:42px;color:var(--accent);vertical-align:top;margin-left:8px;font-weight:200;letter-spacing:0.02em}
+  .dial .center .real{margin-top:12px;font:400 22px/1 var(--font-mono);color:var(--muted);letter-spacing:0.12em}
+  .dial .center .real em{color:var(--ok);font-style:normal;margin-left:10px}
+
+  /* CONTROLS */
+  .ctrls{display:flex;flex-direction:column;gap:28px}
+  .ctrls .mode{display:flex;gap:14px}
+  .ctrls .mode .b{
+    flex:1;padding:24px 0;text-align:center;
+    border:1.5px solid var(--line);
+    font:400 26px/1 var(--font-display);color:var(--fg-dim);letter-spacing:0.04em;
+  }
+  .ctrls .mode .b.on{
+    border-color:var(--accent);color:var(--accent);
+    background:rgba(123,227,255,0.10);box-shadow:inset 0 0 0 1px var(--accent-dim);
+  }
+  .ctrls .mode .b .g{display:block;font:200 36px/1 var(--font-display);color:var(--accent);margin-bottom:10px}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .stat{padding:24px;border:1.5px solid var(--line)}
+  .stat .lab{font:500 20px/1 var(--font-mono);color:var(--accent);letter-spacing:0.32em;text-transform:uppercase}
+  .stat .val{margin-top:18px;font:200 64px/1 var(--font-display);color:var(--fg);letter-spacing:-0.03em;font-variant-numeric:tabular-nums}
+  .stat .val .u{font:400 26px/1 var(--font-mono);color:var(--muted);margin-left:8px;letter-spacing:0.08em}
+
+  .adjust{display:grid;grid-template-columns:1fr auto 1fr;gap:18px;align-items:stretch}
+  .adjust .btn{padding:34px 0;text-align:center;border:1.5px solid var(--line);font:200 72px/1 var(--font-display);color:var(--accent)}
+  .adjust .label{align-self:center;font:400 22px/1.3 var(--font-mono);color:var(--muted);letter-spacing:0.22em;text-transform:uppercase;text-align:center}
+
+  /* BOTTOM */
+  .bot{
+    position:absolute;left:0;right:0;bottom:0;
+    display:flex;justify-content:space-between;align-items:center;gap:36px;
+  }
+  .next{
+    flex:1;display:flex;align-items:center;gap:28px;
+    padding:28px 32px;border:1.5px solid var(--line);
+  }
+  .next .t{font:300 40px/1 var(--font-display);color:var(--accent);letter-spacing:-0.01em;font-variant-numeric:tabular-nums}
+  .next .info .lab{font:500 20px/1 var(--font-mono);color:var(--muted);letter-spacing:0.26em;text-transform:uppercase}
+  .next .info .act{margin-top:10px;font:400 26px/1.2 var(--font-display);color:var(--fg)}
+  .next .info .act em{color:var(--accent);font-style:normal;font-family:var(--font-mono)}
+
+  .alert{
+    display:flex;align-items:center;gap:18px;
+    padding:28px 32px;border:1.5px solid var(--warn);
+  }
+  .alert .ico{
+    width:44px;height:44px;border:2px solid var(--warn);color:var(--warn);
+    display:flex;align-items:center;justify-content:center;
+    font:500 26px/1 var(--font-display);
+  }
+  .alert .info .lab{font:500 20px/1 var(--font-mono);color:var(--warn);letter-spacing:0.26em;text-transform:uppercase}
+  .alert .info .msg{margin-top:8px;font:400 24px/1.3 var(--font-display);color:var(--fg)}
+  .alert .info .msg em{color:var(--warn);font-style:normal}
+
+  .anchor{position:absolute;width:30px;height:30px;border:2px solid var(--accent);pointer-events:none}
+  .anchor::before,.anchor::after{content:'';position:absolute;background:var(--accent)}
+  .anchor::before{left:50%;top:-8px;bottom:-8px;width:2px;transform:translateX(-50%)}
+  .anchor::after{top:50%;left:-8px;right:-8px;height:2px;transform:translateY(-50%)}
+  .a-1{left:80px;top:160px}
+  .a-2{right:80px;top:160px}
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="anchor a-1"></div>
+  <div class="anchor a-2"></div>
+  <div class="safe">
+
+    <div class="top">
+      <div>
+        <div class="eyebrow">主卧 · 净化器 · 4 PRO</div>
+        <h1>实时净化 · AUTO</h1>
+        <div class="sub">Xiaomi 4 Pro · CADR 400 m³/h · 已运行 22 分</div>
+      </div>
+      <div class="right">
+        <div class="pillrow">
+          <span class="pill on">在线</span>
+          <span class="pill">Matter 1.3</span>
+        </div>
+        <div class="meta">EDGE · RTT 4.1 ms<br/>FW v1.2.4</div>
+      </div>
+    </div>
+
+    <div class="main">
+
+      <!-- DIAL: PM2.5 0–150 μg/m³, current 28 -->
+      <div class="dial">
+        <svg viewBox="0 0 560 560">
+          <circle cx="280" cy="280" r="252" fill="none" stroke="rgba(140,220,255,0.10)" stroke-width="1"/>
+          <!-- 240° background arc -->
+          <path d="M 110 408 A 220 220 0 1 1 450 408" fill="none" stroke="rgba(140,220,255,0.14)" stroke-width="10" stroke-linecap="round"/>
+          <!-- 18.7% fill (28 of 150) using dasharray; arc length ≈ 921 -->
+          <path d="M 110 408 A 220 220 0 1 1 450 408" fill="none" stroke="#7be3ff" stroke-width="10" stroke-linecap="round" stroke-dasharray="172 921" opacity="0.95"/>
+          <!-- ticks -->
+          <g stroke="rgba(140,220,255,0.40)" stroke-width="1.5" id="ticks"></g>
+          <!-- pointer at 28 / 150 = -75° relative to -120° start -->
+          <g transform="rotate(-75 280 280)">
+            <line x1="280" y1="60" x2="280" y2="92" stroke="#7be3ff" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="280" cy="76" r="9" fill="#7be3ff"/>
+          </g>
+          <!-- range labels -->
+          <text x="100" y="450" fill="rgba(255,255,255,0.46)" font-family="ui-monospace,monospace" font-size="22" letter-spacing="2">0</text>
+          <text x="424" y="450" fill="rgba(255,255,255,0.46)" font-family="ui-monospace,monospace" font-size="22" letter-spacing="2">150</text>
+        </svg>
+        <div class="center">
+          <div class="pre">PM 2.5</div>
+          <div class="num">28<sup>μg/m³</sup></div>
+          <div class="real">空气优<em>低于标准 65 %</em></div>
+        </div>
+      </div>
+
+      <div class="ctrls">
+
+        <div class="mode">
+          <div class="b on"><span class="g">⊙</span>自动</div>
+          <div class="b"><span class="g">☾</span>睡眠</div>
+          <div class="b"><span class="g">★</span>最爱</div>
+          <div class="b"><span class="g">↟</span>强力</div>
+        </div>
+
+        <div class="adjust">
+          <div class="btn">−</div>
+          <div class="label">风量<br/>调节</div>
+          <div class="btn">+</div>
+        </div>
+
+        <div class="stats">
+          <div class="stat">
+            <div class="lab">CADR</div>
+            <div class="val">400<span class="u">m³/h</span></div>
+          </div>
+          <div class="stat">
+            <div class="lab">噪音</div>
+            <div class="val">32<span class="u">dB</span></div>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+    <div class="bot">
+      <div class="next">
+        <div class="t">00:30</div>
+        <div class="info">
+          <div class="lab">下一动作 · SCENE 睡眠</div>
+          <div class="act">切换静音风 <em>1 档</em> · 关闭氛围灯</div>
+        </div>
+      </div>
+      <div class="alert">
+        <div class="ico">!</div>
+        <div class="info">
+          <div class="lab">提醒 · 滤芯寿命</div>
+          <div class="msg">HEPA 剩余 <em>213 天</em> · 类型 H13</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  (function(){
+    var ticks=document.getElementById('ticks');
+    if(ticks){
+      var h='';
+      for(var i=0;i<15;i++){
+        var ang=-120+i*(240/14);
+        h+='<line x1="280" y1="36" x2="280" y2="'+(i%2===0?56:48)+'" transform="rotate('+ang+' 280 280)" opacity="'+(i%2===0?0.7:0.35)+'"/>';
+      }
+      ticks.innerHTML=h;
+    }
+    var stage=document.getElementById('stage');
+    function fit(){
+      var s=Math.min(window.innerWidth/1920, window.innerHeight/1080);
+      var tx=(window.innerWidth-1920*s)/2, ty=(window.innerHeight-1080*s)/2;
+      stage.style.transform='translate('+tx+'px,'+ty+'px) scale('+s+')';
+    }
+    window.addEventListener('resize',fit); fit();
+  })();
+</script>
+</body>
+</html>

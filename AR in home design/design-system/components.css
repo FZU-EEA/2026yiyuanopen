@@ -1,0 +1,411 @@
+/* =====================================================================
+   OPTIC AR HUD · 组件类库 (Component Library) v1.0
+   ---------------------------------------------------------------------
+   依赖：tokens.css
+   说明：所有组件类提取自 reference-screens/ 4 屏，已在 AR 物理约束下验证。
+   不允许：修改类名、颜色、字号、描边宽度。允许：扩展子级类。
+   ===================================================================== */
+
+
+/* ===================================================================
+   §A 屏幕级容器  ────────────────────────────────────────────────────
+   每个屏幕的三段式区域，直接 absolute 锚定到 .safe 边界。
+   =================================================================== */
+
+.region-top{
+  position:absolute;left:0;right:0;top:0;
+  display:flex;align-items:flex-start;justify-content:space-between;
+}
+.region-main{
+  position:absolute;left:0;right:0;top:180px;bottom:170px;
+}
+.region-bot{
+  position:absolute;left:0;right:0;bottom:0;
+}
+
+
+/* ===================================================================
+   §B Eyebrow + H1 + Sub（屏幕标题三件套）─────────────────────────
+   推荐用法：
+     <div class="eyebrow">SCENE · 21:47</div>
+     <h1 class="screen-h1">切换情景模式</h1>
+     <div class="screen-sub">Midea · 1.5 匹 · 已运行 1 小时 22 分</div>
+   =================================================================== */
+
+.eyebrow{
+  font:500 22px/1 var(--font-mono);
+  color:var(--accent);
+  letter-spacing:0.36em;text-transform:uppercase;
+}
+.screen-h1{
+  margin-top:14px;
+  font:200 76px/1 var(--font-display);
+  color:var(--fg);
+  letter-spacing:-0.03em;
+}
+.screen-h1.lg{font-size:84px}                 /* 偶用于场景切换屏 */
+.screen-sub{
+  margin-top:14px;
+  font:400 24px/1 var(--font-display);
+  color:var(--fg-dim);
+}
+
+
+/* ===================================================================
+   §C 卡片 (Card) ─────────────────────────────────────────────────────
+   设备/数据卡。最多 3 卡 / 屏。必须带左上+右下角标。
+   推荐使用：在 region-main 内 grid 三列布局。
+   =================================================================== */
+
+.card{
+  position:relative;
+  padding:28px 32px 24px;
+  border:1.5px solid var(--line);
+  background:rgba(0,0,0,0.65);              /* 允许的半透明黑底 */
+}
+.card::before,.card::after{
+  content:'';position:absolute;width:18px;height:18px;
+  border-color:var(--accent);border-style:solid;border-width:2px;
+}
+.card::before{top:-2px;left:-2px;border-right:0;border-bottom:0}
+.card::after{bottom:-2px;right:-2px;border-left:0;border-top:0}
+
+.card .label{                               /* 卡顶部分类标签 */
+  font:500 22px/1 var(--font-mono);
+  color:var(--accent);letter-spacing:0.32em;text-transform:uppercase;
+}
+.card .name{                                /* 卡片名称 */
+  margin-top:10px;
+  font:400 34px/1.1 var(--font-display);
+  color:var(--fg);letter-spacing:-0.005em;
+}
+.card .big{                                 /* 大数值容器 */
+  margin-top:22px;
+  display:flex;align-items:baseline;gap:12px;
+}
+.card .big .v{                              /* 数值 */
+  font:200 116px/1 var(--font-display);
+  color:var(--fg);letter-spacing:-0.04em;
+  font-variant-numeric:tabular-nums;
+}
+.card .big .u{                              /* 单位 */
+  font:300 32px/1 var(--font-mono);
+  color:var(--muted);letter-spacing:0.08em;
+}
+.card .big .state{                          /* 状态值（替代纯数字时使用）*/
+  font:300 42px/1 var(--font-display);
+  color:var(--accent);letter-spacing:-0.01em;
+}
+.card .sub{                                 /* 卡底 metadata 行 */
+  margin-top:16px;
+  display:flex;justify-content:space-between;
+  font:400 22px/1.2 var(--font-mono);
+  color:var(--fg-dim);letter-spacing:0.04em;
+}
+.card .sub .lab{
+  color:var(--muted);font-size:20px;
+  letter-spacing:0.16em;text-transform:uppercase;
+  display:block;margin-bottom:8px;
+}
+
+
+/* ===================================================================
+   §D 计量条 (Meter) ─────────────────────────────────────────────────
+   推荐用法：
+     <div class="meter"><span style="width:64%"></span></div>
+   =================================================================== */
+
+.meter{
+  margin-top:18px;
+  height:4px;
+  background:rgba(140,220,255,0.10);
+  position:relative;
+}
+.meter > span{
+  position:absolute;left:0;top:0;bottom:0;
+  background:var(--accent);
+  box-shadow:0 0 10px var(--accent-dim);
+}
+
+
+/* ===================================================================
+   §E 状态药丸 (Pill) ────────────────────────────────────────────────
+   <span class="pill">Matter 1.3</span>
+   <span class="pill on">在线</span>            状态色：on=ok / warn / danger
+   =================================================================== */
+
+.pill{
+  display:inline-block;
+  padding:10px 22px;
+  border:1.5px solid var(--line);
+  font:400 22px/1 var(--font-mono);
+  letter-spacing:0.22em;text-transform:uppercase;
+  color:var(--fg-dim);
+}
+.pill.on{border-color:var(--ok);color:var(--ok)}
+.pill.on::before{
+  content:'';display:inline-block;
+  width:10px;height:10px;border-radius:50%;
+  background:var(--ok);box-shadow:0 0 12px var(--ok);
+  margin-right:12px;vertical-align:middle;
+}
+.pill.warn{border-color:var(--warn);color:var(--warn)}
+.pill.danger{border-color:var(--danger);color:var(--danger)}
+
+
+/* ===================================================================
+   §F 芯片 (Chip) — 场景/选项 ────────────────────────────────────────
+   <div class="chip">回家</div>
+   <div class="chip on">阅读</div>               激活态：on
+   =================================================================== */
+
+.chip{
+  padding:18px 30px;
+  border:1.5px solid var(--line);
+  font:400 24px/1 var(--font-display);
+  color:var(--fg-dim);
+  letter-spacing:0.04em;
+  text-align:center;
+}
+.chip.on{
+  border-color:var(--accent);color:var(--accent);
+  background:rgba(123,227,255,0.10);
+  box-shadow:inset 0 0 0 1px var(--accent-dim);
+}
+.chip .gly{                                 /* 图标行（可选）*/
+  display:block;
+  font:300 28px/1 var(--font-display);
+  color:var(--accent);
+  margin-bottom:8px;
+}
+
+
+/* ===================================================================
+   §G 按钮 (Button) — 底部确认 / 取消 ────────────────────────────────
+   =================================================================== */
+
+.btn{
+  padding:22px 40px;
+  border:1.5px solid var(--line);
+  font:400 26px/1 var(--font-display);
+  color:var(--fg);
+  letter-spacing:0.06em;
+  text-align:center;
+}
+.btn.go{
+  border-color:var(--accent);color:var(--accent);
+  background:rgba(123,227,255,0.10);
+  box-shadow:inset 0 0 0 1px var(--accent-dim);
+}
+.btn em{                                    /* 图标占位（可选）*/
+  color:var(--accent);font-style:normal;
+  margin-right:14px;font-size:24px;
+}
+
+
+/* ===================================================================
+   §H 语音球 (Voice Orb) — 唯一允许的动效 ──────────────────────────
+   <div class="voice">
+     <div class="orb"></div>
+     <div class="txt"><span class="hint">VOICE · 已唤醒</span>打开 <em>阅读模式</em></div>
+   </div>
+   =================================================================== */
+
+.voice{display:flex;align-items:center;gap:24px}
+.voice .orb{
+  width:64px;height:64px;border-radius:50%;
+  border:2px solid var(--accent);
+  position:relative;flex-shrink:0;
+}
+.voice .orb::after{
+  content:'';position:absolute;inset:14px;
+  border-radius:50%;background:var(--accent);
+  box-shadow:0 0 22px var(--accent);
+  animation:pulse-orb 1.6s ease-in-out infinite;
+}
+@keyframes pulse-orb{
+  0%,100%{opacity:1;transform:scale(1)}
+  50%{opacity:0.5;transform:scale(0.78)}
+}
+.voice .txt{font:400 32px/1.3 var(--font-display);color:var(--fg)}
+.voice .txt .hint{
+  display:block;
+  font:400 20px/1 var(--font-mono);
+  color:var(--muted);
+  letter-spacing:0.26em;text-transform:uppercase;
+  margin-bottom:10px;
+}
+.voice .txt em{color:var(--accent);font-style:normal}
+
+
+/* ===================================================================
+   §I 手势提示 (Gesture Hint) ────────────────────────────────────────
+   <span class="gest"><em>⊙</em>注视</span>
+   =================================================================== */
+
+.gestures{display:flex;gap:14px}
+.gest{
+  padding:14px 20px;
+  border:1px solid var(--line-soft);
+  font:400 20px/1 var(--font-mono);
+  letter-spacing:0.18em;
+  color:var(--muted);text-transform:uppercase;
+}
+.gest em{
+  color:var(--accent);font-style:normal;
+  margin-right:8px;font-size:22px;
+}
+
+
+/* ===================================================================
+   §J AR 空间锚定标记 (Anchor Reticle) ──────────────────────────────
+   允许放置在安全区外，暗示 AR 空间追踪。每屏 0–4 个。
+   =================================================================== */
+
+.anchor{
+  position:absolute;
+  width:30px;height:30px;
+  border:2px solid var(--accent);
+  pointer-events:none;
+}
+.anchor::before,.anchor::after{
+  content:'';position:absolute;background:var(--accent);
+}
+.anchor::before{
+  left:50%;top:-8px;bottom:-8px;width:2px;
+  transform:translateX(-50%);
+}
+.anchor::after{
+  top:50%;left:-8px;right:-8px;height:2px;
+  transform:translateY(-50%);
+}
+
+
+/* ===================================================================
+   §K 关键状态点 (Status Dot) ────────────────────────────────────────
+   单独的状态指示点，用于行内提示。
+   =================================================================== */
+
+.dot{
+  display:inline-block;
+  width:10px;height:10px;border-radius:50%;
+  vertical-align:middle;margin-right:12px;
+}
+.dot.ok{background:var(--ok);box-shadow:0 0 12px var(--ok)}
+.dot.warn{background:var(--warn);box-shadow:0 0 12px var(--warn)}
+.dot.danger{background:var(--danger);box-shadow:0 0 12px var(--danger)}
+.dot.accent{background:var(--accent);box-shadow:0 0 12px var(--accent)}
+
+
+/* ===================================================================
+   §L 设备瓦片 (Tile) — 安防/小卡 ────────────────────────────────────
+   <div class="tile">…</div>          普通
+   <div class="tile warn">…</div>     警告
+   <div class="tile danger">…</div>   危险
+   =================================================================== */
+
+.tile{
+  padding:22px 22px;
+  border:1.5px solid var(--line-soft);
+}
+.tile .nm{font:400 28px/1.1 var(--font-display);color:var(--fg);letter-spacing:-0.005em}
+.tile .st{
+  margin-top:14px;
+  display:inline-flex;align-items:center;gap:12px;
+  font:500 22px/1 var(--font-mono);
+  letter-spacing:0.22em;text-transform:uppercase;
+  color:var(--ok);
+}
+.tile .st::before{
+  content:'';width:10px;height:10px;border-radius:50%;
+  background:var(--ok);box-shadow:0 0 10px var(--ok);
+}
+.tile .sub{
+  margin-top:10px;
+  font:400 20px/1.3 var(--font-mono);
+  color:var(--muted);letter-spacing:0.06em;
+}
+.tile.warn{border-color:rgba(255,209,102,0.5)}
+.tile.warn .st{color:var(--warn)}
+.tile.warn .st::before{background:var(--warn);box-shadow:0 0 10px var(--warn)}
+.tile.danger{border-color:rgba(255,122,122,0.5)}
+.tile.danger .st{color:var(--danger)}
+.tile.danger .st::before{background:var(--danger);box-shadow:0 0 10px var(--danger)}
+
+
+/* ===================================================================
+   §M 仪表盘 (Dial) — 大型环形数据 ──────────────────────────────────
+   外层 .dial 容器：≤ 440 × 440px（适配 main 高 470）
+   SVG viewBox: 0 0 560 560（内部坐标自由放大）
+   中心数值 .num：≤ 168px
+   =================================================================== */
+
+.dial{position:relative;width:440px;height:440px;justify-self:center}
+.dial svg{width:100%;height:100%;display:block}
+.dial .center{
+  position:absolute;left:50%;top:50%;
+  transform:translate(-50%,-50%);
+  text-align:center;
+}
+.dial .center .pre{
+  font:500 20px/1 var(--font-mono);
+  color:var(--accent);
+  letter-spacing:0.34em;text-transform:uppercase;
+}
+.dial .center .num{
+  margin-top:14px;
+  font:100 168px/0.9 var(--font-display);
+  color:var(--fg);letter-spacing:-0.06em;
+  font-variant-numeric:tabular-nums;
+}
+.dial .center .num sup{
+  font-size:48px;color:var(--accent);
+  vertical-align:top;margin-left:8px;font-weight:200;
+}
+
+
+/* ===================================================================
+   §N 时间/英雄数 (Hero Numeric) ────────────────────────────────────
+   屏幕顶部或主区域大数字（如时间、实时功率）。
+   字号 132–168px，字重 100–200，紧字距。
+   =================================================================== */
+
+.hero-num{
+  font:100 168px/0.88 var(--font-display);
+  color:var(--fg);
+  letter-spacing:-0.06em;
+  font-variant-numeric:tabular-nums;
+}
+.hero-num .u{
+  font:300 38px/1 var(--font-mono);
+  color:var(--muted);letter-spacing:0.08em;
+  padding-bottom:18px;margin-left:16px;
+}
+
+
+/* ===================================================================
+   §O Delta 行 — 场景前后预测值变化 ────────────────────────────────
+   <div class="delta-row">
+     <span class="from">180</span><span class="arr">→</span>
+     <span class="to">320</span><span class="u">lux</span>
+   </div>
+   =================================================================== */
+
+.delta-row{display:flex;align-items:baseline;gap:18px}
+.delta-row .from{
+  font:300 42px/1 var(--font-display);
+  color:var(--muted);font-variant-numeric:tabular-nums;
+}
+.delta-row .arr{
+  font:300 38px/1 var(--font-display);
+  color:var(--accent);
+}
+.delta-row .to{
+  font:300 52px/1 var(--font-display);
+  color:var(--fg);font-variant-numeric:tabular-nums;
+}
+.delta-row .u{
+  font:400 24px/1 var(--font-mono);
+  color:var(--muted);
+  letter-spacing:0.06em;margin-left:6px;
+}

@@ -1,0 +1,33 @@
+[Unit]
+Description=OPTIC Home OS · AR HUD kiosk (Chromium)
+After=lightdm.service graphical.target
+Wants=lightdm.service
+
+[Service]
+Type=simple
+User=radxa
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=/var/run/lightdm/root/:0
+ExecStartPre=/bin/sh -c "rm -rf /tmp/optic-hud-profile"
+ExecStartPre=/bin/sh -c "DISPLAY=:0 XAUTHORITY=/var/run/lightdm/root/:0 xsetroot -solid '#000000' || true"
+ExecStartPre=/bin/sh -c "DISPLAY=:0 XAUTHORITY=/var/run/lightdm/root/:0 xset s off -dpms || true"
+ExecStart=/usr/local/chromium/bin/chromium-browser \
+  --kiosk \
+  --no-sandbox \
+  --noerrdialogs \
+  --disable-translate \
+  --disable-infobars \
+  --no-first-run \
+  --start-fullscreen \
+  --disable-pinch \
+  --overscroll-history-navigation=0 \
+  --hide-scrollbars \
+  --default-background-color=000000 \
+  --user-data-dir=/tmp/optic-hud-profile \
+  --use-gl=egl \
+  file:///usr/share/optic-hud/index.html
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical.target

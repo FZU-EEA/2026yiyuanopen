@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>OPTIC Home OS · AR 智能家居 HUD · 竞赛评审</title>
+<style>
+  :root{
+    --bg-0:#04070d;
+    --bg-1:#070c16;
+    --bg-2:#0b1422;
+    --fg:oklch(97% 0.005 240);
+    --fg-dim:oklch(80% 0.012 240);
+    --muted:oklch(58% 0.018 240);
+    --line:rgba(120,200,240,0.18);
+    --line-strong:rgba(120,200,240,0.42);
+    --accent:oklch(84% 0.14 198);
+    --accent-soft:oklch(84% 0.14 198 / 0.18);
+    --warn:oklch(84% 0.15 80);
+    --ok:oklch(80% 0.15 152);
+    --font-display:-apple-system,BlinkMacSystemFont,'SF Pro Display','Inter',system-ui,sans-serif;
+    --font-body:-apple-system,BlinkMacSystemFont,'SF Pro Text','Inter',system-ui,sans-serif;
+    --font-mono:'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg-0);color:var(--fg);font-family:var(--font-body);-webkit-font-smoothing:antialiased}
+  body{min-height:100vh;overflow-x:hidden;
+    background:
+      radial-gradient(ellipse 70% 50% at 20% 0%, rgba(120,200,240,0.06), transparent 60%),
+      radial-gradient(ellipse 60% 50% at 80% 100%, rgba(60,90,140,0.10), transparent 60%),
+      linear-gradient(180deg, var(--bg-0), var(--bg-0));
+  }
+
+  /* faint scanlines */
+  body::before{
+    content:'';position:fixed;inset:0;pointer-events:none;
+    background-image:repeating-linear-gradient(0deg, transparent 0 3px, rgba(120,200,240,0.012) 3px 4px);
+    mix-blend-mode:screen;z-index:0;
+  }
+
+  .container{max-width:1480px;margin:0 auto;padding:48px 56px 80px;position:relative;z-index:1}
+
+  /* === Header bar === */
+  .topbar{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:14px 22px;border:1px solid var(--line);
+    backdrop-filter:blur(14px) saturate(140%);
+    background:rgba(7,12,20,0.55);
+    font:11px/1 var(--font-mono);letter-spacing:0.24em;color:var(--muted);text-transform:uppercase;
+  }
+  .topbar .mark{display:flex;align-items:center;gap:12px;color:var(--fg)}
+  .topbar .mark .dot{width:8px;height:8px;background:var(--accent);box-shadow:0 0 10px var(--accent);border-radius:50%}
+  .topbar .mark .id{color:var(--accent);letter-spacing:0.36em}
+  .topbar .meta{display:flex;gap:18px;align-items:center}
+  .topbar .meta span{display:inline-flex;align-items:center;gap:6px}
+  .topbar .meta b{color:var(--fg);font-weight:normal;font-family:var(--font-mono)}
+
+  /* === Hero === */
+  .hero{
+    margin-top:64px;display:grid;grid-template-columns:1.3fr 1fr;gap:64px;align-items:end;
+  }
+  .hero .eyebrow{font:10px/1 var(--font-mono);letter-spacing:0.42em;color:var(--accent);text-transform:uppercase;margin-bottom:22px}
+  .hero h1{
+    font:200 88px/0.95 var(--font-display);letter-spacing:-0.025em;color:var(--fg);
+  }
+  .hero h1 .em{color:var(--accent);font-weight:300}
+  .hero .lede{margin-top:28px;color:var(--fg-dim);font-size:18px;line-height:1.55;max-width:46ch;letter-spacing:0.005em}
+  .hero .lede strong{color:var(--fg);font-weight:600}
+
+  .hero-side{padding-bottom:6px}
+  .hero-side .kv{
+    display:grid;grid-template-columns:120px 1fr;gap:18px;
+    padding:14px 0;border-bottom:1px solid rgba(120,200,240,0.08);
+    font:13px/1.5 var(--font-body);
+  }
+  .hero-side .kv:first-child{border-top:1px solid rgba(120,200,240,0.08)}
+  .hero-side .kv .k{font:10px/1 var(--font-mono);letter-spacing:0.28em;color:var(--muted);text-transform:uppercase;padding-top:4px}
+  .hero-side .kv .v{color:var(--fg);letter-spacing:0.005em}
+  .hero-side .kv .v em{color:var(--accent);font-style:normal;font-family:var(--font-mono);font-size:12px;letter-spacing:0.06em;margin-left:6px}
+
+  /* === Pillars === */
+  .pillars{
+    margin-top:96px;display:grid;grid-template-columns:repeat(4,1fr);gap:18px;
+  }
+  .pillar{
+    padding:24px 24px 28px;
+    border:1px solid var(--line);
+    background:rgba(7,12,20,0.5);
+    backdrop-filter:blur(14px) saturate(140%);
+    position:relative;
+  }
+  .pillar::before{
+    content:'';position:absolute;left:-1px;top:-1px;width:18px;height:18px;
+    border-left:1.5px solid var(--accent);border-top:1.5px solid var(--accent);
+  }
+  .pillar .num{font:10px/1 var(--font-mono);color:var(--accent);letter-spacing:0.32em;margin-bottom:14px}
+  .pillar h3{font:500 17px/1.3 var(--font-display);color:var(--fg);letter-spacing:0.005em;margin-bottom:10px}
+  .pillar p{font:13px/1.55 var(--font-body);color:var(--fg-dim);letter-spacing:0.005em}
+  .pillar .tags{
+    margin-top:14px;display:flex;flex-wrap:wrap;gap:6px;
+  }
+  .pillar .tag{
+    padding:4px 9px;border:1px solid var(--line);
+    font:9px/1 var(--font-mono);letter-spacing:0.18em;text-transform:uppercase;color:var(--muted);
+  }
+
+  /* === Screens section === */
+  .section-head{
+    margin-top:128px;display:flex;justify-content:space-between;align-items:flex-end;
+    padding-bottom:24px;border-bottom:1px solid var(--line);
+  }
+  .section-head .l .eyebrow{font:10px/1 var(--font-mono);letter-spacing:0.42em;color:var(--accent);text-transform:uppercase;margin-bottom:14px}
+  .section-head .l h2{font:300 44px/1 var(--font-display);color:var(--fg);letter-spacing:-0.01em}
+  .section-head .r{
+    display:flex;gap:18px;align-items:center;
+    font:11px/1 var(--font-mono);letter-spacing:0.18em;color:var(--muted);text-transform:uppercase;
+  }
+  .section-head .r b{color:var(--fg);font-weight:normal;font-family:var(--font-display);font-size:14px}
+
+  .screens{margin-top:36px;display:flex;flex-direction:column;gap:80px}
+  .screen{
+    display:grid;grid-template-columns:1fr 1.4fr;gap:48px;align-items:start;
+  }
+  .screen.flip{grid-template-columns:1.4fr 1fr}
+  .screen.flip .info{order:2}
+  .screen.flip .frame-wrap{order:1}
+
+  .screen .info{padding-top:18px}
+  .screen .info .num{
+    font:300 56px/1 var(--font-display);color:var(--accent);letter-spacing:-0.02em;
+    font-variant-numeric:tabular-nums;
+  }
+  .screen .info .meta{
+    margin-top:14px;font:10px/1 var(--font-mono);color:var(--muted);letter-spacing:0.32em;text-transform:uppercase;
+  }
+  .screen .info h3{
+    margin-top:16px;font:300 36px/1.05 var(--font-display);color:var(--fg);letter-spacing:-0.01em;
+  }
+  .screen .info .desc{margin-top:18px;color:var(--fg-dim);font-size:15px;line-height:1.6;letter-spacing:0.005em;max-width:46ch}
+  .screen .info .points{margin-top:24px}
+  .screen .info .points .pt{
+    display:grid;grid-template-columns:22px 1fr;gap:12px;
+    padding:9px 0;border-bottom:1px solid rgba(120,200,240,0.08);
+    font:13px/1.5 var(--font-body);color:var(--fg-dim);align-items:baseline;
+  }
+  .screen .info .points .pt:last-child{border-bottom:none}
+  .screen .info .points .pt b{color:var(--accent);font-weight:normal;font-family:var(--font-mono);font-size:11px;letter-spacing:0.04em}
+  .screen .info .points .pt em{color:var(--fg);font-style:normal;font-family:var(--font-mono);font-size:12px;letter-spacing:0.04em}
+  .screen .info .open{
+    margin-top:24px;display:inline-flex;align-items:center;gap:10px;
+    padding:11px 18px;border:1px solid var(--line-strong);
+    background:var(--accent-soft);color:var(--accent);
+    font:10px/1 var(--font-mono);letter-spacing:0.32em;text-transform:uppercase;
+    text-decoration:none;
+  }
+  .screen .info .open:hover{background:rgba(120,200,240,0.28)}
+  .screen .info .open .arr{font-size:12px}
+
+  /* === iframe scaled preview === */
+  .frame-wrap{
+    position:relative;width:100%;aspect-ratio:16/9;
+    border:1px solid var(--line);
+    background:#000;
+    overflow:hidden;
+  }
+  .frame-wrap::before{
+    content:'';position:absolute;left:-1px;top:-1px;width:22px;height:22px;
+    border-left:1.5px solid var(--accent);border-top:1.5px solid var(--accent);z-index:2;pointer-events:none;
+  }
+  .frame-wrap::after{
+    content:'';position:absolute;right:-1px;bottom:-1px;width:22px;height:22px;
+    border-right:1.5px solid var(--accent);border-bottom:1.5px solid var(--accent);z-index:2;pointer-events:none;
+  }
+  .frame-wrap iframe{
+    position:absolute;left:0;top:0;width:100%;height:100%;border:0;display:block;
+  }
+  .frame-label{
+    position:absolute;top:14px;right:14px;z-index:3;
+    padding:5px 10px;background:rgba(7,12,20,0.7);border:1px solid var(--line);
+    font:9px/1 var(--font-mono);letter-spacing:0.28em;color:var(--accent);text-transform:uppercase;
+    backdrop-filter:blur(6px);
+  }
+  .frame-fov{
+    position:absolute;left:14px;bottom:14px;z-index:3;
+    padding:5px 10px;background:rgba(7,12,20,0.7);border:1px solid var(--line);
+    font:9px/1 var(--font-mono);letter-spacing:0.18em;color:var(--muted);
+    backdrop-filter:blur(6px);
+  }
+
+  /* === Tech section === */
+  .tech{
+    margin-top:128px;padding:48px;
+    border:1px solid var(--line);background:rgba(7,12,20,0.45);
+    backdrop-filter:blur(14px) saturate(140%);
+    display:grid;grid-template-columns:1fr 1fr 1fr;gap:48px;
+  }
+  .tech .col h4{font:10px/1 var(--font-mono);color:var(--accent);letter-spacing:0.32em;text-transform:uppercase;margin-bottom:18px}
+  .tech .col .item{
+    padding:11px 0;border-bottom:1px solid rgba(120,200,240,0.08);
+    font:13px/1.5 var(--font-body);color:var(--fg-dim);
+    display:grid;grid-template-columns:1fr auto;gap:12px;align-items:baseline;
+  }
+  .tech .col .item:last-child{border-bottom:none}
+  .tech .col .item b{color:var(--fg);font-weight:500}
+  .tech .col .item .v{font:11px/1 var(--font-mono);color:var(--accent);letter-spacing:0.06em}
+  .tech .col .note{margin-top:14px;font:11px/1.6 var(--font-mono);color:var(--muted);letter-spacing:0.04em}
+
+  /* === Footer === */
+  footer{
+    margin-top:120px;padding-top:32px;border-top:1px solid var(--line);
+    display:flex;justify-content:space-between;align-items:center;
+    font:10px/1.5 var(--font-mono);letter-spacing:0.22em;color:var(--muted);text-transform:uppercase;
+  }
+  footer b{color:var(--accent);font-weight:normal;letter-spacing:0.32em}
+
+  @media (max-width:1100px){
+    .hero{grid-template-columns:1fr;gap:36px}
+    .hero h1{font-size:64px}
+    .pillars{grid-template-columns:1fr 1fr}
+    .screen, .screen.flip{grid-template-columns:1fr}
+    .screen.flip .info{order:1}
+    .screen.flip .frame-wrap{order:2}
+    .tech{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="topbar">
+    <div class="mark"><span class="dot"></span><span class="id">OPTIC</span><span>// HOME OS 2.4.1</span></div>
+    <div class="meta">
+      <span>嵌入式系统设计赛 · 评审版</span>
+      <span>提交 · <b>2026.05.25</b></span>
+      <span>团队 · <b>03</b></span>
+      <span>类别 · <b>HCI / IoT</b></span>
+    </div>
+  </div>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div>
+      <div class="eyebrow">AR · 智能家居控制系统</div>
+      <h1>抬眼即家。<br/>
+        <span class="em">注视、捏合、说话 —</span><br/>
+        无需掏出手机。
+      </h1>
+      <p class="lede">
+        OPTIC 是一套面向 AR 眼镜的智能家居 HUD。它把家中 <strong>64 台设备</strong>、4 类协议、6 路传感器，
+        以及 ARM-A55 网关上的边缘推理，全部投射在你正在看的真实空间上。
+        本设计针对 <strong>嵌入式系统设计赛</strong> 验收，演示从主控视图到设备级闭环的完整交互。
+      </p>
+    </div>
+
+    <div class="hero-side">
+      <div class="kv"><div class="k">FOV</div><div class="v">52° 对角 · 1920 × 1080 <em>per eye</em></div></div>
+      <div class="kv"><div class="k">网关</div><div class="v">ARM Cortex-A55 · 2GB RAM <em>HUB-01</em></div></div>
+      <div class="kv"><div class="k">协议</div><div class="v">Matter 1.3 · Thread 1.4 · Zigbee 3 · BLE 5.3</div></div>
+      <div class="kv"><div class="k">边缘推理</div><div class="v">YOLO-edge v8n · 3.2 ms 平均 RTT</div></div>
+      <div class="kv"><div class="k">交互</div><div class="v">眼动注视 · 手势捏合 · 语音唤醒</div></div>
+      <div class="kv"><div class="k">演示设备</div><div class="v">64 设备 · 5 房间 · 4 摄像头 <em>LIVE</em></div></div>
+    </div>
+  </section>
+
+  <!-- Pillars -->
+  <section class="pillars">
+    <div class="pillar">
+      <div class="num">01 · 视觉层</div>
+      <h3>透视友好的暗色 HUD</h3>
+      <p>AR 透视显示对深色 UI 友好。OPTIC 采用近黑面板 + 单一青蓝主色，使 UI 自然贴合真实场景，避免破坏注意力。</p>
+      <div class="tags"><span class="tag">OLED-friendly</span><span class="tag">single-accent</span><span class="tag">glass blur</span></div>
+    </div>
+    <div class="pillar">
+      <div class="num">02 · 空间锚定</div>
+      <h3>设备贴着物理位置浮现</h3>
+      <p>每张设备卡通过虚线锚点绑定真实物体——主灯锚于天花、空调锚于墙面、植物锚于角落。用户视线触发即激活。</p>
+      <div class="tags"><span class="tag">SLAM anchor</span><span class="tag">leader-line</span><span class="tag">gaze trigger</span></div>
+    </div>
+    <div class="pillar">
+      <div class="num">03 · 边缘计算</div>
+      <h3>本地决策、毫秒级响应</h3>
+      <p>所有命令由网关上的 RTOS 调度，平均 3.2 ms 回环。摄像头视频流不出户：人脸识别、异常检测全部 on-device。</p>
+      <div class="tags"><span class="tag">RTOS</span><span class="tag">on-device ML</span><span class="tag">privacy first</span></div>
+    </div>
+    <div class="pillar">
+      <div class="num">04 · 嵌入式协议栈</div>
+      <h3>Matter 主干 · 多协议透明桥接</h3>
+      <p>Thread 网状负责传感器与灯具，Zigbee 兼容遗留设备，BLE 用于穿戴。Matter 1.3 统一抽象层。</p>
+      <div class="tags"><span class="tag">Matter 1.3</span><span class="tag">Thread 1.4</span><span class="tag">Zigbee 3</span></div>
+    </div>
+  </section>
+
+  <!-- Section head -->
+  <div class="section-head">
+    <div class="l">
+      <div class="eyebrow">SCREENS · 4 VIEWS</div>
+      <h2>抬头即可控制全屋</h2>
+    </div>
+    <div class="r">
+      <span>设计画布 · <b>1920 × 1080</b></span>
+      <span>缩放 · 自适应</span>
+      <span>样张数 · <b>4</b></span>
+    </div>
+  </div>
+
+  <!-- Screens -->
+  <section class="screens">
+
+    <article class="screen">
+      <div class="info">
+        <div class="num">01</div>
+        <div class="meta">MAIN HUD · 客厅主视图</div>
+        <h3>主控屏幕</h3>
+        <p class="desc">
+          走进客厅，64 台设备的状态以浮动卡片形式贴着对应物体出现。注视哪个设备，它就被高亮、显示控制选项。
+          左侧实时传感数据，右侧网关与协议拓扑——把嵌入式系统的"看不见的部分"也呈现给用户与评审。
+        </p>
+        <div class="points">
+          <div class="pt"><b>01</b><div>6 张浮动设备卡 · 灯/空调/电视/窗帘/音响/绿植，全部带 <em>Matter ID</em> 与 <em>协议标签</em></div></div>
+          <div class="pt"><b>02</b><div>6 路传感器 LIVE · 温/湿/CO₂/PM2.5/照度/噪声，<em>0.5 Hz</em> 推送</div></div>
+          <div class="pt"><b>03</b><div>右侧网关拓扑 · ARM-A55 · 在线 <em>64/66</em> · 边缘 RTT <em>3.2ms</em></div></div>
+          <div class="pt"><b>04</b><div>注视中心十字 + 当前焦点设备标签 + 6 场景快速切换</div></div>
+        </div>
+        <a class="open" href="screens/hud-main.html" target="_blank">打开样张 <span class="arr">→</span></a>
+      </div>
+      <div class="frame-wrap">
+        <span class="frame-label">SCREEN · MAIN HUD</span>
+        <span class="frame-fov">FOV 52° · 1920×1080</span>
+        <iframe src="screens/hud-main.html" title="Main HUD" loading="lazy"></iframe>
+      </div>
+    </article>
+
+    <article class="screen flip">
+      <div class="info">
+        <div class="num">02</div>
+        <div class="meta">SCENE · 情景切换</div>
+        <h3>场景控制</h3>
+        <p class="desc">
+          六场景径向选择器悬浮在视野中央。注视 0.6 秒触发预览，捏合手势确认。
+          左侧实时预测环境变化（光、温、声），右侧逐条列出本次切换的设备动作队列与每条的执行延迟——
+          让用户对"接下来 2.4 秒会发生什么"心中有数。
+        </p>
+        <div class="points">
+          <div class="pt"><b>01</b><div>6 场景 · 回家/阅读/影院/睡眠/会客/离家，每个标注 <em>设备数</em></div></div>
+          <div class="pt"><b>02</b><div>左侧 5 维预测 · 照度/色温/温度/声音/能耗，给出 <em>before → after</em></div></div>
+          <div class="pt"><b>03</b><div>右侧 5 条执行队列 · 步骤 / 设备 / 增量 / 延迟，总耗时 <em>2.34s</em></div></div>
+          <div class="pt"><b>04</b><div>底部三种交互：注视 · 捏合 · 语音，识别置信度 <em>99.4%</em></div></div>
+        </div>
+        <a class="open" href="screens/scene-control.html" target="_blank">打开样张 <span class="arr">→</span></a>
+      </div>
+      <div class="frame-wrap">
+        <span class="frame-label">SCREEN · SCENE</span>
+        <span class="frame-fov">FOV 52° · 1920×1080</span>
+        <iframe src="screens/scene-control.html" title="Scene Control" loading="lazy"></iframe>
+      </div>
+    </article>
+
+    <article class="screen">
+      <div class="info">
+        <div class="num">03</div>
+        <div class="meta">DEVICE · 空调深度视图</div>
+        <h3>设备级闭环</h3>
+        <p class="desc">
+          以变频空调为例展示一台设备的完整画像：温度刻度盘、子系统链路（压缩机 → 蒸发盘 → 步进电机 → 滤网传感）、
+          24 小时能耗曲线与自动化日程。底部异常诊断给出可操作建议——这是嵌入式系统"实时可观测"的体现。
+        </p>
+        <div class="points">
+          <div class="pt"><b>01</b><div>温控刻度盘 · 设定 <em>26°C</em>、实测 <em>26.4°C</em>、压缩机载荷 <em>38%</em></div></div>
+          <div class="pt"><b>02</b><div>4 段子系统链路 · 含 <em>ESP32-S3</em> 主控、<em>28BYJ-48</em> 步进电机、滤网寿命 218/1000h</div></div>
+          <div class="pt"><b>03</b><div>24h 能耗对比 · 今日 <em>4.62 kWh</em> · 较昨日 <em>−18.4%</em></div></div>
+          <div class="pt"><b>04</b><div>4 条自动化日程 + 异常诊断 · 滤网积尘 <em>62%</em></div></div>
+        </div>
+        <a class="open" href="screens/device-detail.html" target="_blank">打开样张 <span class="arr">→</span></a>
+      </div>
+      <div class="frame-wrap">
+        <span class="frame-label">SCREEN · DEVICE</span>
+        <span class="frame-fov">FOV 52° · 1920×1080</span>
+        <iframe src="screens/device-detail.html" title="Device Detail" loading="lazy"></iframe>
+      </div>
+    </article>
+
+    <article class="screen flip">
+      <div class="info">
+        <div class="num">04</div>
+        <div class="meta">OVERVIEW · 能源 / 安防</div>
+        <h3>家庭运营仪表板</h3>
+        <p class="desc">
+          一屏看完整个家的能耗与安全。实时功率与 24h 负载/光伏曲线、设备级负载排名、8 块门窗摄像头状态、
+          以及一个连接 24h 的事件时间轴——把"嵌入式系统在后台都做了什么"完整可视化。
+        </p>
+        <div class="points">
+          <div class="pt"><b>01</b><div>总功率 <em>2.84 kW</em> · 光伏 <em>+1.62 kW</em> · 电网 <em>1.22 kW</em> 的三段流图</div></div>
+          <div class="pt"><b>02</b><div>设备负载 Top 8 · 空调/热水器/冰箱/灯/音响…，剩余 56 台合计 <em>0.63 kW</em></div></div>
+          <div class="pt"><b>03</b><div>8 块安防 · 门锁/窗磁/摄像头/烟雾，<em>1</em> 异常待修</div></div>
+          <div class="pt"><b>04</b><div>事件时间轴 · 24h · 含 <em>YOLO-edge</em> 检测、OTA 升级、信号失联</div></div>
+        </div>
+        <a class="open" href="screens/energy-security.html" target="_blank">打开样张 <span class="arr">→</span></a>
+      </div>
+      <div class="frame-wrap">
+        <span class="frame-label">SCREEN · OVERVIEW</span>
+        <span class="frame-fov">FOV 52° · 1920×1080</span>
+        <iframe src="screens/energy-security.html" title="Energy & Security" loading="lazy"></iframe>
+      </div>
+    </article>
+
+  </section>
+
+  <!-- Tech -->
+  <section class="tech">
+    <div class="col">
+      <h4>硬件平台</h4>
+      <div class="item"><b>AR 主机</b><span class="v">Bird Bath · 1920×1080</span></div>
+      <div class="item"><b>IMU + 眼动</b><span class="v">BMI270 · Tobii-class</span></div>
+      <div class="item"><b>手势相机</b><span class="v">2× 全局快门 · 120fps</span></div>
+      <div class="item"><b>家庭网关</b><span class="v">RK3566 · Cortex-A55 ×4</span></div>
+      <div class="item"><b>边缘存储</b><span class="v">32 GB eMMC + 256 GB SSD</span></div>
+      <p class="note">主机与网关分离 · 视频流不出户 · 通过 802.11ax 与 Thread 同时上行</p>
+    </div>
+    <div class="col">
+      <h4>软件栈</h4>
+      <div class="item"><b>HUD 渲染</b><span class="v">OpenGL ES 3.2 · 90 fps</span></div>
+      <div class="item"><b>RTOS</b><span class="v">FreeRTOS · ≤1 ms tick</span></div>
+      <div class="item"><b>设备抽象</b><span class="v">Matter 1.3 SDK</span></div>
+      <div class="item"><b>消息总线</b><span class="v">MQTT 5 + Protobuf</span></div>
+      <div class="item"><b>边缘推理</b><span class="v">ONNX Runtime · NPU 加速</span></div>
+      <p class="note">所有 ML 任务 on-device 完成 · 控制平均回环 RTT 3.2 ms</p>
+    </div>
+    <div class="col">
+      <h4>评分要点</h4>
+      <div class="item"><b>响应延迟</b><span class="v">≤ 5 ms</span></div>
+      <div class="item"><b>协议互联</b><span class="v">4 类 · 64 节点</span></div>
+      <div class="item"><b>能耗管理</b><span class="v">峰谷感知 + 光伏调度</span></div>
+      <div class="item"><b>异常自诊断</b><span class="v">设备级 + 系统级</span></div>
+      <div class="item"><b>隐私安全</b><span class="v">本地 ML · TLS 1.3</span></div>
+      <p class="note">所有数据为演示场景 · 由模拟器与 1 台实物网关在评审现场实时生成</p>
+    </div>
+  </section>
+
+  <footer>
+    <div>OPTIC · HOME OS 2.4.1 · <b>嵌入式系统设计赛</b></div>
+    <div>EDGE 3.2 ms · 64 / 66 · MATTER 1.3</div>
+    <div>© 2026 · 演示版</div>
+  </footer>
+
+</div>
+</body>
+</html>

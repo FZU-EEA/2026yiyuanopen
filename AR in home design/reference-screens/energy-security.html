@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1920,initial-scale=1" />
+<title>OPTIC HUD · 能源与安防</title>
+<style>
+  :root{
+    --fg:#ffffff;
+    --fg-dim:rgba(255,255,255,0.80);
+    --muted:rgba(255,255,255,0.46);
+    --line:rgba(140,220,255,0.34);
+    --line-soft:rgba(140,220,255,0.16);
+    --accent:#7be3ff;
+    --accent-dim:rgba(123,227,255,0.55);
+    --ok:#7df5b4;
+    --warn:#ffd166;
+    --danger:#ff7a7a;
+    --font-display:-apple-system,BlinkMacSystemFont,'SF Pro Display','Inter',system-ui,sans-serif;
+    --font-mono:'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;width:100%;background:#000;color:var(--fg);font-family:var(--font-display);overflow:hidden;-webkit-font-smoothing:antialiased}
+  .stage{position:fixed;left:0;top:0;width:1920px;height:1080px;transform-origin:top left;overflow:hidden;background:#000}
+
+  .safe{position:absolute;left:200px;top:120px;right:200px;bottom:120px}
+
+  /* TOP */
+  .top{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start}
+  .top .eyebrow{font:500 22px/1 var(--font-mono);color:var(--accent);letter-spacing:0.36em;text-transform:uppercase}
+  .top h1{margin-top:14px;font:200 76px/1 var(--font-display);color:var(--fg);letter-spacing:-0.03em}
+  .top .right{display:flex;gap:14px;padding-top:6px}
+  .top .right .pill{
+    padding:14px 24px;border:1.5px solid var(--line);
+    font:400 22px/1 var(--font-mono);letter-spacing:0.22em;color:var(--fg-dim);text-transform:uppercase;
+  }
+  .top .right .pill.ok{border-color:var(--ok);color:var(--ok)}
+  .top .right .pill.ok::before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 12px var(--ok);margin-right:12px;vertical-align:middle}
+
+  /* MAIN grid */
+  .main{
+    position:absolute;left:0;right:0;top:190px;bottom:170px;
+    display:grid;grid-template-columns:1.1fr 1fr;grid-template-rows:1fr;gap:36px;
+  }
+
+  /* === LEFT: huge power reading === */
+  .power{
+    border:1.5px solid var(--line);
+    padding:28px 32px 26px;
+    display:flex;flex-direction:column;
+    position:relative;
+  }
+  .power::before,.power::after{
+    content:'';position:absolute;width:18px;height:18px;
+    border-color:var(--accent);border-style:solid;border-width:2px;
+  }
+  .power::before{top:-2px;left:-2px;border-right:0;border-bottom:0}
+  .power::after{bottom:-2px;right:-2px;border-left:0;border-top:0}
+
+  .power .lab{font:500 24px/1 var(--font-mono);color:var(--accent);letter-spacing:0.36em;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
+  .power .lab .live{font-size:20px;color:var(--ok);display:flex;align-items:center;gap:12px}
+  .power .lab .live::before{content:'';width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 12px var(--ok);animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.45}}
+
+  .power .big{margin-top:18px;display:flex;align-items:baseline;gap:16px}
+  .power .big .n{font:100 168px/0.88 var(--font-display);color:var(--fg);letter-spacing:-0.06em;font-variant-numeric:tabular-nums}
+  .power .big .u{font:300 38px/1 var(--font-mono);color:var(--muted);letter-spacing:0.08em;padding-bottom:18px}
+
+  .power .delta{margin-top:6px;font:400 26px/1.3 var(--font-display);color:var(--ok)}
+  .power .delta em{font-style:normal;font-size:30px;font-weight:300}
+
+  .power .flow{
+    margin-top:auto;padding-top:22px;border-top:1.5px solid var(--line);
+    display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;align-items:end;
+  }
+  .power .flow .src .lab{font:500 20px/1 var(--font-mono);color:var(--muted);letter-spacing:0.26em;text-transform:uppercase;display:block}
+  .power .flow .src .v{margin-top:12px;font:300 48px/1 var(--font-display);color:var(--fg);letter-spacing:-0.02em}
+  .power .flow .src .v sub{font-size:22px;color:var(--muted);font-weight:400;font-family:var(--font-mono);margin-left:6px;letter-spacing:0.06em}
+  .power .flow .src.ok .v{color:var(--ok)}
+  .power .flow .src.acc .v{color:var(--accent)}
+
+  /* === RIGHT: security tiles (4 tiles in 2x2) + events === */
+  .right-col{display:flex;flex-direction:column;gap:36px}
+
+  .sec{
+    border:1.5px solid var(--line);
+    padding:28px 30px 24px;
+    flex:1;
+    position:relative;
+  }
+  .sec::before,.sec::after{
+    content:'';position:absolute;width:18px;height:18px;
+    border-color:var(--accent);border-style:solid;border-width:2px;
+  }
+  .sec::before{top:-2px;left:-2px;border-right:0;border-bottom:0}
+  .sec::after{bottom:-2px;right:-2px;border-left:0;border-top:0}
+
+  .sec .lab{font:500 24px/1 var(--font-mono);color:var(--accent);letter-spacing:0.36em;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
+  .sec .lab .meta{color:var(--muted);font-size:20px;letter-spacing:0.22em}
+  .sec .tiles{
+    margin-top:24px;
+    display:grid;grid-template-columns:1fr 1fr;gap:14px;
+  }
+  .tile{
+    padding:22px 22px;border:1.5px solid var(--line-soft);
+  }
+  .tile .nm{font:400 28px/1.1 var(--font-display);color:var(--fg);letter-spacing:-0.005em}
+  .tile .st{
+    margin-top:14px;
+    display:inline-flex;align-items:center;gap:12px;
+    font:500 22px/1 var(--font-mono);letter-spacing:0.22em;text-transform:uppercase;color:var(--ok);
+  }
+  .tile .st::before{content:'';width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok)}
+  .tile.warn{border-color:rgba(255,209,102,0.5)}
+  .tile.warn .st{color:var(--warn)}
+  .tile.warn .st::before{background:var(--warn);box-shadow:0 0 10px var(--warn)}
+  .tile.danger{border-color:rgba(255,122,122,0.5)}
+  .tile.danger .st{color:var(--danger)}
+  .tile.danger .st::before{background:var(--danger);box-shadow:0 0 10px var(--danger)}
+  .tile .sub{margin-top:10px;font:400 20px/1.3 var(--font-mono);color:var(--muted);letter-spacing:0.06em}
+
+  /* BOTTOM: recent events */
+  .bot{
+    position:absolute;left:0;right:0;bottom:0;
+    border-top:1.5px solid var(--line);
+    padding-top:28px;
+    display:grid;grid-template-columns:auto 1fr 1fr 1fr;gap:48px;align-items:center;
+  }
+  .bot .lab{font:500 22px/1 var(--font-mono);color:var(--accent);letter-spacing:0.36em;text-transform:uppercase}
+  .bot .ev{
+    display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:baseline;
+  }
+  .bot .ev .t{font:300 36px/1 var(--font-display);color:var(--accent);letter-spacing:-0.01em;font-variant-numeric:tabular-nums}
+  .bot .ev .txt{font:400 22px/1.3 var(--font-display);color:var(--fg)}
+  .bot .ev .txt em{color:var(--accent);font-style:normal;font-family:var(--font-mono)}
+  .bot .ev .txt strong{color:var(--warn);font-weight:normal}
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="safe">
+
+    <!-- TOP -->
+    <div class="top">
+      <div>
+        <div class="eyebrow">OVERVIEW · 21:47</div>
+        <h1>能源 与 安防</h1>
+      </div>
+      <div class="right">
+        <div class="pill ok">系统安全</div>
+        <div class="pill">EDGE 3.2 ms</div>
+      </div>
+    </div>
+
+    <!-- MAIN -->
+    <div class="main">
+
+      <!-- LEFT: power -->
+      <div class="power">
+        <div class="lab">
+          <span>实时功率</span>
+          <span class="live">LIVE · 0.5 Hz</span>
+        </div>
+        <div class="big">
+          <span class="n">2.84</span>
+          <span class="u">kW</span>
+        </div>
+        <div class="delta"><em>↓ 18%</em>  较昨日同时段</div>
+
+        <div class="flow">
+          <div class="src ok">
+            <span class="lab">屋顶光伏</span>
+            <div class="v">+1.62<sub>kW</sub></div>
+          </div>
+          <div class="src acc">
+            <span class="lab">家庭负载</span>
+            <div class="v">2.84<sub>kW</sub></div>
+          </div>
+          <div class="src">
+            <span class="lab">电网补给</span>
+            <div class="v">1.22<sub>kW</sub></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: security tiles -->
+      <div class="right-col">
+        <div class="sec">
+          <div class="lab">
+            <span>安防</span>
+            <span class="meta">11 传感 · 4 摄像头</span>
+          </div>
+          <div class="tiles">
+            <div class="tile">
+              <div class="nm">入户门</div>
+              <div class="st">已锁</div>
+              <div class="sub">22:14 关闭</div>
+            </div>
+            <div class="tile warn">
+              <div class="nm">客厅东窗</div>
+              <div class="st">通风开</div>
+              <div class="sub">开 30° · 风 1.2 m/s</div>
+            </div>
+            <div class="tile">
+              <div class="nm">前廊摄像</div>
+              <div class="st">录制中</div>
+              <div class="sub">1080p · 缓存 14h</div>
+            </div>
+            <div class="tile danger">
+              <div class="nm">车库照明</div>
+              <div class="st">离线</div>
+              <div class="sub">Zigbee · 失联 11m</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- BOTTOM: recent events -->
+    <div class="bot">
+      <div class="lab">最近事件</div>
+      <div class="ev">
+        <div class="t">21:42</div>
+        <div class="txt">客厅东窗 <strong>开 30°</strong></div>
+      </div>
+      <div class="ev">
+        <div class="t">21:38</div>
+        <div class="txt">空调 <em>26°C ECO</em> 就位</div>
+      </div>
+      <div class="ev">
+        <div class="t">19:14</div>
+        <div class="txt">前廊检测人脸 · 已忽略</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  (function(){
+    var stage=document.getElementById('stage');
+    function fit(){
+      var s=Math.min(window.innerWidth/1920, window.innerHeight/1080);
+      var tx=(window.innerWidth-1920*s)/2, ty=(window.innerHeight-1080*s)/2;
+      stage.style.transform='translate('+tx+'px,'+ty+'px) scale('+s+')';
+    }
+    window.addEventListener('resize',fit); fit();
+  })();
+</script>
+</body>
+</html>

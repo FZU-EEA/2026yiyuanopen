@@ -1,0 +1,66 @@
+/* =====================================================================
+   OPTIC AR HUD · 设计令牌 (Design Tokens) v1.0
+   ---------------------------------------------------------------------
+   这是所有 AR 屏共享的 CSS 变量与基础重置。
+   每个 screens/*.html 必须将下列内容内联到 <style> 块中 (不允许 @import).
+   ===================================================================== */
+
+:root{
+  /* ---------- 前景色（白阶）---------- */
+  --fg:        #ffffff;                       /* 主要前景 — 用于主数值、屏幕标题、卡片名称 */
+  --fg-dim:    rgba(255,255,255,0.80);        /* 次要文字 — 描述、副标题 */
+  --muted:     rgba(255,255,255,0.46);        /* 辅助 — 标签、单位、metadata */
+
+  /* ---------- 描边色（青蓝阶）---------- */
+  --line:      rgba(140,220,255,0.34);        /* 主描边 1.5px */
+  --line-soft: rgba(140,220,255,0.16);        /* 弱描边 1px */
+
+  /* ---------- 主强调色（唯一）---------- */
+  --accent:    #7be3ff;                       /* 唯一主强调 — 激活态/关键数据/品牌符号 */
+  --accent-dim:rgba(123,227,255,0.55);        /* 强调淡 — glow / 内阴影 */
+
+  /* ---------- 状态色（仅在语义下使用）---------- */
+  --ok:        #7df5b4;                       /* 正常/在线/已锁 */
+  --warn:      #ffd166;                       /* 警告/低优先 */
+  --danger:    #ff7a7a;                       /* 危险/离线/失联 */
+
+  /* ---------- 字体栈 ---------- */
+  --font-display:-apple-system,BlinkMacSystemFont,'SF Pro Display','Inter',system-ui,sans-serif;
+  --font-mono:'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+
+  /* ---------- 几何常量 ---------- */
+  --safe-pad-x: 200px;                        /* 安全区左右内边距 */
+  --safe-pad-y: 120px;                        /* 安全区上下内边距 */
+  --gap-tight:  14px;                         /* 相邻同类元素 */
+  --gap-std:    24px;                         /* 元素内部分组 */
+  --gap-cluster:36px;                         /* 独立 UI 集群之间 */
+  --gap-large:  48px;                         /* 大区块之间 */
+}
+
+/* ---------- 全局重置（强制）---------- */
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{
+  height:100%;width:100%;
+  background:#000;color:var(--fg);
+  font-family:var(--font-display);
+  overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ---------- 画布与安全区（强制结构）---------- */
+.stage{
+  position:fixed;left:0;top:0;
+  width:1920px;height:1080px;
+  transform-origin:top left;
+  overflow:hidden;
+  background:#000;
+}
+.safe{
+  position:absolute;
+  left:200px;top:120px;right:200px;bottom:120px;
+}
+
+/* ---------- 三段式纵向网格（参考用，请直接 absolute 锚定）---------- */
+/* Header  y ∈ [0, 140]    */
+/* Main    y ∈ [180, 690]  */
+/* Footer  y ∈ [740, 840]  */
