@@ -63,3 +63,13 @@ def apply_wifi(ssid: str, psk: str, timeout_s: int = 30) -> Iterator[dict]:
     except subprocess.CalledProcessError:
         ip = ""
     yield {"state": "connected", "ssid": ssid, "ip": ip}
+
+
+def write_mqtt_conf(broker: str, port: int, user: str | None = None, password: str | None = None) -> None:
+    cfg = {"broker": f"{broker}:{port}", "client_id": "a7z-optic"}
+    if user:
+        cfg["username"] = user
+    if password:
+        cfg["password"] = password
+    pathlib.Path(MQTT_CONF).write_text(json.dumps(cfg, indent=2))
+    subprocess.run(["systemctl", "restart", "optic-mqtt"], check=False)

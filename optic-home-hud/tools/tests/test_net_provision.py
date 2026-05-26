@@ -34,3 +34,22 @@ def test_apply_wifi_auth_failed():
         progress = list(net_provision.apply_wifi("HomeWifi", "wrong"))
     assert progress[-1]["state"] == "failed"
     assert progress[-1]["error"]["code"] == "auth_failed"
+
+import json, tempfile
+def test_write_mqtt_conf_writes_json(tmp_path):
+    target = tmp_path / "conf.json"
+    with patch.object(net_provision, "MQTT_CONF", str(target)), \
+         patch("subprocess.run", return_value=MagicMock(returncode=0)):
+        net_provision.write_mqtt_conf("192.168.3.200", 1883)
+    data = json.loads(target.read_text())
+    assert data["broker"] == "192.168.3.200:1883"
+    assert data["client_id"] == "a7z-optic"
+
+def test_write_mqtt_conf_with_auth(tmp_path):
+    target = tmp_path / "conf.json"
+    with patch.object(net_provision, "MQTT_CONF", str(target)), \
+         patch("subprocess.run", return_value=MagicMock(returncode=0)):
+        net_provision.write_mqtt_conf("h", 1883, user="u", password="p")
+    data = json.loads(target.read_text())
+    assert data["username"] == "u"
+    assert data["password"] == "p"
