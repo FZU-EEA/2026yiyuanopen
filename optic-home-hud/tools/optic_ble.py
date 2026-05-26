@@ -18,6 +18,7 @@ Stdlib + python3-dbus + python3-gi only (no external pip deps).
 Command bytes:
   0x00 prev    0x01 next    0x02 pause   0x03 resume
   0x10 jump 1  0x11 jump 2  0x12 jump 3  0x13 jump 4  0x14 jump 5
+  0x20 nav up  0x21 nav dn  0x22 nav lt  0x23 nav rt  0x24 select  0x25 back
 
 Run:  sudo python3 optic_ble.py
 """
@@ -58,6 +59,13 @@ CMD_TABLE = {
     0x12: {"action": "jump", "idx": 2},  # DEVICE
     0x13: {"action": "jump", "idx": 3},  # OVERVIEW
     0x14: {"action": "jump", "idx": 4},  # BATHROOM
+    # D-pad navigation (Phase 6 extension)
+    0x20: {"action": "nav", "dir": "up"},
+    0x21: {"action": "nav", "dir": "down"},
+    0x22: {"action": "nav", "dir": "left"},
+    0x23: {"action": "nav", "dir": "right"},
+    0x24: {"action": "select"},
+    0x25: {"action": "back"},
 }
 
 # -----------------------------------------------------------------------------
