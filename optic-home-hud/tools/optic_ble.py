@@ -260,6 +260,67 @@ class WifiScanChar(dbus.service.Object):
         self._notify(json.dumps({"done": True, "count": count}).encode())
 
 
+class WifiConfigChar(dbus.service.Object):
+    def __init__(self, bus, index, service):
+        self.path = f"{service.path}/char{index}"
+        self.uuid = WIFI_CONFIG_UUID
+        self.flags = ["write"]
+        self.service = service
+        dbus.service.Object.__init__(self, bus, self.path)
+
+    def get_path(self): return dbus.ObjectPath(self.path)
+
+    def get_properties(self):
+        return {GATT_CHR_IFACE: {
+            "Service": self.service.get_path(),
+            "UUID": self.uuid,
+            "Flags": dbus.Array(self.flags, signature="s"),
+        }}
+
+    @dbus.service.method(DBUS_PROP_IFACE, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, interface):
+        if interface != GATT_CHR_IFACE: raise Exception("unknown iface")
+        return self.get_properties()[GATT_CHR_IFACE]
+
+    @dbus.service.method(GATT_CHR_IFACE, in_signature="aya{sv}")
+    def WriteValue(self, value, options):
+        raw = bytes(int(b) for b in value)
+        try:
+            cfg = json.loads(raw.decode("utf-8"))
+        except Exception as e:
+            STATUS.update({"wifi": {"state": "failed",
+                "error": {"code": "bad_json", "msg": str(e)}}})
+            return
+        if not cfg.get("ssid"):
+            STATUS.update({"wifi": {"state": "failed",
+                "error": {"code": "empty_ssid", "msg": "ssid is empty"}}})
+            return
+        threading.Thread(target=self._apply, args=(cfg,), daemon=True).start()
+
+    def _apply(self, cfg):
+        for progress in net_provision.apply_wifi(cfg["ssid"], cfg.get("psk", "")):
+            STATUS.update({"wifi": progress})
+            if progress.get("state") == "failed":
+                return
+        # wifi connected — write mqtt conf and restart optic-mqtt
+        STATUS.update({"mqtt": {"state": "connecting",
+            "broker": f"{cfg.get('mqtt_host', '')}:{cfg.get('mqtt_port', 1883)}"}})
+        try:
+            net_provision.write_mqtt_conf(
+                cfg.get("mqtt_host", ""),
+                int(cfg.get("mqtt_port", 1883)),
+                cfg.get("mqtt_user"),
+                cfg.get("mqtt_pass"),
+            )
+        except RuntimeError as e:
+            # optic-mqtt service may not exist yet — expected during early deployment
+            STATUS.update({"mqtt": {"state": "failed",
+                "error": {"code": "restart_failed", "msg": str(e)}}})
+        except Exception as e:
+            STATUS.update({"mqtt": {"state": "failed",
+                "error": {"code": "conf_write", "msg": str(e)}}})
+
+
 class Advertisement(dbus.service.Object):
     PATH = "/io/optic/adv0"
     def __init__(self, bus):
@@ -304,6 +365,7 @@ def main():
     chr_ = CmdCharacteristic(bus, 0, svc)
     svc.add_chr(chr_)
     wifi_scan = WifiScanChar(bus, 1, svc); svc.add_chr(wifi_scan)
+    wifi_cfg  = WifiConfigChar(bus, 2, svc); svc.add_chr(wifi_cfg)
     app.add_service(svc)
 
     # register GATT app
