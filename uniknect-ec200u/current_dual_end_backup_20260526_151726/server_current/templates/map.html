@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UniKnect Sensor Dashboard</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f0f2f5;color:#1a1a1a}
+.layout{display:flex;height:100vh}
+.sidebar{width:360px;min-width:360px;display:flex;flex-direction:column;background:#fff;border-right:1px solid #e0e0e0;overflow-y:auto}
+#map{flex:1}
+.header{padding:12px 16px;background:linear-gradient(135deg,#1976d2,#1565c0);color:#fff;display:flex;align-items:center;justify-content:space-between}
+.header h1{font-size:14px;font-weight:700;letter-spacing:0.3px}
+.live-badge{display:flex;align-items:center;gap:6px;font-size:12px;background:rgba(255,255,255,0.15);padding:4px 10px;border-radius:20px}
+.dot{width:8px;height:8px;border-radius:50%;background:#69f0ae;box-shadow:0 0 6px #69f0ae88;animation:pulse 2s infinite}
+.dot.offline{background:#ff5252;box-shadow:0 0 6px #ff525288;animation:none}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.5}}
+.section{padding:12px 16px;border-bottom:1px solid #f0f0f0}
+.section-title{font-size:10px;text-transform:uppercase;letter-spacing:1.2px;color:#90a4ae;margin-bottom:8px;font-weight:700;display:flex;align-items:center;gap:6px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.grid4{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px}
+.m{background:#f8f9fb;border:1px solid #eee;border-radius:6px;padding:8px 10px}
+.ml{font-size:9px;color:#90a4ae;text-transform:uppercase;letter-spacing:0.8px;font-weight:600;margin-bottom:2px}
+.mv{font-size:18px;font-weight:700;font-family:'SF Mono',Consolas,monospace}
+.mu{font-size:10px;color:#90a4ae;margin-left:1px}
+.vg{color:#2e7d32}.vb{color:#1565c0}.vo{color:#e65100}.vp{color:#6a1b9a}.vr{color:#c62828}
+.acc-row{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #f5f5f5}
+.acc-row:last-child{border:none}
+.tag{width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#fff}
+.tag.x{background:#ef5350}.tag.y{background:#66bb6a}.tag.z{background:#42a5f5}
+.bar-bg{flex:1;height:6px;background:#f0f0f0;border-radius:3px;overflow:hidden}
+.bar-f{height:100%;border-radius:3px;transition:width 0.2s,margin-left 0.2s}
+.av{width:60px;text-align:right;font-size:12px;font-weight:700;font-family:monospace;color:#37474f}
+.ldr-t{height:10px;background:#f0f0f0;border-radius:5px;overflow:hidden;margin-top:6px}
+.ldr-f{height:100%;border-radius:5px;transition:width 0.3s;background:linear-gradient(90deg,#37474f,#fdd835,#ff6f00)}
+canvas{display:block;width:100%;border-radius:4px;background:#f8f9fb;border:1px solid #eee;margin-top:6px}
+.footer{padding:8px 16px;font-size:9px;color:#bdbdbd;text-align:center;margin-top:auto;border-top:1px solid #f0f0f0}
+</style>
+</head>
+<body>
+<div class="layout">
+<div class="sidebar">
+  <div class="header">
+    <h1>UniKnect Dashboard</h1>
+    <div class="live-badge">
+      <div class="dot" id="dot"></div>
+      <span id="st">--</span>
+      <b id="hz" style="margin-left:4px">0</b><span>Hz</span>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">&#128225; GPS</div>
+    <div class="grid2">
+      <div class="m"><div class="ml">Latitude</div><div class="mv vg" id="lat">--</div></div>
+      <div class="m"><div class="ml">Longitude</div><div class="mv vg" id="lng">--</div></div>
+      <div class="m"><div class="ml">Altitude</div><div class="mv" id="alt">--</div><span class="mu">m</span></div>
+      <div class="m"><div class="ml">Speed</div><div class="mv" id="spd">--</div><span class="mu">km/h</span></div>
+    </div>
+    <div class="grid3" style="margin-top:6px">
+      <div class="m"><div class="ml">Sats</div><div class="mv vb" id="sats">--</div></div>
+      <div class="m"><div class="ml">HDOP</div><div class="mv" id="hdop">--</div></div>
+      <div class="m"><div class="ml">UTC</div><div class="mv" id="utc" style="font-size:12px">--</div></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">&#127777; Environment &mdash; AHT20</div>
+    <div class="grid2">
+      <div class="m" style="text-align:center">
+        <div class="ml">Temperature</div>
+        <div class="mv vr" id="temp" style="font-size:28px">--</div><span class="mu" style="font-size:14px">&deg;C</span>
+      </div>
+      <div class="m" style="text-align:center">
+        <div class="ml">Humidity</div>
+        <div class="mv vb" id="humi" style="font-size:28px">--</div><span class="mu" style="font-size:14px">%</span>
+      </div>
+    </div>
+    <canvas id="env-chart" height="50"></canvas>
+  </div>
+
+  <div class="section">
+    <div class="section-title">&#9829; Heart Rate &mdash; MAX30102</div>
+    <div class="m" style="text-align:center">
+      <div class="ml">BPM</div>
+      <div class="mv vr" id="heart-bpm" style="font-size:34px">--</div>
+      <canvas id="heart-chart" height="56"></canvas>
+      <div style="display:flex;justify-content:space-between;margin-top:3px;font-size:9px;color:#bdbdbd"><span>0</span><span>200</span></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">&#9881; Accelerometer &mdash; LIS2DH12</div>
+    <div class="acc-row"><div class="tag x">X</div><div class="bar-bg"><div class="bar-f" id="bx" style="background:#ef5350;width:50%;margin-left:50%"></div></div><span class="av" id="ax">--</span></div>
+    <div class="acc-row"><div class="tag y">Y</div><div class="bar-bg"><div class="bar-f" id="by" style="background:#66bb6a;width:50%;margin-left:50%"></div></div><span class="av" id="ay">--</span></div>
+    <div class="acc-row"><div class="tag z">Z</div><div class="bar-bg"><div class="bar-f" id="bz" style="background:#42a5f5;width:50%;margin-left:50%"></div></div><span class="av" id="az">--</span></div>
+    <div class="grid3" style="margin-top:6px">
+      <div class="m"><div class="ml">|G|</div><div class="mv vp" id="gt">--</div></div>
+      <div class="m"><div class="ml">Tilt X</div><div class="mv" id="tx">--</div><span class="mu">&deg;</span></div>
+      <div class="m"><div class="ml">Tilt Y</div><div class="mv" id="ty">--</div><span class="mu">&deg;</span></div>
+    </div>
+    <canvas id="acc-chart" height="60"></canvas>
+  </div>
+
+  <div class="section">
+    <div class="section-title">&#9728; Light &mdash; LDR</div>
+    <div class="grid2">
+      <div class="m"><div class="ml">ADC (12bit)</div><div class="mv vo" id="ldr">--</div></div>
+      <div class="m"><div class="ml">Voltage</div><div class="mv vo" id="ldrv">--</div><span class="mu">V</span></div>
+    </div>
+    <div class="ldr-t"><div class="ldr-f" id="ldrf" style="width:0%"></div></div>
+    <div style="display:flex;justify-content:space-between;margin-top:3px;font-size:9px;color:#bdbdbd"><span>&#127761; Dark</span><span>Bright &#9728;</span></div>
+  </div>
+
+
+  <div class="section">
+    <div class="section-title">&#128266; TTS Speech</div>
+    <div style="display:flex;gap:6px">
+      <input id="tts-input" type="text" placeholder="Enter text to speak..." style="flex:1;padding:8px 12px;border:1px solid #e0e0e0;border-radius:6px;font-size:13px;outline:none" onkeydown="if(event.key==='Enter')sendTTS()">
+      <button onclick="sendTTS()" style="padding:8px 16px;background:#1976d2;color:#fff;border:none;border-radius:6px;font-weight:700;font-size:13px;cursor:pointer">Speak</button>
+    </div>
+    <div id="tts-status" style="font-size:11px;color:#90a4ae;margin-top:4px;min-height:14px"></div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">&#128680; Crash Alert</div>
+    <div class="grid2" style="margin-bottom:6px">
+      <div><span style="font-size:11px;color:#90a4ae">Phone</span><input id="alert-num" type="tel" placeholder="Alert number" style="width:100%;padding:6px 8px;border:1px solid #e0e0e0;border-radius:4px;font-size:12px"></div>
+      <div><span style="font-size:11px;color:#90a4ae">Threshold (m/s2)</span><input id="alert-thr" type="number" value="25" style="width:100%;padding:6px 8px;border:1px solid #e0e0e0;border-radius:4px;font-size:12px"></div>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center">
+      <button id="alert-toggle" onclick="toggleAlert()" style="flex:1;padding:8px;background:#90a4ae;color:#fff;border:none;border-radius:6px;font-weight:700;font-size:12px;cursor:pointer">Enable Alert</button>
+      <button onclick="testAlert()" style="padding:8px 12px;background:#e65100;color:#fff;border:none;border-radius:6px;font-weight:700;font-size:12px;cursor:pointer">Test</button>
+    </div>
+    <div id="alert-status" style="font-size:11px;color:#90a4ae;margin-top:4px;min-height:14px"></div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">&#128222; Phone Call</div>
+    <div style="display:flex;gap:6px">
+      <input id="phone-input" type="tel" placeholder="Phone number..." style="flex:1;padding:8px 12px;border:1px solid #e0e0e0;border-radius:6px;font-size:13px;outline:none" onkeydown="if(event.key==='Enter')doCall()">
+      <button id="call-btn" onclick="doCall()" style="padding:8px 14px;background:#2e7d32;color:#fff;border:none;border-radius:6px;font-weight:700;font-size:13px;cursor:pointer">Call</button>
+      <button id="answer-btn" onclick="doAnswer()" style="padding:8px 14px;background:#2e7d32;color:#fff;border:none;border-radius:6px;font-weight:700;font-size:13px;cursor:pointer;display:none">Answer</button>
+      <button id="hangup-btn" onclick="doHangup()" style="padding:8px 14px;background:#c62828;color:#fff;border:none;border-radius:6px;font-weight:700;font-size:13px;cursor:pointer;display:none">Hangup</button>
+    </div>
+    <div id="call-status" style="font-size:11px;color:#90a4ae;margin-top:4px;min-height:14px"></div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">&#128205; GPS History</div>
+    <div style="display:flex;gap:6px;margin-bottom:6px">
+      <button onclick="loadHistory()" style="flex:1;padding:6px;background:#1976d2;color:#fff;border:none;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer">Load Trail</button>
+      <button onclick="playHistory()" id="play-btn" style="flex:1;padding:6px;background:#2e7d32;color:#fff;border:none;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer">Play</button>
+      <button onclick="stopPlay()" style="padding:6px 10px;background:#c62828;color:#fff;border:none;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer">Stop</button>
+      <button onclick="clearHistory()" style="padding:6px 10px;background:#757575;color:#fff;border:none;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer">Clear</button>
+    </div>
+    <input type="range" id="hist-slider" min="0" max="100" value="100" style="width:100%" oninput="seekHistory(this.value)">
+    <div id="hist-status" style="font-size:11px;color:#90a4ae;margin-top:2px">No history loaded</div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">&#127911; Recordings</div>
+    <div style="display:flex;gap:6px;margin-bottom:6px">
+      <button onclick="loadRecordings()" style="flex:1;padding:6px;background:#1976d2;color:#fff;border:none;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer">Refresh</button>
+      <button onclick="playRecording()" style="flex:1;padding:6px;background:#2e7d32;color:#fff;border:none;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer">Play</button>
+      <button onclick="stopRecording()" style="padding:6px 10px;background:#c62828;color:#fff;border:none;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer">Stop</button>
+    </div>
+    <select id="rec-list" style="width:100%;padding:7px 8px;border:1px solid #e0e0e0;border-radius:6px;font-size:12px;background:#fff"></select>
+    <audio id="rec-audio" controls style="width:100%;margin-top:6px"></audio>
+    <div id="rec-status" style="font-size:11px;color:#90a4ae;margin-top:4px;min-height:14px">No recordings loaded</div>
+  </div>
+
+  <div class="footer">UniKnect Gen1-PRO &bull; STM32F413 + EC200U &bull; 10 Hz</div>
+</div>
+<div id="map"></div>
+</div>
+
+<script>
+const map=L.map('map').setView([24.5602,118.5836],17);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'OSM'}).addTo(map);
+const mk=L.circleMarker([0,0],{radius:7,fillColor:'#1976d2',color:'#fff',weight:2.5,fillOpacity:1}).addTo(map);
+const pk=L.circleMarker([0,0],{radius:18,fillColor:'#1976d2',color:'transparent',fillOpacity:0.12}).addTo(map);
+const tr=L.polyline([],{color:'#1976d2',weight:2.5,opacity:0.5}).addTo(map);
+const pts=[];let fw=true;
+map.on('dragstart',()=>{fw=false});
+const fb=L.control({position:'topright'});
+fb.onAdd=function(){const d=L.DomUtil.create('div','leaflet-bar');d.innerHTML='<a href="#" style="font-size:16px;line-height:30px;width:30px;text-align:center;display:block" title="Follow">&#9678;</a>';d.onclick=function(e){e.preventDefault();fw=true};return d};
+fb.addTo(map);
+
+const H=120;
+const ah={x:[],y:[],z:[]},eh={t:[],h:[]},bh={b:[]};
+function chart(cv,ds,rng,mid){
+  if(!cv.dataset.baseHeight)cv.dataset.baseHeight=cv.getAttribute('height')||Math.round(cv.getBoundingClientRect().height)||50;
+  const ratio=window.devicePixelRatio||1, W=cv.clientWidth, HH=parseInt(cv.dataset.baseHeight,10);
+  cv.style.height=HH+'px';cv.width=Math.max(1,Math.round(W*ratio));cv.height=Math.max(1,Math.round(HH*ratio));
+  const x=cv.getContext('2d');x.setTransform(ratio,0,0,ratio,0,0);x.clearRect(0,0,W,HH);
+  const m=mid?HH/2:HH;
+  x.strokeStyle='#e0e0e0';x.lineWidth=0.5;x.setLineDash([4,4]);x.beginPath();x.moveTo(0,m);x.lineTo(W,m);x.stroke();x.setLineDash([]);
+  for(const d of ds){if(d.d.length<2)continue;x.strokeStyle=d.c;x.lineWidth=1.2;x.beginPath();
+    for(let i=0;i<d.d.length;i++){const px=(i/(H-1))*W,py=mid?m-(d.d[i]/rng)*m:HH-(d.d[i]/rng)*HH;i?x.lineTo(px,py):x.moveTo(px,py)}x.stroke()}
+}
+function bar(id,v,mx){const e=$(id),p=Math.min(Math.abs(v)/mx*50,50);v>=0?(e.style.width=p+'%',e.style.marginLeft='50%'):(e.style.width=p+'%',e.style.marginLeft=(50-p)+'%')}
+function $(id){return document.getElementById(id)}
+let hc=0,ht=Date.now();
+
+async function poll(){
+  try{
+    const r=await fetch('/data/latest'),d=await r.json(),age=Date.now()/1000-d.ts;
+    if(d.lat&&d.lon){
+      const ll=[d.lat,d.lon];mk.setLatLng(ll);pk.setLatLng(ll);
+      pts.push(ll);if(pts.length>500)pts.shift();tr.setLatLngs(pts);
+      if(fw)map.panTo(ll);
+      $('lat').textContent=d.lat.toFixed(6);$('lng').textContent=d.lon.toFixed(6);
+      $('alt').textContent=d.alt!=null?d.alt.toFixed(1):'--';
+      $('spd').textContent=d.spd!=null?d.spd.toFixed(1):'--';
+      $('sats').textContent=d.sats||'--';$('hdop').textContent=d.hdop!=null?d.hdop.toFixed(1):'--';
+      const u=d.utc||'';$('utc').textContent=u.length>=6?u.slice(0,2)+':'+u.slice(2,4)+':'+u.slice(4,6):'--';
+    }
+    // Temp/Humi
+    $('temp').textContent=d.temp!=null?d.temp.toFixed(1):'--';
+    $('humi').textContent=d.humi!=null?d.humi.toFixed(1):'--';
+    if(d.temp!=null){eh.t.push(d.temp);eh.h.push(d.humi||0);if(eh.t.length>H){eh.t.shift();eh.h.shift()}
+      chart($('env-chart'),[{d:eh.t,c:'#c62828'},{d:eh.h,c:'#1565c0'}],50,false)}
+    const bpm=d.heart_bpm!=null&&d.heart_bpm>0?Math.round(d.heart_bpm):0;
+    $('heart-bpm').textContent=bpm>0?bpm:'--';
+    bh.b.push(Math.min(Math.max(bpm,0),200));if(bh.b.length>H)bh.b.shift();
+    chart($('heart-chart'),[{d:bh.b,c:'#c62828'}],200,false);
+    // Acc
+    const ax=d.ax||0,ay=d.ay||0,az=d.az||0;
+    $('ax').textContent=ax.toFixed(3);$('ay').textContent=ay.toFixed(3);$('az').textContent=az.toFixed(3);
+    bar('bx',ax,15);bar('by',ay,15);bar('bz',az,15);
+    const g=Math.sqrt(ax*ax+ay*ay+az*az);$('gt').textContent=g.toFixed(2);
+    $('tx').textContent=(Math.atan2(ax,Math.sqrt(ay*ay+az*az))*57.3).toFixed(1);
+    $('ty').textContent=(Math.atan2(ay,Math.sqrt(ax*ax+az*az))*57.3).toFixed(1);
+    ah.x.push(ax);ah.y.push(ay);ah.z.push(az);
+    if(ah.x.length>H){ah.x.shift();ah.y.shift();ah.z.shift()}
+    chart($('acc-chart'),[{d:ah.x,c:'#ef5350'},{d:ah.y,c:'#66bb6a'},{d:ah.z,c:'#42a5f5'}],15,true);
+    // LDR
+    const l=d.ldr||0;$('ldr').textContent=l;$('ldrv').textContent=(l*3.3/4095).toFixed(2);
+    $('ldrf').style.width=(l/4095*100).toFixed(1)+'%';
+    // Status
+    $('dot').className=age<5?'dot':'dot offline';
+    $('st').textContent=age<5?'Live':Math.round(age)+'s ago';
+    hc++;const n=Date.now();if(n-ht>=1000){$('hz').textContent=hc;hc=0;ht=n}
+  }catch(e){$('dot').className='dot offline';$('st').textContent='Error'}
+}
+setInterval(poll,200);poll();
+
+async function sendTTS(){
+  const input=$('tts-input');
+  const text=input.value.trim();
+  if(!text)return;
+  $('tts-status').textContent='Sending...';
+  try{
+    const r=await fetch('/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:text})});
+    const d=await r.json();
+    $('tts-status').textContent=d.ok?'Playing: '+text:'Error: '+(d.msg||'No device connected');
+    if(d.ok)input.value='';
+  }catch(e){$('tts-status').textContent='Error: '+e.message}
+}
+
+const SRV='';
+let callPolling=false;
+async function doCall(){
+  const num=$('phone-input').value.trim();
+  if(!num)return;
+  $('call-status').textContent='Dialing '+num+'...';
+  $('call-btn').style.display='none';
+  $('hangup-btn').style.display='inline-block';
+  try{
+    const r=await fetch(SRV+'/call',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number:num})});
+    const d=await r.json();
+    if(d.ok){$('call-status').textContent='Dialing '+num+'...';callPolling=true;pollCall()}
+    else{$('call-status').textContent='Error: '+(d.msg||'failed');resetCallBtn()}
+  }catch(e){$('call-status').textContent='Error: '+e.message;resetCallBtn()}
+}
+async function doHangup(){
+  try{await fetch(SRV+'/hangup',{method:'POST'})}catch(e){}
+  callPolling=false;
+  $('call-status').textContent='Call ended';
+  resetCallBtn();
+}
+async function pollCall(){
+  if(!callPolling)return;
+  try{
+    const r=await fetch(SRV+'/call/status');
+    const d=await r.json();
+    if(d.active){
+      const icons={dialing:'Dialing',alerting:'Ringing',active:'In Call',incoming:'Incoming',announcing:'TTS Announcing...'};
+      $('call-status').textContent=(icons[d.status]||d.status)+' '+d.number;
+      setTimeout(pollCall,1000);
+    }else{
+      $('call-status').textContent='Call ended';
+      callPolling=false;
+      resetCallBtn();
+    }
+  }catch(e){setTimeout(pollCall,2000)}
+}
+function resetCallBtn(){$('call-btn').style.display='inline-block';$('hangup-btn').style.display='none';$('answer-btn').style.display='none'}
+
+let alertEnabled=false;
+async function toggleAlert(){
+  const num=$('alert-num').value.trim();
+  const thr=parseFloat($('alert-thr').value)||25;
+  if(!alertEnabled&&!num){$('alert-status').textContent='Enter phone number first';return}
+  alertEnabled=!alertEnabled;
+  try{
+    await fetch(SRV+'/alert/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number:num,threshold:thr,enabled:alertEnabled})});
+    $('alert-toggle').textContent=alertEnabled?'Disable Alert':'Enable Alert';
+    $('alert-toggle').style.background=alertEnabled?'#c62828':'#90a4ae';
+    $('alert-status').textContent=alertEnabled?'Armed - G>'+thr+' triggers SMS+Call':'Disabled';
+  }catch(e){$('alert-status').textContent='Error: '+e.message}
+}
+async function testAlert(){
+  $('alert-status').textContent='Testing alert...';
+  try{
+    const r=await fetch(SRV+'/alert/trigger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({g:99.9})});
+    const d=await r.json();
+    $('alert-status').textContent=d.ok?'Test alert triggered!':'Error: '+(d.msg||'failed');
+  }catch(e){$('alert-status').textContent='Error: '+e.message}
+}
+// Poll alert status
+setInterval(async()=>{
+  try{
+    const r=await fetch(SRV+'/alert/status');
+    const d=await r.json();
+    if(d.triggered&&Date.now()/1000-d.time<60){
+      $('alert-status').textContent='ALERT! G='+d.g.toFixed(1)+' at '+new Date(d.time*1000).toLocaleTimeString();
+      $('alert-status').style.color='#c62828';
+    }else if(alertEnabled){
+      $('alert-status').style.color='#2e7d32';
+    }
+  }catch(e){}
+},3000)
+
+// Poll for incoming calls
+async function pollIncoming(){
+  try{
+    const r=await fetch(SRV+'/call/status');
+    const d=await r.json();
+    if(d.active&&d.status==='incoming'){
+      $('call-status').textContent='Incoming call from '+d.number;
+      $('call-status').style.color='#c62828';
+      $('call-btn').style.display='none';
+      $('answer-btn').style.display='inline-block';
+      $('hangup-btn').style.display='inline-block';
+    }else if(d.active){
+      const icons={dialing:'Dialing',alerting:'Ringing',active:'In Call'};
+      $('call-status').textContent=(icons[d.status]||d.status)+' '+d.number;
+      $('call-status').style.color='#2e7d32';
+    }else{
+      $('call-status').style.color='#90a4ae';
+    }
+  }catch(e){}
+}
+setInterval(pollIncoming,2000);
+
+async function doAnswer(){
+  $('call-status').textContent='Answering...';
+  try{
+    await fetch(SRV+'/answer',{method:'POST'});
+    $('answer-btn').style.display='none';
+    callPolling=true;pollCall();
+  }catch(e){$('call-status').textContent='Error: '+e.message}
+}
+
+// GPS History Playback
+let histData=[];
+let histTrail=L.polyline([],{color:'#e65100',weight:3,opacity:0.8}).addTo(map);
+let histMarker=L.circleMarker([0,0],{radius:6,fillColor:'#e65100',color:'#fff',weight:2,fillOpacity:1});
+let playTimer=null;
+let playIdx=0;
+
+async function loadHistory(){
+  $('hist-status').textContent='Loading...';
+  try{
+    const r=await fetch('/gps/history');
+    const d=await r.json();
+    histData=d.points||[];
+    $('hist-slider').max=Math.max(histData.length-1,0);
+    $('hist-slider').value=histData.length-1;
+    $('hist-status').textContent=histData.length+' points ('+d.total+' total)';
+    if(histData.length>1){
+      histTrail.setLatLngs(histData.map(p=>[p.lat,p.lon]));
+      map.fitBounds(histTrail.getBounds(),{padding:[20,20]});
+    }
+  }catch(e){$('hist-status').textContent='Error: '+e.message}
+}
+
+function playHistory(){
+  if(histData.length<2)return;
+  stopPlay();
+  playIdx=0;
+  histMarker.addTo(map);
+  histTrail.setLatLngs([]);
+  $('play-btn').textContent='Playing...';
+  playTimer=setInterval(()=>{
+    if(playIdx>=histData.length){stopPlay();return}
+    const p=histData[playIdx];
+    const ll=[p.lat,p.lon];
+    histMarker.setLatLng(ll);
+    histTrail.addLatLng(ll);
+    map.panTo(ll);
+    $('hist-slider').value=playIdx;
+    const t=new Date(p.ts*1000);
+    $('hist-status').textContent=`${playIdx+1}/${histData.length} | ${t.toLocaleTimeString()} | Spd:${(p.spd||0).toFixed(1)}`;
+    playIdx++;
+  },100);
+}
+
+function stopPlay(){
+  if(playTimer){clearInterval(playTimer);playTimer=null}
+  $('play-btn').textContent='Play';
+  try{histMarker.remove()}catch(e){}
+}
+
+function seekHistory(val){
+  const i=parseInt(val);
+  if(i>=0&&i<histData.length){
+    const p=histData[i];
+    histTrail.setLatLngs(histData.slice(0,i+1).map(p=>[p.lat,p.lon]));
+    const t=new Date(p.ts*1000);
+    $('hist-status').textContent=`${i+1}/${histData.length} | ${t.toLocaleTimeString()}`;
+    map.panTo([p.lat,p.lon]);
+  }
+}
+
+async function clearHistory(){
+  try{await fetch('/gps/history/clear',{method:'POST'})}catch(e){}
+  histData=[];
+  histTrail.setLatLngs([]);
+  stopPlay();
+  $('hist-status').textContent='Cleared';
+}
+
+async function loadRecordings(){
+  $('rec-status').textContent='Loading recordings...';
+  try{
+    const r=await fetch('/recordings?limit=50');
+    const d=await r.json();
+    const list=$('rec-list');
+    list.innerHTML='';
+    const files=(d.files||[]);
+    if(files.length===0){
+      const opt=document.createElement('option');
+      opt.value='';
+      opt.textContent='(no recordings)';
+      list.appendChild(opt);
+      $('rec-status').textContent='No recordings in server folder';
+      return;
+    }
+    for(const f of files){
+      const opt=document.createElement('option');
+      opt.value=f.name;
+      const kb=(f.size/1024).toFixed(1);
+      opt.textContent=`${f.name} (${kb} KB)`;
+      list.appendChild(opt);
+    }
+    $('rec-status').textContent='Loaded '+files.length+' recording(s)';
+  }catch(e){
+    $('rec-status').textContent='Load failed: '+e.message;
+  }
+}
+
+async function playRecording(){
+  const name=$('rec-list').value;
+  if(!name){$('rec-status').textContent='Please select a recording';return}
+  const audio=$('rec-audio');
+  audio.src='/recordings/'+encodeURIComponent(name);
+  try{
+    await audio.play();
+    $('rec-status').textContent='Playing '+name;
+  }catch(e){
+    $('rec-status').textContent='Play failed: '+e.message;
+  }
+}
+
+function stopRecording(){
+  const audio=$('rec-audio');
+  audio.pause();
+  audio.currentTime=0;
+  $('rec-status').textContent='Stopped';
+}
+
+$('rec-audio').addEventListener('ended',()=>{$('rec-status').textContent='Playback finished'});
+loadRecordings();
+</script>
+</body>
+</html>

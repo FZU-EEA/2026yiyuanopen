@@ -1,0 +1,13 @@
+﻿device_current\audio_record_uploader.py	15681
+device_current\boot.py	72
+device_current\heartRate.py	2508
+device_current\main.py	20241
+device_current\MAX30105.py	20674
+README.md	11454
+server_current\certs\upload_server.crt	1119
+server_current\cloud_bridge.py	4714
+server_current\pip_freeze_asr_venv.txt	765
+server_current\start_upload_server_prod.sh	633
+server_current\templates\map.html	25238
+server_current\upload_server.py	29602
+server_current\upload_server_prod_entry.py	493
