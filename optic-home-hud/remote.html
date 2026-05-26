@@ -116,6 +116,22 @@
     <div class="status" id="status"><span class="dot"></span><span id="statTxt">未连接</span></div>
   </div>
 
+  <details id="prov-panel" style="margin: 8px 0; border: 1px solid var(--line); padding: 10px;">
+    <summary style="cursor: pointer; font-size: 14px; letter-spacing: 0.2em;">配网</summary>
+    <div style="margin-top: 12px; display: flex; flex-direction: column; gap: 10px;">
+      <button id="btn-scan" class="connect">扫描 Wi-Fi</button>
+      <select id="ssid-list" style="background:#000;color:#fff;border:1px solid var(--line);padding:10px;font-family:inherit;">
+        <option>未扫描</option>
+      </select>
+      <input id="psk" type="password" placeholder="Wi-Fi 密码"
+             style="background:#000;color:#fff;border:1px solid var(--line);padding:10px;font-family:inherit;font-size:14px;" />
+      <input id="mqtt-host" placeholder="MQTT broker host" value="192.168.3.200"
+             style="background:#000;color:#fff;border:1px solid var(--line);padding:10px;font-family:inherit;font-size:14px;" />
+      <button id="btn-apply" class="connect" style="background: rgba(125,245,180,0.1); border-color: var(--ok); color: var(--ok);">应用配网</button>
+      <pre id="prov-status" style="background:rgba(0,0,0,0.5);padding:8px;font-size:11px;color:var(--fg-dim);min-height:60px;white-space:pre-wrap"></pre>
+    </div>
+  </details>
+
   <button class="connect" id="btnConnect">连接 OPTIC HUD</button>
 
   <div class="jumps">
@@ -207,6 +223,57 @@ $('btnConnect').addEventListener('click', connect);
 document.querySelectorAll('[data-cmd]').forEach(b => {
   b.addEventListener('click', () => send(b.dataset.cmd));
 });
+
+const SCAN_CHR = '12345678-1234-5678-1234-56789abcdef2';
+const CFG_CHR  = '12345678-1234-5678-1234-56789abcdef3';
+const STAT_CHR = '12345678-1234-5678-1234-56789abcdef4';
+
+async function bleProvisionScan() {
+  if (!chr) { log('未连接','err'); return; }
+  const svc = chr.service;
+  const scanCh = await svc.getCharacteristic(SCAN_CHR);
+  await scanCh.startNotifications();
+  scanCh.addEventListener('characteristicvaluechanged', e => {
+    try {
+      const txt = new TextDecoder().decode(e.target.value);
+      const j = JSON.parse(txt);
+      if (j.done) { log('扫描完成 ' + j.count, 'ok'); return; }
+      const sel = document.getElementById('ssid-list');
+      if (sel.querySelector('option').textContent === '未扫描') sel.innerHTML = '';
+      const opt = document.createElement('option');
+      opt.value = j.ssid;
+      opt.textContent = `${j.ssid}  (${j.rssi}dBm ${j.sec})${j.current ? ' ★' : ''}`;
+      sel.appendChild(opt);
+    } catch (err) { console.error(err); }
+  });
+  await scanCh.writeValueWithoutResponse(new Uint8Array([0x01]));
+  log('扫描中...');
+}
+
+async function bleProvisionApply() {
+  if (!chr) { log('未连接','err'); return; }
+  const svc = chr.service;
+  const cfgCh = await svc.getCharacteristic(CFG_CHR);
+  const statCh = await svc.getCharacteristic(STAT_CHR);
+  await statCh.startNotifications();
+  const out = document.getElementById('prov-status');
+  out.textContent = '';
+  statCh.addEventListener('characteristicvaluechanged', e => {
+    const txt = new TextDecoder().decode(e.target.value);
+    out.textContent = (out.textContent + '\n' + txt).slice(-2000);
+  });
+  const payload = {
+    ssid: document.getElementById('ssid-list').value,
+    psk: document.getElementById('psk').value,
+    mqtt_host: document.getElementById('mqtt-host').value,
+    mqtt_port: 1883,
+  };
+  await cfgCh.writeValue(new TextEncoder().encode(JSON.stringify(payload)));
+  log('已发送配置，看 status...', 'ok');
+}
+
+document.getElementById('btn-scan').addEventListener('click', bleProvisionScan);
+document.getElementById('btn-apply').addEventListener('click', bleProvisionApply);
 </script>
 
 </body>
