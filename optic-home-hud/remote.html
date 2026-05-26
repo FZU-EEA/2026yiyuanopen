@@ -132,6 +132,21 @@
     </div>
   </details>
 
+  <details id="dpad-panel" open style="margin:8px 0;border:1px solid var(--line);padding:10px;">
+    <summary style="cursor:pointer;font-size:14px;letter-spacing:0.2em;">D-pad 导航</summary>
+    <div style="margin-top:12px;display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:auto auto auto;gap:8px;justify-items:center;">
+      <div></div>
+      <button class="btn" data-cmd="0x20" style="width:64px;height:64px;border:1.5px solid var(--line);background:#000;color:var(--accent);font:200 32px/1 var(--font-display);">↑</button>
+      <div></div>
+      <button class="btn" data-cmd="0x22" style="width:64px;height:64px;border:1.5px solid var(--line);background:#000;color:var(--accent);font:200 32px/1 var(--font-display);">←</button>
+      <button class="btn" data-cmd="0x24" style="width:64px;height:64px;border:1.5px solid var(--accent);background:rgba(123,227,255,0.10);color:var(--accent);font:300 18px/1 var(--font-mono);letter-spacing:0.1em;">OK</button>
+      <button class="btn" data-cmd="0x23" style="width:64px;height:64px;border:1.5px solid var(--line);background:#000;color:var(--accent);font:200 32px/1 var(--font-display);">→</button>
+      <div></div>
+      <button class="btn" data-cmd="0x21" style="width:64px;height:64px;border:1.5px solid var(--line);background:#000;color:var(--accent);font:200 32px/1 var(--font-display);">↓</button>
+      <button class="btn" data-cmd="0x25" style="width:64px;height:64px;border:1.5px solid var(--line);background:#000;color:var(--fg-dim);font:400 14px/1 var(--font-mono);">BACK</button>
+    </div>
+  </details>
+
   <button class="connect" id="btnConnect">连接 OPTIC HUD</button>
 
   <div class="jumps">
