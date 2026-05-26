@@ -44,12 +44,52 @@
   const frame = document.getElementById('frame');
   const badge = document.getElementById('badge');
   let i = 0;
-  function tick(){
-    i = (i + 1) % SCREENS.length;
+  let timer = null;
+  let paused = false;
+
+  function show(idx){
+    i = ((idx % SCREENS.length) + SCREENS.length) % SCREENS.length;
     frame.src = SCREENS[i].src;
-    badge.textContent = (i+1) + "/" + SCREENS.length + " · " + SCREENS[i].label;
+    badge.textContent = (i+1) + "/" + SCREENS.length + " · " + SCREENS[i].label
+      + (paused ? " · PAUSED" : "");
   }
-  setInterval(tick, PERIOD);
+  function tick(){ show(i + 1); }
+  function startTimer(){
+    if (timer) clearInterval(timer);
+    timer = setInterval(tick, PERIOD);
+  }
+  function stopTimer(){
+    if (timer) { clearInterval(timer); timer = null; }
+  }
+
+  startTimer();
+
+  // ===== BLE remote bridge via local SSE (127.0.0.1:8088) =====
+  let es = null;
+  function connectBus(){
+    try {
+      es = new EventSource('http://127.0.0.1:8088/events');
+      es.onmessage = e => {
+        let m; try { m = JSON.parse(e.data); } catch { return; }
+        if (!m || !m.action) return;
+        if (m.action === 'hello')  return;
+        if (m.action === 'next')   { show(i + 1); if (!paused) startTimer(); return; }
+        if (m.action === 'prev')   { show(i - 1); if (!paused) startTimer(); return; }
+        if (m.action === 'pause')  { paused = true;  stopTimer(); show(i); return; }
+        if (m.action === 'resume') { paused = false; startTimer(); show(i); return; }
+        if (m.action === 'jump' && typeof m.idx === 'number') {
+          show(m.idx); if (!paused) startTimer(); return;
+        }
+      };
+      es.onerror = () => {
+        if (es) { es.close(); es = null; }
+        setTimeout(connectBus, 2000);   // retry forever
+      };
+    } catch (e) {
+      setTimeout(connectBus, 2000);
+    }
+  }
+  connectBus();
 </script>
 </body>
 </html>

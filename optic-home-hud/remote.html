@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>OPTIC HUD · 蓝牙遥控</title>
+<style>
+  :root{
+    --fg:#ffffff;
+    --fg-dim:rgba(255,255,255,0.78);
+    --muted:rgba(255,255,255,0.46);
+    --line:rgba(140,220,255,0.34);
+    --line-soft:rgba(140,220,255,0.16);
+    --accent:#7be3ff;
+    --accent-dim:rgba(123,227,255,0.55);
+    --ok:#7df5b4;
+    --warn:#ffd166;
+    --danger:#ff7a7a;
+    --font-display:-apple-system,BlinkMacSystemFont,'SF Pro Display','Inter',system-ui,sans-serif;
+    --font-mono:'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{
+    height:100%;background:#000;color:var(--fg);
+    font-family:var(--font-display);overflow:hidden;
+    -webkit-font-smoothing:antialiased;user-select:none;
+  }
+  body{
+    display:flex;flex-direction:column;
+    padding:env(safe-area-inset-top,0) 16px env(safe-area-inset-bottom,16px);
+    gap:14px;
+  }
+
+  /* top status */
+  .head{padding:18px 4px 4px}
+  .eyebrow{
+    font:500 11px/1 var(--font-mono);color:var(--accent);
+    letter-spacing:0.36em;text-transform:uppercase;
+  }
+  h1{margin-top:10px;font:200 32px/1 var(--font-display);letter-spacing:-0.02em}
+  .status{
+    margin-top:14px;display:flex;align-items:center;gap:12px;
+    font:400 13px/1 var(--font-mono);letter-spacing:0.18em;text-transform:uppercase;color:var(--muted);
+  }
+  .status .dot{
+    width:10px;height:10px;border-radius:50%;background:var(--danger);
+    box-shadow:0 0 12px var(--danger);
+  }
+  .status.connected .dot{background:var(--ok);box-shadow:0 0 12px var(--ok)}
+  .status.connecting .dot{background:var(--warn);box-shadow:0 0 12px var(--warn);animation:pulse 1.2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+
+  /* connect button */
+  .connect{
+    padding:18px 0;text-align:center;
+    border:1.5px solid var(--accent);
+    background:rgba(123,227,255,0.10);
+    color:var(--accent);
+    font:400 18px/1 var(--font-display);letter-spacing:0.04em;
+  }
+  .connect:disabled{opacity:0.4}
+
+  /* jump panel (5 screens) */
+  .jumps{
+    display:grid;grid-template-columns:1fr 1fr;gap:10px;
+  }
+  .jump{
+    padding:18px 12px;text-align:center;
+    border:1.5px solid var(--line);background:#000;
+    color:var(--fg-dim);
+  }
+  .jump .n{
+    font:500 11px/1 var(--font-mono);color:var(--accent);
+    letter-spacing:0.32em;text-transform:uppercase;
+  }
+  .jump .nm{margin-top:8px;font:400 17px/1 var(--font-display)}
+  .jump:active{background:rgba(123,227,255,0.10)}
+  .jump.span2{grid-column:1/-1}
+
+  /* prev/pause/next row */
+  .row{
+    margin-top:auto;
+    display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;
+  }
+  .row .btn{
+    padding:26px 0;text-align:center;
+    border:1.5px solid var(--line);background:#000;
+    color:var(--fg);font:200 36px/1 var(--font-display);
+  }
+  .row .btn:active{background:rgba(123,227,255,0.10);border-color:var(--accent);color:var(--accent)}
+  .row .btn.pp{color:var(--accent);border-color:var(--accent-dim)}
+
+  /* log */
+  .log{
+    padding:10px;border:1px solid var(--line-soft);
+    font:400 11px/1.4 var(--font-mono);color:var(--muted);
+    height:64px;overflow-y:auto;
+  }
+  .log .l{padding:2px 0}
+  .log .l.err{color:var(--danger)}
+  .log .l.ok{color:var(--ok)}
+
+  .note{
+    font:400 11px/1.5 var(--font-mono);color:var(--muted);
+    letter-spacing:0.06em;
+  }
+
+  button{font-family:inherit;cursor:default;color:inherit;background:none;border:none}
+</style>
+</head>
+<body>
+
+  <div class="head">
+    <div class="eyebrow">OPTIC HUD · 蓝牙遥控</div>
+    <h1>抬眼控制</h1>
+    <div class="status" id="status"><span class="dot"></span><span id="statTxt">未连接</span></div>
+  </div>
+
+  <button class="connect" id="btnConnect">连接 OPTIC HUD</button>
+
+  <div class="jumps">
+    <button class="jump" data-cmd="0x10"><div class="n">01 · MAIN</div><div class="nm">主控</div></button>
+    <button class="jump" data-cmd="0x11"><div class="n">02 · SCENE</div><div class="nm">场景</div></button>
+    <button class="jump" data-cmd="0x12"><div class="n">03 · DEVICE</div><div class="nm">设备</div></button>
+    <button class="jump" data-cmd="0x13"><div class="n">04 · OVERVIEW</div><div class="nm">能源</div></button>
+    <button class="jump span2" data-cmd="0x14"><div class="n">05 · BATHROOM</div><div class="nm">洗漱</div></button>
+  </div>
+
+  <div class="row">
+    <button class="btn" data-cmd="0x00" title="prev">‹</button>
+    <button class="btn pp" id="btnPp" data-cmd="0x02" title="pause">⏸</button>
+    <button class="btn" data-cmd="0x01" title="next">›</button>
+  </div>
+
+  <div class="log" id="log"></div>
+  <div class="note">Web Bluetooth 需 HTTPS / file:// · Android Chrome 或 Edge · iOS 用 Bluefy · 首次会弹自签证书警告 → 高级 → 继续</div>
+
+<script>
+const SVC = '12345678-1234-5678-1234-56789abcdef0';
+const CHR = '12345678-1234-5678-1234-56789abcdef1';
+
+let device = null, chr = null, paused = false;
+
+const $ = id => document.getElementById(id);
+const log = (msg, cls='') => {
+  const l = document.createElement('div');
+  l.className = 'l ' + cls;
+  l.textContent = new Date().toTimeString().slice(0,8) + ' ' + msg;
+  $('log').prepend(l);
+};
+const setStat = (state, txt) => {
+  $('status').className = 'status ' + state;
+  $('statTxt').textContent = txt;
+};
+
+async function connect() {
+  if (!navigator.bluetooth) {
+    log('navigator.bluetooth 未实现 — 必须 HTTPS/file://，且浏览器为 Android Chrome/Edge 或 iOS Bluefy', 'err');
+    return;
+  }
+  try {
+    setStat('connecting', '搜索中…');
+    device = await navigator.bluetooth.requestDevice({
+      filters: [
+        { services: [SVC] },
+        { name: 'OPTIC HUD' },
+        { namePrefix: 'OPTIC' },
+      ],
+      optionalServices: [SVC],
+    });
+    log('选中 ' + device.name);
+    device.addEventListener('gattserverdisconnected', () => {
+      setStat('', '断开');
+      log('GATT 断开', 'err');
+      chr = null;
+    });
+    setStat('connecting', '连接 GATT…');
+    const srv = await device.gatt.connect();
+    const s = await srv.getPrimaryService(SVC);
+    chr = await s.getCharacteristic(CHR);
+    setStat('connected', device.name);
+    log('已连接 / characteristic 就绪', 'ok');
+    $('btnConnect').textContent = '已连接 · ' + device.name;
+  } catch (e) {
+    setStat('', '未连接');
+    log('连接失败: ' + e.message, 'err');
+  }
+}
+
+async function send(byteHex) {
+  if (!chr) { log('未连接', 'err'); return; }
+  try {
+    const b = new Uint8Array([parseInt(byteHex, 16)]);
+    await chr.writeValueWithoutResponse(b);
+    log('→ 0x' + byteHex.replace('0x',''), 'ok');
+    if (byteHex === '0x02' || byteHex === '0x03') {
+      paused = (byteHex === '0x02');
+      $('btnPp').textContent = paused ? '▶' : '⏸';
+      $('btnPp').dataset.cmd = paused ? '0x03' : '0x02';
+    }
+  } catch (e) {
+    log('写入失败: ' + e.message, 'err');
+  }
+}
+
+$('btnConnect').addEventListener('click', connect);
+document.querySelectorAll('[data-cmd]').forEach(b => {
+  b.addEventListener('click', () => send(b.dataset.cmd));
+});
+</script>
+
+</body>
+</html>

@@ -1,0 +1,14 @@
+[Unit]
+Description=OPTIC Home HUD · HTTPS share for Web Bluetooth secure context
+After=network.target
+
+[Service]
+Type=simple
+User=radxa
+WorkingDirectory=/usr/share/optic-hud
+ExecStart=/usr/bin/python3 /usr/share/optic-hud/optic_share.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

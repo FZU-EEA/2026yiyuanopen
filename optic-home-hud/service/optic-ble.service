@@ -1,0 +1,16 @@
+[Unit]
+Description=OPTIC Home HUD · BLE peripheral + localhost SSE bridge
+After=bluetooth.service
+Requires=bluetooth.service
+
+[Service]
+Type=simple
+User=root
+ExecStartPre=/usr/bin/btmgmt connectable on
+ExecStartPre=/usr/bin/btmgmt advertising on
+ExecStart=/usr/bin/python3 /usr/share/optic-hud/optic_ble.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
