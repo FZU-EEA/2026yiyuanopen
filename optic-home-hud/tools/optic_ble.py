@@ -31,11 +31,17 @@ import dbus.mainloop.glib
 import dbus.service
 from gi.repository import GLib
 
+import net_provision
+from status_bus import STATUS
+
 # -----------------------------------------------------------------------------
 # UUIDs
 # -----------------------------------------------------------------------------
 SVC_UUID  = "12345678-1234-5678-1234-56789abcdef0"
 CMD_UUID  = "12345678-1234-5678-1234-56789abcdef1"
+WIFI_SCAN_UUID   = "12345678-1234-5678-1234-56789abcdef2"
+WIFI_CONFIG_UUID = "12345678-1234-5678-1234-56789abcdef3"
+STATUS_UUID      = "12345678-1234-5678-1234-56789abcdef4"
 ADAPTER   = "/org/bluez/hci0"
 DEVICE_NAME = "OPTIC HUD"
 
@@ -199,6 +205,61 @@ class CmdCharacteristic(dbus.service.Object):
         n = BUS.publish(msg)
         print(f"[ble] 0x{b0:02x} -> {msg}  delivered_to={n}", flush=True)
 
+class WifiScanChar(dbus.service.Object):
+    def __init__(self, bus, index, service):
+        self.path = f"{service.path}/char{index}"
+        self.uuid = WIFI_SCAN_UUID
+        self.flags = ["write", "notify"]
+        self.service = service
+        self.bus = bus
+        self.notifying = False
+        dbus.service.Object.__init__(self, bus, self.path)
+
+    def get_path(self): return dbus.ObjectPath(self.path)
+
+    def get_properties(self):
+        return {GATT_CHR_IFACE: {
+            "Service": self.service.get_path(),
+            "UUID": self.uuid,
+            "Flags": dbus.Array(self.flags, signature="s"),
+        }}
+
+    @dbus.service.method(DBUS_PROP_IFACE, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, interface):
+        if interface != GATT_CHR_IFACE: raise Exception("unknown iface")
+        return self.get_properties()[GATT_CHR_IFACE]
+
+    @dbus.service.method(GATT_CHR_IFACE, in_signature="aya{sv}")
+    def WriteValue(self, value, options):
+        # any write triggers a background scan
+        threading.Thread(target=self._do_scan, daemon=True).start()
+
+    @dbus.service.method(GATT_CHR_IFACE, in_signature="a{sv}")
+    def StartNotify(self, options): self.notifying = True
+
+    @dbus.service.method(GATT_CHR_IFACE)
+    def StopNotify(self): self.notifying = False
+
+    @dbus.service.signal(DBUS_PROP_IFACE, signature="sa{sv}as")
+    def PropertiesChanged(self, interface, changed, invalidated): pass
+
+    def _notify(self, payload_bytes: bytes):
+        if not self.notifying:
+            return
+        self.PropertiesChanged(
+            GATT_CHR_IFACE,
+            {"Value": dbus.Array([dbus.Byte(b) for b in payload_bytes], signature="y")},
+            [],
+        )
+
+    def _do_scan(self):
+        count = 0
+        for entry in net_provision.scan_wifi():
+            self._notify(json.dumps(entry).encode())
+            count += 1
+        self._notify(json.dumps({"done": True, "count": count}).encode())
+
+
 class Advertisement(dbus.service.Object):
     PATH = "/io/optic/adv0"
     def __init__(self, bus):
@@ -242,6 +303,7 @@ def main():
     svc = Service(bus, 0, SVC_UUID, True)
     chr_ = CmdCharacteristic(bus, 0, svc)
     svc.add_chr(chr_)
+    wifi_scan = WifiScanChar(bus, 1, svc); svc.add_chr(wifi_scan)
     app.add_service(svc)
 
     # register GATT app
