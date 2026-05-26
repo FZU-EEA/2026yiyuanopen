@@ -321,6 +321,61 @@ class WifiConfigChar(dbus.service.Object):
                 "error": {"code": "conf_write", "msg": str(e)}}})
 
 
+class StatusChar(dbus.service.Object):
+    def __init__(self, bus, index, service):
+        self.path = f"{service.path}/char{index}"
+        self.uuid = STATUS_UUID
+        self.flags = ["read", "notify"]
+        self.service = service
+        self.notifying = False
+        dbus.service.Object.__init__(self, bus, self.path)
+        # subscribe to STATUS changes — called from worker threads
+        STATUS.subscribe(self._on_status_change)
+
+    def get_path(self): return dbus.ObjectPath(self.path)
+
+    def get_properties(self):
+        return {GATT_CHR_IFACE: {
+            "Service": self.service.get_path(),
+            "UUID": self.uuid,
+            "Flags": dbus.Array(self.flags, signature="s"),
+        }}
+
+    @dbus.service.method(DBUS_PROP_IFACE, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, interface):
+        if interface != GATT_CHR_IFACE: raise Exception("unknown iface")
+        return self.get_properties()[GATT_CHR_IFACE]
+
+    @dbus.service.method(GATT_CHR_IFACE, in_signature="a{sv}", out_signature="ay")
+    def ReadValue(self, options):
+        payload = json.dumps(STATUS.snapshot()).encode("utf-8")
+        return [dbus.Byte(b) for b in payload[:512]]
+
+    @dbus.service.method(GATT_CHR_IFACE, in_signature="a{sv}")
+    def StartNotify(self, options):
+        self.notifying = True
+        # push current snapshot immediately on subscribe
+        self._push(STATUS.snapshot())
+
+    @dbus.service.method(GATT_CHR_IFACE)
+    def StopNotify(self): self.notifying = False
+
+    @dbus.service.signal(DBUS_PROP_IFACE, signature="sa{sv}as")
+    def PropertiesChanged(self, interface, changed, invalidated): pass
+
+    def _on_status_change(self, snap):
+        if self.notifying:
+            self._push(snap)
+
+    def _push(self, snap):
+        payload = json.dumps(snap).encode("utf-8")[:512]
+        self.PropertiesChanged(
+            GATT_CHR_IFACE,
+            {"Value": dbus.Array([dbus.Byte(b) for b in payload], signature="y")},
+            [],
+        )
+
+
 class Advertisement(dbus.service.Object):
     PATH = "/io/optic/adv0"
     def __init__(self, bus):
@@ -366,6 +421,7 @@ def main():
     svc.add_chr(chr_)
     wifi_scan = WifiScanChar(bus, 1, svc); svc.add_chr(wifi_scan)
     wifi_cfg  = WifiConfigChar(bus, 2, svc); svc.add_chr(wifi_cfg)
+    status_ch = StatusChar(bus, 3, svc); svc.add_chr(status_ch)
     app.add_service(svc)
 
     # register GATT app
