@@ -1,6 +1,10 @@
 import subprocess
+import sys
+import pathlib
 from unittest.mock import patch, MagicMock
-import sys, pathlib
+import json
+import pytest
+
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 import net_provision
 
@@ -17,6 +21,15 @@ def test_scan_wifi_handles_subprocess_error():
     with patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "nmcli")):
         results = list(net_provision.scan_wifi())
     assert results == []
+
+def test_scan_wifi_handles_escaped_colon_in_ssid():
+    mock_out = "My\\:Network:80:WPA2:*\n"
+    with patch("subprocess.check_output", return_value=mock_out):
+        results = list(net_provision.scan_wifi())
+    assert len(results) == 1
+    assert results[0]["ssid"] == "My:Network"
+    assert results[0]["rssi"] == -20
+    assert results[0]["current"] is True
 
 def test_apply_wifi_success():
     nmcli_responses = [MagicMock(returncode=0, stdout="", stderr="")]
@@ -35,7 +48,6 @@ def test_apply_wifi_auth_failed():
     assert progress[-1]["state"] == "failed"
     assert progress[-1]["error"]["code"] == "auth_failed"
 
-import json, tempfile
 def test_write_mqtt_conf_writes_json(tmp_path):
     target = tmp_path / "conf.json"
     with patch.object(net_provision, "MQTT_CONF", str(target)), \
@@ -53,3 +65,10 @@ def test_write_mqtt_conf_with_auth(tmp_path):
     data = json.loads(target.read_text())
     assert data["username"] == "u"
     assert data["password"] == "p"
+
+def test_write_mqtt_conf_raises_on_restart_failure(tmp_path):
+    target = tmp_path / "conf.json"
+    with patch.object(net_provision, "MQTT_CONF", str(target)), \
+         patch("subprocess.run", return_value=MagicMock(returncode=1, stderr="Unit not found")):
+        with pytest.raises(RuntimeError, match="optic-mqtt restart failed"):
+            net_provision.write_mqtt_conf("h", 1883)

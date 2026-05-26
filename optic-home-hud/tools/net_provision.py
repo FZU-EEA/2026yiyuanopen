@@ -4,8 +4,10 @@ All functions are sync (blocking subprocess). Callers should run on
 a worker thread when called from D-Bus / GLib main loop context.
 """
 from __future__ import annotations
+import re
 import subprocess
 import json
+import os
 import pathlib
 from typing import Iterator
 
@@ -16,21 +18,23 @@ def scan_wifi() -> Iterator[dict]:
     """Yield {ssid, rssi, sec, current} per visible AP. Filters empty SSIDs."""
     try:
         out = subprocess.check_output(
-            [NMCLI, "-t", "-f", "SSID,SIGNAL,SECURITY,IN-USE",
+            [NMCLI, "-t", "-e", "yes", "-f", "SSID,SIGNAL,SECURITY,IN-USE",
              "dev", "wifi", "list", "--rescan", "yes"],
             text=True, stderr=subprocess.DEVNULL,
         )
     except (subprocess.CalledProcessError, FileNotFoundError):
         return
     for line in out.splitlines():
-        parts = line.split(":", 3)
+        parts = re.split(r"(?<!\\):", line, maxsplit=3)
         if len(parts) < 4:
             continue
-        ssid, sig, sec, inuse = parts
+        ssid, sig, sec, inuse = (p.replace("\\:", ":") for p in parts)
         if not ssid:
             continue
-        try: rssi = int(sig) - 100
-        except ValueError: rssi = -100
+        try:
+            rssi = int(sig) - 100
+        except ValueError:
+            rssi = -100
         yield {
             "ssid": ssid,
             "rssi": rssi,
@@ -67,9 +71,14 @@ def apply_wifi(ssid: str, psk: str, timeout_s: int = 30) -> Iterator[dict]:
 
 def write_mqtt_conf(broker: str, port: int, user: str | None = None, password: str | None = None) -> None:
     cfg = {"broker": f"{broker}:{port}", "client_id": "a7z-optic"}
-    if user:
+    if user is not None:
         cfg["username"] = user
-    if password:
+    if password is not None:
         cfg["password"] = password
-    pathlib.Path(MQTT_CONF).write_text(json.dumps(cfg, indent=2))
-    subprocess.run(["systemctl", "restart", "optic-mqtt"], check=False)
+    tmp = MQTT_CONF + ".tmp"
+    pathlib.Path(tmp).write_text(json.dumps(cfg, indent=2))
+    os.rename(tmp, MQTT_CONF)
+    r = subprocess.run(["systemctl", "restart", "optic-mqtt"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"optic-mqtt restart failed: {r.stderr.strip()}")
