@@ -97,6 +97,12 @@
   .adjust .btn{padding:34px 0;text-align:center;border:1.5px solid var(--line);font:200 72px/1 var(--font-display);color:var(--accent)}
   .adjust .label{align-self:center;font:400 22px/1.3 var(--font-mono);color:var(--muted);letter-spacing:0.22em;text-transform:uppercase;text-align:center}
 
+  .optic-focus{
+    outline: 2.5px solid var(--accent);
+    outline-offset: 4px;
+    box-shadow: 0 0 24px rgba(123,227,255,0.45);
+  }
+
   /* BOTTOM */
   .bot{
     position:absolute;left:0;right:0;bottom:0;
@@ -182,16 +188,16 @@
       <div class="ctrls">
 
         <div class="mode">
-          <div class="b on"><span class="g">⊙</span>自动</div>
-          <div class="b"><span class="g">☾</span>睡眠</div>
-          <div class="b"><span class="g">★</span>最爱</div>
-          <div class="b"><span class="g">↟</span>强力</div>
+          <div class="b on" data-focus><span class="g">⊙</span>自动</div>
+          <div class="b" data-focus><span class="g">☾</span>睡眠</div>
+          <div class="b" data-focus><span class="g">★</span>最爱</div>
+          <div class="b" data-focus><span class="g">↟</span>强力</div>
         </div>
 
         <div class="adjust">
-          <div class="btn">−</div>
+          <div class="btn" data-focus>−</div>
           <div class="label">风量<br/>调节</div>
-          <div class="btn">+</div>
+          <div class="btn" data-focus>+</div>
         </div>
 
         <div class="stats">
@@ -247,6 +253,53 @@
       stage.style.transform='translate('+tx+'px,'+ty+'px) scale('+s+')';
     }
     window.addEventListener('resize',fit); fit();
+  })();
+  // === D-pad focus navigation ===
+  (function(){
+    const items = Array.from(document.querySelectorAll('[data-focus]'));
+    if (!items.length) return;
+    let idx = -1;
+    function setIdx(i){
+      if (idx >= 0 && items[idx]) items[idx].classList.remove('optic-focus');
+      idx = ((i % items.length) + items.length) % items.length;
+      items[idx].classList.add('optic-focus');
+      items[idx].scrollIntoView({block:'nearest', inline:'nearest', behavior:'smooth'});
+    }
+    function clearFocus(){
+      if (idx >= 0 && items[idx]) items[idx].classList.remove('optic-focus');
+      idx = -1;
+    }
+    function rect(el){ return el.getBoundingClientRect(); }
+    function nearestInDir(dir){
+      if (idx < 0) return 0;
+      const cur = rect(items[idx]);
+      const cx = cur.left + cur.width/2, cy = cur.top + cur.height/2;
+      let best = -1, bestScore = Infinity;
+      items.forEach((el, i) => {
+        if (i === idx) return;
+        const r = rect(el);
+        const ex = r.left + r.width/2, ey = r.top + r.height/2;
+        const dx = ex - cx, dy = ey - cy;
+        let ok = false, dist = 0;
+        if (dir === 'right') { ok = dx > 8 && Math.abs(dy) < cur.height*2; dist = dx + Math.abs(dy)*1.5; }
+        if (dir === 'left')  { ok = dx < -8 && Math.abs(dy) < cur.height*2; dist = -dx + Math.abs(dy)*1.5; }
+        if (dir === 'down')  { ok = dy > 8 && Math.abs(dx) < cur.width*2; dist = dy + Math.abs(dx)*1.5; }
+        if (dir === 'up')    { ok = dy < -8 && Math.abs(dx) < cur.width*2; dist = -dy + Math.abs(dx)*1.5; }
+        if (ok && dist < bestScore) { bestScore = dist; best = i; }
+      });
+      return best;
+    }
+    window.addEventListener('message', e => {
+      const m = e.data || {};
+      if (m.action === 'nav') {
+        const next = (idx < 0) ? 0 : nearestInDir(m.dir);
+        if (next >= 0) setIdx(next);
+      } else if (m.action === 'select') {
+        if (idx >= 0 && items[idx]) items[idx].click();
+      } else if (m.action === 'back') {
+        clearFocus();
+      }
+    });
   })();
 </script>
 </body>

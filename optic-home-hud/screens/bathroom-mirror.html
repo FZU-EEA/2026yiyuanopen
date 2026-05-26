@@ -225,6 +225,12 @@
   .anchor::after{top:50%;left:-8px;right:-8px;height:2px;transform:translateY(-50%)}
   .a-1{left:80px;top:160px}
   .a-2{right:80px;top:160px}
+
+  .optic-focus{
+    outline: 2.5px solid var(--accent);
+    outline-offset: 4px;
+    box-shadow: 0 0 24px rgba(123,227,255,0.45);
+  }
 </style>
 </head>
 <body>
@@ -314,9 +320,9 @@
       </div>
 
       <div class="chips">
-        <div class="chip"><span class="gly">☀</span>起床</div>
-        <div class="chip on"><span class="gly">●</span>洗漱</div>
-        <div class="chip"><span class="gly">→</span>出门</div>
+        <div class="chip" data-focus><span class="gly">☀</span>起床</div>
+        <div class="chip on" data-focus><span class="gly">●</span>洗漱</div>
+        <div class="chip" data-focus><span class="gly">→</span>出门</div>
       </div>
 
       <div class="gestures">
@@ -337,6 +343,53 @@
       stage.style.transform='translate('+tx+'px,'+ty+'px) scale('+s+')';
     }
     window.addEventListener('resize',fit); fit();
+  })();
+  // === D-pad focus navigation ===
+  (function(){
+    const items = Array.from(document.querySelectorAll('[data-focus]'));
+    if (!items.length) return;
+    let idx = -1;
+    function setIdx(i){
+      if (idx >= 0 && items[idx]) items[idx].classList.remove('optic-focus');
+      idx = ((i % items.length) + items.length) % items.length;
+      items[idx].classList.add('optic-focus');
+      items[idx].scrollIntoView({block:'nearest', inline:'nearest', behavior:'smooth'});
+    }
+    function clearFocus(){
+      if (idx >= 0 && items[idx]) items[idx].classList.remove('optic-focus');
+      idx = -1;
+    }
+    function rect(el){ return el.getBoundingClientRect(); }
+    function nearestInDir(dir){
+      if (idx < 0) return 0;
+      const cur = rect(items[idx]);
+      const cx = cur.left + cur.width/2, cy = cur.top + cur.height/2;
+      let best = -1, bestScore = Infinity;
+      items.forEach((el, i) => {
+        if (i === idx) return;
+        const r = rect(el);
+        const ex = r.left + r.width/2, ey = r.top + r.height/2;
+        const dx = ex - cx, dy = ey - cy;
+        let ok = false, dist = 0;
+        if (dir === 'right') { ok = dx > 8 && Math.abs(dy) < cur.height*2; dist = dx + Math.abs(dy)*1.5; }
+        if (dir === 'left')  { ok = dx < -8 && Math.abs(dy) < cur.height*2; dist = -dx + Math.abs(dy)*1.5; }
+        if (dir === 'down')  { ok = dy > 8 && Math.abs(dx) < cur.width*2; dist = dy + Math.abs(dx)*1.5; }
+        if (dir === 'up')    { ok = dy < -8 && Math.abs(dx) < cur.width*2; dist = -dy + Math.abs(dx)*1.5; }
+        if (ok && dist < bestScore) { bestScore = dist; best = i; }
+      });
+      return best;
+    }
+    window.addEventListener('message', e => {
+      const m = e.data || {};
+      if (m.action === 'nav') {
+        const next = (idx < 0) ? 0 : nearestInDir(m.dir);
+        if (next >= 0) setIdx(next);
+      } else if (m.action === 'select') {
+        if (idx >= 0 && items[idx]) items[idx].click();
+      } else if (m.action === 'back') {
+        clearFocus();
+      }
+    });
   })();
 </script>
 </body>

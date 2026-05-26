@@ -135,6 +135,12 @@
   .anchor::after{top:50%;left:-8px;right:-8px;height:2px;transform:translateY(-50%)}
   .a-1{left:80px;top:160px}
   .a-2{right:80px;top:160px}
+
+  .optic-focus{
+    outline: 2.5px solid var(--accent);
+    outline-offset: 4px;
+    box-shadow: 0 0 24px rgba(123,227,255,0.45);
+  }
 </style>
 </head>
 <body>
@@ -190,22 +196,22 @@
             <span class="meta">14 传感 · 5 摄像头</span>
           </div>
           <div class="tiles">
-            <div class="tile">
+            <div class="tile" data-focus>
               <div class="nm">入户门</div>
               <div class="st">已锁</div>
               <div class="sub">22:48 关闭</div>
             </div>
-            <div class="tile warn">
+            <div class="tile warn" data-focus>
               <div class="nm">厨房烟感</div>
               <div class="st">浓度升</div>
               <div class="sub">CO 48 ppm · 已通风</div>
             </div>
-            <div class="tile">
+            <div class="tile" data-focus>
               <div class="nm">玄关摄像</div>
               <div class="st">录制中</div>
               <div class="sub">1080p · 缓存 18h</div>
             </div>
-            <div class="tile danger">
+            <div class="tile danger" data-focus>
               <div class="nm">后院灯组</div>
               <div class="st">离线</div>
               <div class="sub">Zigbee · 失联 8 m</div>
@@ -244,6 +250,53 @@
       stage.style.transform='translate('+tx+'px,'+ty+'px) scale('+s+')';
     }
     window.addEventListener('resize',fit); fit();
+  })();
+  // === D-pad focus navigation ===
+  (function(){
+    const items = Array.from(document.querySelectorAll('[data-focus]'));
+    if (!items.length) return;
+    let idx = -1;
+    function setIdx(i){
+      if (idx >= 0 && items[idx]) items[idx].classList.remove('optic-focus');
+      idx = ((i % items.length) + items.length) % items.length;
+      items[idx].classList.add('optic-focus');
+      items[idx].scrollIntoView({block:'nearest', inline:'nearest', behavior:'smooth'});
+    }
+    function clearFocus(){
+      if (idx >= 0 && items[idx]) items[idx].classList.remove('optic-focus');
+      idx = -1;
+    }
+    function rect(el){ return el.getBoundingClientRect(); }
+    function nearestInDir(dir){
+      if (idx < 0) return 0;
+      const cur = rect(items[idx]);
+      const cx = cur.left + cur.width/2, cy = cur.top + cur.height/2;
+      let best = -1, bestScore = Infinity;
+      items.forEach((el, i) => {
+        if (i === idx) return;
+        const r = rect(el);
+        const ex = r.left + r.width/2, ey = r.top + r.height/2;
+        const dx = ex - cx, dy = ey - cy;
+        let ok = false, dist = 0;
+        if (dir === 'right') { ok = dx > 8 && Math.abs(dy) < cur.height*2; dist = dx + Math.abs(dy)*1.5; }
+        if (dir === 'left')  { ok = dx < -8 && Math.abs(dy) < cur.height*2; dist = -dx + Math.abs(dy)*1.5; }
+        if (dir === 'down')  { ok = dy > 8 && Math.abs(dx) < cur.width*2; dist = dy + Math.abs(dx)*1.5; }
+        if (dir === 'up')    { ok = dy < -8 && Math.abs(dx) < cur.width*2; dist = -dy + Math.abs(dx)*1.5; }
+        if (ok && dist < bestScore) { bestScore = dist; best = i; }
+      });
+      return best;
+    }
+    window.addEventListener('message', e => {
+      const m = e.data || {};
+      if (m.action === 'nav') {
+        const next = (idx < 0) ? 0 : nearestInDir(m.dir);
+        if (next >= 0) setIdx(next);
+      } else if (m.action === 'select') {
+        if (idx >= 0 && items[idx]) items[idx].click();
+      } else if (m.action === 'back') {
+        clearFocus();
+      }
+    });
   })();
 </script>
 </body>
