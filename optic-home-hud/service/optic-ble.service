@@ -6,6 +6,7 @@ Requires=bluetooth.service
 [Service]
 Type=simple
 User=root
+Environment=PYTHONPATH=/usr/share/optic-hud
 ExecStartPre=/usr/bin/btmgmt connectable on
 ExecStartPre=/usr/bin/btmgmt advertising on
 ExecStart=/usr/bin/python3 /usr/share/optic-hud/optic_ble.py
