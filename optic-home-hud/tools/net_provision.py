@@ -37,3 +37,29 @@ def scan_wifi() -> Iterator[dict]:
             "sec": sec or "open",
             "current": inuse == "*",
         }
+
+
+def apply_wifi(ssid: str, psk: str, timeout_s: int = 30) -> Iterator[dict]:
+    """Yield progress dicts: connecting -> connected | failed."""
+    yield {"state": "connecting", "ssid": ssid}
+    try:
+        subprocess.run(
+            [NMCLI, "dev", "wifi", "connect", ssid, "password", psk, "ifname", "wlan0"],
+            check=True, capture_output=True, text=True, timeout=timeout_s,
+        )
+    except subprocess.CalledProcessError as e:
+        msg = (e.stderr or "").strip()
+        code = "auth_failed" if "Secrets" in msg else "nmcli_error"
+        yield {"state": "failed", "error": {"code": code, "msg": msg or str(e)}}
+        return
+    except subprocess.TimeoutExpired:
+        yield {"state": "failed", "error": {"code": "timeout", "msg": f"{timeout_s}s no link"}}
+        return
+    try:
+        ip_out = subprocess.check_output(
+            [NMCLI, "-g", "IP4.ADDRESS", "dev", "show", "wlan0"], text=True,
+        ).strip()
+        ip = ip_out.split("/")[0] if ip_out else ""
+    except subprocess.CalledProcessError:
+        ip = ""
+    yield {"state": "connected", "ssid": ssid, "ip": ip}

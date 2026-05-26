@@ -17,3 +17,20 @@ def test_scan_wifi_handles_subprocess_error():
     with patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "nmcli")):
         results = list(net_provision.scan_wifi())
     assert results == []
+
+def test_apply_wifi_success():
+    nmcli_responses = [MagicMock(returncode=0, stdout="", stderr="")]
+    with patch("subprocess.run", side_effect=nmcli_responses), \
+         patch("subprocess.check_output", return_value="192.168.3.203/24\n"):
+        progress = list(net_provision.apply_wifi("HomeWifi", "secret"))
+    assert progress[0] == {"state": "connecting", "ssid": "HomeWifi"}
+    assert progress[-1]["state"] == "connected"
+    assert progress[-1]["ip"] == "192.168.3.203"
+
+def test_apply_wifi_auth_failed():
+    err = subprocess.CalledProcessError(4, "nmcli", stderr="Error: Secrets were required")
+    err.stderr = "Error: Secrets were required, but not provided"
+    with patch("subprocess.run", side_effect=err):
+        progress = list(net_provision.apply_wifi("HomeWifi", "wrong"))
+    assert progress[-1]["state"] == "failed"
+    assert progress[-1]["error"]["code"] == "auth_failed"
