@@ -406,8 +406,9 @@ class StatusChar(dbus.service.Object):
 
 class Advertisement(dbus.service.Object):
     PATH = "/io/optic/adv0"
-    def __init__(self, bus):
+    def __init__(self, bus, adv_mgr=None):
         self.bus = bus
+        self._adv_mgr = adv_mgr
         dbus.service.Object.__init__(self, bus, self.PATH)
     def get_path(self): return dbus.ObjectPath(self.PATH)
     def get_properties(self):
@@ -428,7 +429,19 @@ class Advertisement(dbus.service.Object):
         return self.get_properties()[LE_AD_IFACE]
     @dbus.service.method(LE_AD_IFACE, in_signature="", out_signature="")
     def Release(self):
-        print("[adv] released", flush=True)
+        print("[adv] released by BlueZ; scheduling re-register", flush=True)
+        if self._adv_mgr is not None:
+            GLib.timeout_add(500, self._re_register)
+    def _re_register(self):
+        try:
+            self._adv_mgr.RegisterAdvertisement(
+                self.get_path(), {},
+                reply_handler=lambda: print("[adv] re-registered after Release", flush=True),
+                error_handler=lambda e: print(f"[adv] re-register fail: {e}", flush=True),
+            )
+        except Exception as e:
+            print(f"[adv] re-register exception: {e}", flush=True)
+        return False  # one-shot: don't repeat
 
 # -----------------------------------------------------------------------------
 # MQTT status file watcher
@@ -490,8 +503,8 @@ def main():
         error_handler=lambda e: (print(f"[gatt] register fail: {e}", flush=True), sys.exit(2)))
 
     # register advertisement
-    adv = Advertisement(bus)
     am = dbus.Interface(bus.get_object(BLUEZ_SVC, ADAPTER), LE_AD_MGR_IFACE)
+    adv = Advertisement(bus, adv_mgr=am)
     am.RegisterAdvertisement(adv.get_path(), {},
         reply_handler=lambda: print("[adv] advertising as 'OPTIC HUD'", flush=True),
         error_handler=lambda e: (print(f"[adv] register fail: {e}", flush=True), sys.exit(2)))
