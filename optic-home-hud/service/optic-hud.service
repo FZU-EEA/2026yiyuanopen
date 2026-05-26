@@ -25,7 +25,7 @@ ExecStart=/usr/local/chromium/bin/chromium-browser \
   --default-background-color=000000 \
   --user-data-dir=/tmp/optic-hud-profile \
   --use-gl=egl \
-  file:///usr/share/optic-hud/index.html
+  file:///usr/share/optic-hud/rotator.html
 Restart=on-failure
 RestartSec=3
 

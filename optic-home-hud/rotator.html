@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1920,initial-scale=1" />
+<title>OPTIC HUD · rotator</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{
+    width:100%;height:100%;
+    background:#000;color:#fff;
+    overflow:hidden;
+  }
+  iframe{
+    position:fixed;inset:0;
+    width:100vw;height:100vh;
+    border:0;display:block;background:#000;
+  }
+  /* tiny rotator indicator — top-right, hidden on real glasses if needed */
+  .badge{
+    position:fixed;top:14px;right:14px;z-index:10;
+    padding:6px 14px;
+    border:1px solid rgba(140,220,255,0.34);
+    background:rgba(0,0,0,0.65);
+    font:400 14px/1 'JetBrains Mono','IBM Plex Mono',ui-monospace,monospace;
+    letter-spacing:0.24em;text-transform:uppercase;
+    color:rgba(123,227,255,0.85);
+    pointer-events:none;
+  }
+</style>
+</head>
+<body>
+<iframe id="frame" src="screens/hud-main.html" allowtransparency="true"></iframe>
+<div class="badge" id="badge">1/5 · MAIN</div>
+<script>
+  const SCREENS = [
+    {src:"screens/hud-main.html",        label:"MAIN"},
+    {src:"screens/scene-control.html",   label:"SCENE"},
+    {src:"screens/device-detail.html",   label:"DEVICE"},
+    {src:"screens/energy-security.html", label:"OVERVIEW"},
+    {src:"screens/bathroom-mirror.html", label:"BATHROOM"},
+  ];
+  const PERIOD = 8000;
+  const frame = document.getElementById('frame');
+  const badge = document.getElementById('badge');
+  let i = 0;
+  function tick(){
+    i = (i + 1) % SCREENS.length;
+    frame.src = SCREENS[i].src;
+    badge.textContent = (i+1) + "/" + SCREENS.length + " · " + SCREENS[i].label;
+  }
+  setInterval(tick, PERIOD);
+</script>
+</body>
+</html>

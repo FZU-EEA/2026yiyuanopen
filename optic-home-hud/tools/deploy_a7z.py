@@ -42,6 +42,7 @@ sudo_run(client, "rm -rf /tmp/optic-hud-payload")    # clear residue (may be roo
 ssh_run(client, "mkdir -p /tmp/optic-hud-payload/screens")
 sftp = client.open_sftp()
 sftp.put(str(LOCAL_ROOT / "index.html"), "/tmp/optic-hud-payload/index.html")
+sftp.put(str(LOCAL_ROOT / "rotator.html"), "/tmp/optic-hud-payload/rotator.html")
 for html in (LOCAL_ROOT / "screens").glob("*.html"):
     sftp.put(str(html), f"/tmp/optic-hud-payload/screens/{html.name}")
     print(f"    + screens/{html.name}")
@@ -51,7 +52,7 @@ sftp.close()
 # 2. install into /usr/share/optic-hud
 print("[2/5] install to /usr/share/optic-hud")
 sudo_run(client, f"rm -rf {REMOTE_DST} && mkdir -p {REMOTE_DST}/screens")
-sudo_run(client, f"cp /tmp/optic-hud-payload/index.html {REMOTE_DST}/")
+sudo_run(client, f"cp /tmp/optic-hud-payload/index.html /tmp/optic-hud-payload/rotator.html {REMOTE_DST}/")
 sudo_run(client, f"cp /tmp/optic-hud-payload/screens/*.html {REMOTE_DST}/screens/")
 sudo_run(client, f"chown -R radxa:radxa {REMOTE_DST}")
 ssh_run(client, f"ls -la {REMOTE_DST} {REMOTE_DST}/screens 2>&1 | head -20")

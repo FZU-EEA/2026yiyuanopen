@@ -45,17 +45,32 @@
   .dial{position:relative;width:440px;height:440px;justify-self:center}
   .dial svg{width:100%;height:100%;display:block}
   .dial .center{
-    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
-    text-align:center;
+    position:absolute;left:0;right:0;top:0;bottom:0;
+    text-align:center;pointer-events:none;
   }
-  .dial .center .pre{font:500 20px/1 var(--font-mono);color:var(--accent);letter-spacing:0.34em;text-transform:uppercase}
+  /* .num is anchored exactly on ring center; others orbit it. */
   .dial .center .num{
-    margin-top:14px;
-    font:100 168px/0.9 var(--font-display);color:var(--fg);letter-spacing:-0.06em;
+    position:absolute;left:0;right:0;top:50%;
+    transform:translateY(-50%);
+    font:100 132px/0.9 var(--font-display);color:var(--fg);letter-spacing:-0.06em;
     font-variant-numeric:tabular-nums;
   }
-  .dial .center .num sup{font-size:42px;color:var(--accent);vertical-align:top;margin-left:8px;font-weight:200;letter-spacing:0.02em}
-  .dial .center .real{margin-top:12px;font:400 22px/1 var(--font-mono);color:var(--muted);letter-spacing:0.12em}
+  .dial .center .pre{
+    position:absolute;left:0;right:0;
+    top:calc(50% - 86px);transform:translateY(-100%);
+    font:500 20px/1 var(--font-mono);color:var(--accent);
+    letter-spacing:0.34em;text-transform:uppercase;
+  }
+  .dial .center .unit{
+    position:absolute;left:0;right:0;top:calc(50% + 78px);
+    font:300 28px/1 var(--font-mono);color:var(--accent);
+    letter-spacing:0.04em;
+  }
+  .dial .center .real{
+    position:absolute;left:0;right:0;top:calc(50% + 118px);
+    font:400 22px/1 var(--font-mono);color:var(--muted);
+    letter-spacing:0.12em;
+  }
   .dial .center .real em{color:var(--ok);font-style:normal;margin-left:10px}
 
   /* CONTROLS */
@@ -155,13 +170,11 @@
             <line x1="280" y1="60" x2="280" y2="92" stroke="#7be3ff" stroke-width="4" stroke-linecap="round"/>
             <circle cx="280" cy="76" r="9" fill="#7be3ff"/>
           </g>
-          <!-- range labels -->
-          <text x="100" y="450" fill="rgba(255,255,255,0.46)" font-family="ui-monospace,monospace" font-size="22" letter-spacing="2">0</text>
-          <text x="424" y="450" fill="rgba(255,255,255,0.46)" font-family="ui-monospace,monospace" font-size="22" letter-spacing="2">150</text>
         </svg>
         <div class="center">
           <div class="pre">PM 2.5</div>
-          <div class="num">28<sup>μg/m³</sup></div>
+          <div class="num">28</div>
+          <div class="unit">μg/m³</div>
           <div class="real">空气优<em>低于标准 65 %</em></div>
         </div>
       </div>
