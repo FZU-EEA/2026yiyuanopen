@@ -423,6 +423,36 @@ class Advertisement(dbus.service.Object):
         print("[adv] released", flush=True)
 
 # -----------------------------------------------------------------------------
+# MQTT status file watcher
+# -----------------------------------------------------------------------------
+def watch_mqtt_status_file():
+    """Background watcher: polls /run/optic-mqtt-status.json every 2s.
+    When content changes, push delta to STATUS bus (which the BLE
+    StatusChar fans out via Notify). File is written by mqtt_bridge.py
+    (separate process, plan ① scope). If file doesn't exist, this
+    watcher silently waits — non-fatal.
+    """
+    import time, pathlib, json
+    path = pathlib.Path("/run/optic-mqtt-status.json")
+    last = None
+    while True:
+        try:
+            data = path.read_text()
+            if data != last:
+                try:
+                    payload = json.loads(data)
+                    STATUS.update(payload)
+                    last = data
+                except json.JSONDecodeError:
+                    pass  # partial write, retry next tick
+        except FileNotFoundError:
+            pass  # mqtt_bridge not running yet
+        except Exception as e:
+            print(f"[mqtt-watch] error: {e}", file=sys.stderr)
+        time.sleep(2)
+
+
+# -----------------------------------------------------------------------------
 # main
 # -----------------------------------------------------------------------------
 def main():
@@ -460,6 +490,9 @@ def main():
 
     # localhost SSE
     start_sse()
+
+    # MQTT status file watcher (reads /run/optic-mqtt-status.json written by mqtt_bridge.py)
+    threading.Thread(target=watch_mqtt_status_file, name="mqtt-status-watch", daemon=True).start()
 
     loop = GLib.MainLoop()
     signal.signal(signal.SIGTERM, lambda *_: loop.quit())
