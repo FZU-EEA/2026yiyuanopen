@@ -73,6 +73,10 @@
         let m; try { m = JSON.parse(e.data); } catch { return; }
         if (!m || !m.action) return;
         if (m.action === 'hello')  return;
+        if (m.action === 'nav' || m.action === 'select' || m.action === 'back') {
+          try { frame.contentWindow.postMessage(m, '*'); } catch(err) { /* iframe not ready */ }
+          return;
+        }
         if (m.action === 'next')   { show(i + 1); if (!paused) startTimer(); return; }
         if (m.action === 'prev')   { show(i - 1); if (!paused) startTimer(); return; }
         if (m.action === 'pause')  { paused = true;  stopTimer(); show(i); return; }
