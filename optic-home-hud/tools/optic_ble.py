@@ -22,7 +22,7 @@ Command bytes:
 Run:  sudo python3 optic_ble.py
 """
 from __future__ import annotations
-import json, threading, sys, signal
+import json, threading, sys, signal, socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from queue import Queue, Empty
 
@@ -213,6 +213,7 @@ class WifiScanChar(dbus.service.Object):
         self.service = service
         self.bus = bus
         self.notifying = False
+        self._scanning = False
         dbus.service.Object.__init__(self, bus, self.path)
 
     def get_path(self): return dbus.ObjectPath(self.path)
@@ -232,6 +233,9 @@ class WifiScanChar(dbus.service.Object):
     @dbus.service.method(GATT_CHR_IFACE, in_signature="aya{sv}")
     def WriteValue(self, value, options):
         # any write triggers a background scan
+        if self._scanning:
+            return  # already scanning, ignore re-trigger
+        self._scanning = True
         threading.Thread(target=self._do_scan, daemon=True).start()
 
     @dbus.service.method(GATT_CHR_IFACE, in_signature="a{sv}")
@@ -253,11 +257,14 @@ class WifiScanChar(dbus.service.Object):
         )
 
     def _do_scan(self):
-        count = 0
-        for entry in net_provision.scan_wifi():
-            self._notify(json.dumps(entry).encode())
-            count += 1
-        self._notify(json.dumps({"done": True, "count": count}).encode())
+        try:
+            count = 0
+            for entry in net_provision.scan_wifi():
+                self._notify(json.dumps(entry).encode())
+                count += 1
+            self._notify(json.dumps({"done": True, "count": count}).encode())
+        finally:
+            self._scanning = False
 
 
 class WifiConfigChar(dbus.service.Object):
@@ -302,13 +309,26 @@ class WifiConfigChar(dbus.service.Object):
             STATUS.update({"wifi": progress})
             if progress.get("state") == "failed":
                 return
-        # wifi connected — write mqtt conf and restart optic-mqtt
+        # wifi connected — validate mqtt params then write conf
+        host = cfg.get("mqtt_host", "")
+        if not host:
+            STATUS.update({"mqtt": {"state": "failed",
+                "error": {"code": "empty_host", "msg": "mqtt_host is required"}}})
+            return
+        try:
+            port = int(cfg.get("mqtt_port", 1883))
+            if not (1 <= port <= 65535):
+                raise ValueError(f"port {port} out of range")
+        except ValueError as e:
+            STATUS.update({"mqtt": {"state": "failed",
+                "error": {"code": "bad_port", "msg": str(e)}}})
+            return
         STATUS.update({"mqtt": {"state": "connecting",
-            "broker": f"{cfg.get('mqtt_host', '')}:{cfg.get('mqtt_port', 1883)}"}})
+            "broker": f"{host}:{port}"}})
         try:
             net_provision.write_mqtt_conf(
-                cfg.get("mqtt_host", ""),
-                int(cfg.get("mqtt_port", 1883)),
+                host,
+                port,
                 cfg.get("mqtt_user"),
                 cfg.get("mqtt_pass"),
             )
@@ -423,6 +443,7 @@ def main():
     wifi_cfg  = WifiConfigChar(bus, 2, svc); svc.add_chr(wifi_cfg)
     status_ch = StatusChar(bus, 3, svc); svc.add_chr(status_ch)
     app.add_service(svc)
+    STATUS.update({"host": socket.gethostname(), "fw": "optic-ble 0.4"})
 
     # register GATT app
     gm = dbus.Interface(bus.get_object(BLUEZ_SVC, ADAPTER), GATT_MGR_IFACE)

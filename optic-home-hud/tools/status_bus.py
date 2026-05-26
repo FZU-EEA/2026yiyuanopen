@@ -8,7 +8,7 @@ Thread-safe; intended to be called from worker threads as well as
 the GLib main loop.
 """
 from __future__ import annotations
-import copy, sys, threading, traceback
+import copy, sys, threading, time, traceback
 from typing import Callable
 
 class StatusBus:
@@ -24,6 +24,7 @@ class StatusBus:
                     self._state[k] = {**self._state[k], **v}
                 else:
                     self._state[k] = v
+            self._state["ts"] = int(time.time())
             snap = copy.deepcopy(self._state)
         for cb in list(self._subs):
             try:
