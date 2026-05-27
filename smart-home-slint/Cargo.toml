@@ -40,13 +40,30 @@ bytes = "1"
 # Cargo unions features across these and the base [dependencies] entry.
 #
 # RK3568 board (Linux/aarch64 — both this build server and the device
-# are Linux): DRM+KMS direct rendering via the Mali G52 GPU, selected
-# at runtime with SLINT_BACKEND=linuxkms-femtovg.  No winit → no
-# fontconfig-sys → cross-compile works without an aarch64 sysroot.
+# are Linux): DRM+KMS direct rendering via the Mali G52 GPU.
+#
+# Renderer choice (2026-05-28): renderer-skia, not renderer-femtovg.
+# femtovg is a GLES-2.0-era design that does ALL path tessellation +
+# text shaping on the CPU and only uses the GPU for the final raster
+# pass — burn-in showed the main thread saturating at 39% CPU
+# (Mali G52 only ~10% busy) and dropping frames during home-page
+# bursts.  Mali G52 actually exposes GLES 3.2 (libmali strings confirm
+# `OpenGL ES 3.2`), so we can use Skia, which on GLES 3 does path
+# rendering via stencil-and-cover — tessellation moves onto the GPU
+# and CPU just records draw commands.  Cost: bigger binary (~+10 MB),
+# slower first build, extra C/C++ build deps (clang, llvm, python3,
+# ninja).  Worth it on this hardware.
+#
+# Runtime backend stays the same: SLINT_BACKEND=linuxkms-femtovg is
+# the env var name we kept in smart-home.service, but at this point
+# "femtovg" in the env value is just a historical label — the actual
+# renderer is selected at build time by the feature below.  Slint
+# will warn if the name doesn't match an available renderer; safe to
+# update to SLINT_BACKEND=linuxkms-skia at deploy time.
 [target.'cfg(unix)'.dependencies]
 slint = { version = "1.8", default-features = false, features = [
   "backend-linuxkms-noseat",
-  "renderer-femtovg",
+  "renderer-skia",
 ] }
 
 # Windows dev host: no GPU OpenGL in a remote-desktop session, so use
