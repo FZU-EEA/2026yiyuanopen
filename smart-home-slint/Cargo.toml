@@ -13,7 +13,10 @@ slint = { version = "1.8", default-features = false, features = [
   "compat-1-2",
 ] }
 anyhow = "1"
-tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "process"] }
+# Phase 8 dropped the `process` feature — nmcli / bluetoothctl
+# subprocesses moved to the Python backend.  `io-util` is no longer
+# strictly required either but kept until cargo unused-deps confirms.
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -27,11 +30,9 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # bytes crate is already an indirect dep via reqwest; used explicitly
 # in the MJPEG parser to slice frame chunks without extra copies.
 bytes = "1"
-# MQTT client for the DSLamp / "MQTT" tab (Team 4). Pure-Rust, tokio-
-# native async client; no C deps, integrates with the existing
-# multi-thread tokio runtime. `url` feature is NOT needed — we build
-# MqttOptions directly from host:port.
-rumqttc = "0.24"
+# Phase 8 dropped rumqttc — the DSLamp MQTT client now lives in the
+# Python backend (drivers/mqtt_dslamp.py).  The Rust UI talks to
+# /api/lamps over REST + receives lamps_update frames on /api/ws.
 
 [build-dependencies]
 slint-build = "1.8"
