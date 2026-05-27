@@ -18,7 +18,29 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::models::{BleStatus, State};
+use crate::models::{
+    BleStatus, BluetoothDevicesEnvelope, BluetoothStatus, Ec200uReading,
+    LampsEnvelope, State, WifiNetworksEnvelope, WifiStatus,
+    XiaomiDevicesEnvelope,
+};
+
+/// Tag emitted by `ws_loop` whenever the backend pushes a frame.
+///
+/// `Generic` = the existing /api/state path (device/scene/automation
+/// /family/etc).  The specific variants are the Phase 8 driver pushes
+/// (lamps_update, xiaomi_update, wifi_status_update,
+/// bluetooth_status_update, ec_metrics_update, asr_update) so
+/// receivers can refresh only the affected slice of the UI.
+#[derive(Debug, Clone, Copy)]
+pub enum WsEvent {
+    Generic,
+    LampsChanged,
+    XiaomiChanged,
+    WifiChanged,
+    BluetoothChanged,
+    EcMetricsChanged,
+    AsrChanged,
+}
 
 #[derive(Clone)]
 pub struct Api {
@@ -212,10 +234,211 @@ impl Api {
         Ok(v.get("sent").and_then(|x| x.as_bool()).unwrap_or(false))
     }
 
-    /// Long-lived WebSocket listener.  Signals `tx` with `()` every
-    /// time the backend pushes a frame (we then pull /api/state).
-    /// Auto-reconnects with exponential backoff.
-    pub async fn ws_loop(&self, tx: mpsc::Sender<()>) {
+    // ====================================================================
+    // Phase 8 — methods proxying the new backend endpoints.  Each used
+    // to live in a dedicated UI-side module (mqtt::Mqtt, xiaomi::Xiaomi,
+    // wifi::Wifi, bluetooth::Bluetooth, plus the inline EC200U reqwest
+    // poll); all of that hardware/protocol logic now lives in the
+    // FastAPI backend.  The UI just calls REST.
+    // ====================================================================
+
+    // ---- DSLamp (MQTT, via /api/lamps/*) -------------------------------
+
+    pub async fn list_lamps(&self) -> anyhow::Result<LampsEnvelope> {
+        let url = format!("{}/api/lamps", self.base);
+        Ok(self.http.get(&url).send().await?
+            .error_for_status()?.json::<LampsEnvelope>().await?)
+    }
+
+    pub async fn lamp_set_power(&self, suffix: &str, on: bool) -> anyhow::Result<()> {
+        let url = format!("{}/api/lamps/{}/power", self.base, suffix);
+        self.http.post(&url).json(&serde_json::json!({ "on": on }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn lamp_set_brightness(&self, suffix: &str, value: f64) -> anyhow::Result<()> {
+        let url = format!("{}/api/lamps/{}/brightness", self.base, suffix);
+        self.http.post(&url).json(&serde_json::json!({ "value": value.clamp(0.0, 1.0) }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn lamp_set_color(&self, suffix: &str, rgb: [u8; 3]) -> anyhow::Result<()> {
+        let url = format!("{}/api/lamps/{}/color", self.base, suffix);
+        self.http.post(&url).json(&serde_json::json!({ "rgb": [rgb[0], rgb[1], rgb[2]] }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn lamp_set_effect(&self, suffix: &str, effect: &str) -> anyhow::Result<()> {
+        let url = format!("{}/api/lamps/{}/effect", self.base, suffix);
+        self.http.post(&url).json(&serde_json::json!({ "effect": effect }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn lamp_strip_power(&self, suffix: &str, strip: u8, on: bool) -> anyhow::Result<()> {
+        let url = format!("{}/api/lamps/{}/strip", self.base, suffix);
+        self.http.post(&url)
+            .json(&serde_json::json!({ "strip": strip, "power": on }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn lamp_strip_brightness(&self, suffix: &str, strip: u8, value: f64) -> anyhow::Result<()> {
+        let url = format!("{}/api/lamps/{}/strip", self.base, suffix);
+        self.http.post(&url)
+            .json(&serde_json::json!({ "strip": strip, "brightness": value.clamp(0.0, 1.0) }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn lamp_strip_color(&self, suffix: &str, strip: u8, rgb: [u8; 3]) -> anyhow::Result<()> {
+        let url = format!("{}/api/lamps/{}/strip", self.base, suffix);
+        self.http.post(&url)
+            .json(&serde_json::json!({
+                "strip": strip,
+                "rgb": [rgb[0], rgb[1], rgb[2]],
+                "effect": "static",
+            }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn lamp_strip_effect(&self, suffix: &str, strip: u8, effect: &str) -> anyhow::Result<()> {
+        let url = format!("{}/api/lamps/{}/strip", self.base, suffix);
+        self.http.post(&url)
+            .json(&serde_json::json!({ "strip": strip, "effect": effect }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    // ---- Xiaomi (米家, via /api/xiaomi/*) ------------------------------
+
+    pub async fn list_xiaomi(&self) -> anyhow::Result<XiaomiDevicesEnvelope> {
+        let url = format!("{}/api/xiaomi/devices", self.base);
+        Ok(self.http.get(&url).send().await?
+            .error_for_status()?.json::<XiaomiDevicesEnvelope>().await?)
+    }
+
+    pub async fn xiaomi_toggle(&self, did: &str, on: bool) -> anyhow::Result<()> {
+        let url = format!("{}/api/xiaomi/{}/prop", self.base, did);
+        self.http.post(&url)
+            .json(&serde_json::json!({ "prop": "power", "value": on }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn xiaomi_set_value(&self, did: &str, value: f64) -> anyhow::Result<()> {
+        let url = format!("{}/api/xiaomi/{}/prop", self.base, did);
+        self.http.post(&url)
+            .json(&serde_json::json!({ "prop": "value", "value": value }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn xiaomi_action(&self, did: &str, key: &str) -> anyhow::Result<()> {
+        let url = format!("{}/api/xiaomi/{}/action", self.base, did);
+        self.http.post(&url)
+            .json(&serde_json::json!({ "action": key }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    // ---- WiFi (via /api/wifi/*) ----------------------------------------
+
+    pub async fn wifi_status(&self) -> anyhow::Result<WifiStatus> {
+        let url = format!("{}/api/wifi/status", self.base);
+        Ok(self.http.get(&url).send().await?
+            .error_for_status()?.json::<WifiStatus>().await?)
+    }
+
+    pub async fn wifi_scan(&self) -> anyhow::Result<WifiNetworksEnvelope> {
+        let url = format!("{}/api/wifi/scan", self.base);
+        Ok(self.http.get(&url).send().await?
+            .error_for_status()?.json::<WifiNetworksEnvelope>().await?)
+    }
+
+    pub async fn wifi_connect(&self, ssid: &str, password: &str) -> anyhow::Result<()> {
+        let url = format!("{}/api/wifi/connect", self.base);
+        self.http.post(&url)
+            .json(&serde_json::json!({ "ssid": ssid, "password": password }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn wifi_disconnect(&self) -> anyhow::Result<()> {
+        let url = format!("{}/api/wifi/disconnect", self.base);
+        self.http.post(&url).send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn wifi_set_radio(&self, on: bool) -> anyhow::Result<()> {
+        let url = format!("{}/api/wifi/radio", self.base);
+        self.http.post(&url).json(&serde_json::json!({ "on": on }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    // ---- Bluetooth (via /api/bluetooth/*) ------------------------------
+
+    pub async fn bt_status(&self) -> anyhow::Result<BluetoothStatus> {
+        let url = format!("{}/api/bluetooth/status", self.base);
+        Ok(self.http.get(&url).send().await?
+            .error_for_status()?.json::<BluetoothStatus>().await?)
+    }
+
+    pub async fn bt_scan(&self) -> anyhow::Result<BluetoothDevicesEnvelope> {
+        let url = format!("{}/api/bluetooth/scan", self.base);
+        Ok(self.http.get(&url).send().await?
+            .error_for_status()?.json::<BluetoothDevicesEnvelope>().await?)
+    }
+
+    pub async fn bt_paired(&self) -> anyhow::Result<BluetoothDevicesEnvelope> {
+        let url = format!("{}/api/bluetooth/paired", self.base);
+        Ok(self.http.get(&url).send().await?
+            .error_for_status()?.json::<BluetoothDevicesEnvelope>().await?)
+    }
+
+    pub async fn bt_set_power(&self, on: bool) -> anyhow::Result<()> {
+        let url = format!("{}/api/bluetooth/power", self.base);
+        self.http.post(&url).json(&serde_json::json!({ "on": on }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn bt_pair(&self, mac: &str) -> anyhow::Result<()> {
+        let url = format!("{}/api/bluetooth/{}/pair", self.base, mac);
+        self.http.post(&url).send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn bt_connect(&self, mac: &str) -> anyhow::Result<()> {
+        let url = format!("{}/api/bluetooth/{}/connect", self.base, mac);
+        self.http.post(&url).send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn bt_disconnect(&self, mac: &str) -> anyhow::Result<()> {
+        let url = format!("{}/api/bluetooth/{}/disconnect", self.base, mac);
+        self.http.post(&url).send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    // ---- EC200U cloud sensor (via /api/sensor/ec200u) ------------------
+
+    pub async fn sensor_ec200u(&self) -> anyhow::Result<Ec200uReading> {
+        let url = format!("{}/api/sensor/ec200u", self.base);
+        Ok(self.http.get(&url).send().await?
+            .error_for_status()?.json::<Ec200uReading>().await?)
+    }
+
+    /// Long-lived WebSocket listener.  Signals `tx` with a tagged
+    /// `WsEvent` every time the backend pushes a frame, so receivers
+    /// can refresh only the affected slice of the UI.  Auto-reconnects
+    /// with exponential backoff.
+    pub async fn ws_loop(&self, tx: mpsc::Sender<WsEvent>) {
         let mut backoff_ms: u64 = 500;
         loop {
             tracing::info!("ws: connecting to {}", self.ws);
@@ -223,12 +446,22 @@ impl Api {
                 Ok((mut stream, _resp)) => {
                     tracing::info!("ws: connected");
                     backoff_ms = 500;
-                    // Initial fetch to hydrate immediately
-                    let _ = tx.send(()).await;
+                    // Initial fetch hydrates the full snapshot; also
+                    // refresh every Phase 8 slice so the UI has a
+                    // complete starting state.
+                    let _ = tx.send(WsEvent::Generic).await;
+                    let _ = tx.send(WsEvent::LampsChanged).await;
+                    let _ = tx.send(WsEvent::XiaomiChanged).await;
+                    let _ = tx.send(WsEvent::WifiChanged).await;
+                    let _ = tx.send(WsEvent::BluetoothChanged).await;
+                    let _ = tx.send(WsEvent::EcMetricsChanged).await;
                     while let Some(msg) = stream.next().await {
                         match msg {
-                            Ok(Message::Text(_)) | Ok(Message::Binary(_)) => {
-                                let _ = tx.send(()).await;
+                            Ok(Message::Text(t)) => {
+                                let _ = tx.send(classify_ws_text(&t)).await;
+                            }
+                            Ok(Message::Binary(_)) => {
+                                let _ = tx.send(WsEvent::Generic).await;
                             }
                             Ok(Message::Ping(p)) => {
                                 use futures_util::SinkExt;
@@ -247,6 +480,27 @@ impl Api {
             backoff_ms = (backoff_ms * 2).min(10_000);
         }
     }
+}
+
+/// Tag a WS frame by inspecting its `type` (Phase 8 driver frames) or
+/// `kind` (existing state frames) field.  Unknown frames map to
+/// `Generic` so receivers fall back to a full /api/state refresh.
+fn classify_ws_text(t: &str) -> WsEvent {
+    let Ok(v) = serde_json::from_str::<Value>(t) else {
+        return WsEvent::Generic;
+    };
+    if let Some(ty) = v.get("type").and_then(|x| x.as_str()) {
+        return match ty {
+            "lamps_update" => WsEvent::LampsChanged,
+            "xiaomi_update" => WsEvent::XiaomiChanged,
+            "wifi_status_update" => WsEvent::WifiChanged,
+            "bluetooth_status_update" => WsEvent::BluetoothChanged,
+            "ec_metrics_update" => WsEvent::EcMetricsChanged,
+            "asr_update" => WsEvent::AsrChanged,
+            _ => WsEvent::Generic,
+        };
+    }
+    WsEvent::Generic
 }
 
 /// Strip a numeric-only JSON value into a plain f64, accepting
