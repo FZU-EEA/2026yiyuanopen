@@ -1,0 +1,3 @@
+/target/
+# Cargo.lock is optional for binaries; keep it if you want reproducible board builds
+# Cargo.lock

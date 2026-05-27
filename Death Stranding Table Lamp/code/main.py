@@ -466,10 +466,24 @@ def main():
 
     setup_ble()
 
+    # Hardware watchdog: if the main loop ever wedges (e.g. a network
+    # stack deadlock) and stops feeding it, the chip auto-reboots after
+    # ~30 s instead of hanging forever and needing a manual reset. 30 s
+    # leaves ample margin for the slowest normal step (a blocking MQTT
+    # connect). Guarded so the firmware still runs if a given
+    # MicroPython build lacks machine.WDT.
+    try:
+        wdt = machine.WDT(timeout=30000)
+    except Exception as e:
+        wdt = None
+        print("WDT unavailable:", e)
+
     last_mqtt = 0
     last_frame = 0
 
     while True:
+        if wdt:
+            wdt.feed()
         now = time.ticks_ms()
 
         process_pending()

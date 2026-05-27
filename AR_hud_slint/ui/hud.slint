@@ -1,0 +1,402 @@
+// AR HUD — Slint declarative UI
+// Native canvas: 1920 × 1080 px (matches Radxa Cubie A7Z DP-1 output at 1:1)
+//
+// Layout mirrors hud_view.py:
+//   Left/right edges   — animated yellow turn-signal glow bars (SignalBar)
+//   Top-left           — animated red heart icon + HR value + "次/分" suffix (HeartIcon)
+//   Top-centre         — HH:MM clock
+//   Below heart        — speed in km/h (green)
+//   Mid-left           — turn direction label (cyan) + turn distance (white, large)
+//   Right stack        — 目的地 / 剩余时间 / 剩余距离 / 当前位置 (InfoBlock)
+//   Background         — solid dark placeholder; tile-map wiring is a v2 TODO
+//
+// All properties that Rust writes are declared at the HudWindow level with
+// `in property` so slint-build generates set_* / get_* methods.
+
+// ---------------------------------------------------------------------------
+// Sub-component: animated turn-signal glow bar (left or right edge)
+// ---------------------------------------------------------------------------
+component SignalBar {
+    // true = left edge bar; false = right edge bar
+    in property <bool> is-left: true;
+    // true = signal active (animated pulse + scan line)
+    in property <bool> active: false;
+    // animation phase fed from the parent Timer (0.0 … 1.0 cycling)
+    in property <float> anim-phase: 0.0;
+
+    width: 120px;
+    height: 1080px;
+
+    // Pulse factor: active → oscillates 0.78–1.0; inactive → 0.26
+    property <float> pulse: active
+        ? (0.78 + 0.22 * anim-phase)
+        : 0.26;
+
+    // Yellow glow gradient — inner colour fades to transparent towards centre
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: is-left
+            ? @linear-gradient(90deg,
+                rgba(255, 215, 50,  220) 0%,
+                rgba(255, 200, 20,  110) 18%,
+                rgba(255, 190,  0,   25) 45%,
+                rgba(255, 190,  0,    0) 100%)
+            : @linear-gradient(270deg,
+                rgba(255, 215, 50,  220) 0%,
+                rgba(255, 200, 20,  110) 18%,
+                rgba(255, 190,  0,   25) 45%,
+                rgba(255, 190,  0,    0) 100%);
+        opacity: pulse;
+    }
+
+    // Scan-line highlight — only shown when signal is active
+    if active: Rectangle {
+        // Scan line sweeps from top to bottom using anim-phase
+        // Height of the scan band is ~15 % of total height (≈162 px)
+        property <length> scan-band: 162px;
+        property <length> scan-y: -scan-band * 0.5
+            + (parent.height + scan-band) * anim-phase
+            - scan-band * 0.5;
+
+        width: parent.width;
+        height: scan-band;
+        y: scan-y;
+        background: @linear-gradient(180deg,
+            rgba(255, 245, 190, 0)   0%,
+            rgba(255, 245, 190, 185) 50%,
+            rgba(255, 245, 190, 0)   100%);
+        opacity: pulse;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Sub-component: animated red heart icon drawn with Path
+// ---------------------------------------------------------------------------
+component HeartIcon {
+    // Beat phase: 0.0 … 1.0 from the parent Timer (maps to sin cycle)
+    in property <float> beat-phase: 0.0;
+
+    width: 72px;
+    height: 72px;
+
+    // beat-phase → scale 1.0–1.14, alpha 200–255
+    property <float> beat-scale: 1.0 + 0.14 * beat-phase;
+    property <float> beat-alpha: (200.0 + 55.0 * beat-phase) / 255.0;
+
+    // Outer heart — parametric heart curve approximated as a Path with
+    // cubic Bézier segments.  The classic heart shape:
+    //   top-left lobe and top-right lobe meet at the top centre;
+    //   the two sides sweep down to a bottom point.
+    //
+    // Coordinates are in the 0–72 px square (cx=36, cy=38 roughly).
+    Path {
+        width: parent.width * beat-scale;
+        height: parent.height * beat-scale;
+        // Centre the scaled path within the fixed bounding box
+        x: (parent.width  - self.width)  / 2;
+        y: (parent.height - self.height) / 2;
+
+        fill: rgba(210, 30, 45, beat-alpha);
+        stroke: rgba(220, 40, 55, beat-alpha * 0.88);
+        stroke-width: 3px;
+
+        // Heart path: start at bottom tip, draw left half then right half.
+        // Scaled to fit the 72×72 bounding box.
+        MoveTo { x: 36; y: 66; }
+        CubicTo { control-1-x: 10; control-1-y: 50; control-2-x:  4; control-2-y: 34; x:  4; y: 26; }
+        CubicTo { control-1-x:  4; control-1-y: 14; control-2-x: 14; control-2-y:  8; x: 22; y:  8; }
+        CubicTo { control-1-x: 28; control-1-y:  8; control-2-x: 33; control-2-y: 12; x: 36; y: 17; }
+        CubicTo { control-1-x: 39; control-1-y: 12; control-2-x: 44; control-2-y:  8; x: 50; y:  8; }
+        CubicTo { control-1-x: 58; control-1-y:  8; control-2-x: 68; control-2-y: 14; x: 68; y: 26; }
+        CubicTo { control-1-x: 68; control-1-y: 34; control-2-x: 62; control-2-y: 50; x: 36; y: 66; }
+        Close { }
+    }
+
+    // Inner highlight (smaller heart, lighter colour — mimics Python double-layer)
+    Path {
+        width: parent.width * beat-scale * 0.7;
+        height: parent.height * beat-scale * 0.7;
+        x: (parent.width  - self.width)  / 2;
+        y: (parent.height - self.height) / 2;
+
+        fill: rgba(240, 80, 80, max(0.0, beat-alpha - 0.235));
+
+        MoveTo { x: 36; y: 66; }
+        CubicTo { control-1-x: 10; control-1-y: 50; control-2-x:  4; control-2-y: 34; x:  4; y: 26; }
+        CubicTo { control-1-x:  4; control-1-y: 14; control-2-x: 14; control-2-y:  8; x: 22; y:  8; }
+        CubicTo { control-1-x: 28; control-1-y:  8; control-2-x: 33; control-2-y: 12; x: 36; y: 17; }
+        CubicTo { control-1-x: 39; control-1-y: 12; control-2-x: 44; control-2-y:  8; x: 50; y:  8; }
+        CubicTo { control-1-x: 58; control-1-y:  8; control-2-x: 68; control-2-y: 14; x: 68; y: 26; }
+        CubicTo { control-1-x: 68; control-1-y: 34; control-2-x: 62; control-2-y: 50; x: 36; y: 66; }
+        Close { }
+    }
+
+    // Specular glint — small white circle, top-left of heart
+    Rectangle {
+        width: 8px;
+        height: 8px;
+        x: 18px;
+        y: 18px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, beat-alpha * 0.55);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Sub-component: one right-side info block (label above, value below)
+// ---------------------------------------------------------------------------
+component InfoBlock {
+    in property <string> label: "标签";
+    in property <string> value: "--";
+
+    width: 340px;
+    height: 120px;
+
+    VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: label;
+            color: #888888;
+            font-size: 26px;
+            font-weight: 400;
+        }
+        Text {
+            text: value;
+            color: #ffffff;
+            font-size: 38px;
+            font-weight: 700;
+            overflow: elide;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Root window — all state properties live here for Rust to drive
+// ---------------------------------------------------------------------------
+export component HudWindow inherits Window {
+    title: "AR HUD";
+    width: 1920px;
+    height: 1080px;
+    background: #0a0a10;  // near-black placeholder; v2: replace with tile-map Image
+
+    // ------------------------------------------------------------------
+    // Properties written by Rust via set_* (generated by slint-build)
+    // ------------------------------------------------------------------
+    in property <int>    heart-rate: 72;
+    in property <int>    speed: 0;
+    in property <string> destination: "--";
+    in property <string> remaining-time: "--:--";
+    in property <string> remaining-distance: "--";
+    in property <string> current-location: "--";
+    // Turn direction label (e.g. "左转", "直行") — pre-computed in Rust
+    in property <string> turn-label: "";
+    in property <string> turn-distance: "--";
+    in property <bool>   left-signal: false;
+    in property <bool>   right-signal: false;
+    // Clock string "HH:MM" — updated by Rust every 10 s
+    in property <string> clock-text: "00:00";
+
+    // ------------------------------------------------------------------
+    // Internal animation state driven by Timers
+    // ------------------------------------------------------------------
+
+    // Signal-bar / scan-line animation — 8.2 Hz pulse (≈ 122 ms per cycle)
+    // We approximate sin(t * 8.2) with a simple linear sawtooth for the
+    // software renderer (no GPU sin(); avoids pulling in libm just for this).
+    property <float> signal-phase: 0.0;   // 0.0 … 1.0 sawtooth
+
+    Timer {
+        interval: 16ms;  // ~60 fps tick
+        running: true;
+        triggered => {
+            // Advance sawtooth at 8.2 cycles/s: Δ = 8.2 * 0.016 ≈ 0.131
+            signal-phase = mod(signal-phase + 0.131, 1.0);
+        }
+    }
+
+    // Heart beat — ~1.1 Hz (period ≈ 900 ms), triangle wave
+    property <float> heart-phase: 0.0;   // 0.0 … 1.0 → maps to sin-like beat
+    property <bool>  heart-rising: true;
+
+    Timer {
+        interval: 16ms;
+        running: true;
+        triggered => {
+            // Triangle wave: rise 0→1 in 450 ms, fall 1→0 in 450 ms
+            // Δ per frame = 1 / (450 / 16) ≈ 0.0356
+            if (heart-rising) {
+                heart-phase = heart-phase + 0.0356;
+                if (heart-phase >= 1.0) {
+                    heart-phase = 1.0;
+                    heart-rising = false;
+                }
+            } else {
+                heart-phase = heart-phase - 0.0356;
+                if (heart-phase <= 0.0) {
+                    heart-phase = 0.0;
+                    heart-rising = true;
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // TODO (v2): Tile-map background
+    // Replace the solid `background` colour above with an Image element
+    // that is updated from Rust via `set_map_tile(Image)`.  Use OSM tiles
+    // at zoom 15, centred on `lat`/`lon` from HudData.  The tile-loader
+    // should run in a separate tokio task, cache tiles in memory, and call
+    // `slint::invoke_from_event_loop` to blit the composited tile image.
+    // ------------------------------------------------------------------
+
+    // ------------------------------------------------------------------
+    // Left turn-signal bar
+    // ------------------------------------------------------------------
+    SignalBar {
+        is-left: true;
+        active: left-signal;
+        anim-phase: signal-phase;
+        x: 0px;
+        y: 0px;
+    }
+
+    // ------------------------------------------------------------------
+    // Right turn-signal bar
+    // ------------------------------------------------------------------
+    SignalBar {
+        is-left: false;
+        active: right-signal;
+        anim-phase: signal-phase;
+        x: 1920px - self.width;
+        y: 0px;
+    }
+
+    // ------------------------------------------------------------------
+    // Top-left: heart icon + HR value + "次/分" suffix
+    // ------------------------------------------------------------------
+    HeartIcon {
+        x: 140px;
+        y: 40px;
+        beat-phase: heart-phase;
+    }
+
+    // HR numeric value
+    Text {
+        x: 224px;
+        y: 44px;
+        text: heart-rate > 0 ? heart-rate : "---";
+        color: #ffffff;
+        font-size: 52px;
+        font-weight: 700;
+    }
+
+    // "次/分" unit suffix
+    Text {
+        x: 310px;
+        y: 72px;
+        text: "次/分";
+        color: rgba(200, 200, 200, 0.75);
+        font-size: 28px;
+        font-weight: 400;
+    }
+
+    // ------------------------------------------------------------------
+    // Top-centre: HH:MM clock
+    // ------------------------------------------------------------------
+    Text {
+        // Centred: rough left offset assuming ~5 chars × ~52 px ≈ 260 px wide
+        x: (1920px - 300px) / 2;
+        y: 36px;
+        text: clock-text;
+        color: #ffffff;
+        font-size: 64px;
+        font-weight: 700;
+    }
+
+    // ------------------------------------------------------------------
+    // Below heart: speed in km/h (green)
+    // ------------------------------------------------------------------
+    Text {
+        x: 140px;
+        y: 116px;
+        text: speed > 0 ? (speed + " km/h") : "0 km/h";
+        color: #44dd66;   // SPEED_GREEN from theme.py
+        font-size: 52px;
+        font-weight: 700;
+    }
+
+    // ------------------------------------------------------------------
+    // Mid-left: turn direction label (cyan) + turn distance (white, large)
+    // ------------------------------------------------------------------
+    if turn-label != "": Text {
+        x: 140px;
+        y: 440px;
+        text: turn-label;
+        color: #00e5ff;   // TURN_CYAN
+        font-size: 42px;
+        font-weight: 400;
+    }
+
+    if turn-label != "": Text {
+        x: 140px;
+        y: 498px;
+        text: turn-distance;
+        color: #ffffff;
+        font-size: 80px;
+        font-weight: 700;
+    }
+
+    // ------------------------------------------------------------------
+    // Right-side navigation info stack
+    // 目的地 / 剩余时间 / 剩余距离 / 当前位置
+    // ------------------------------------------------------------------
+    InfoBlock {
+        label: "目的地";
+        value: destination;
+        x: 1480px;
+        y: 200px;
+    }
+
+    InfoBlock {
+        label: "剩余时间";
+        value: remaining-time;
+        x: 1480px;
+        y: 380px;
+    }
+
+    InfoBlock {
+        label: "剩余距离";
+        value: remaining-distance;
+        x: 1480px;
+        y: 560px;
+    }
+
+    InfoBlock {
+        label: "当前位置";
+        value: current-location;
+        x: 1480px;
+        y: 740px;
+    }
+
+    // ------------------------------------------------------------------
+    // Bottom-left status dot (always green in demo mode)
+    // ------------------------------------------------------------------
+    Rectangle {
+        x: 24px;
+        y: 1080px - 44px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: #00ff78;
+    }
+
+    Text {
+        x: 52px;
+        y: 1080px - 50px;
+        text: "演示模式";
+        color: rgba(220, 220, 220, 0.70);
+        font-size: 24px;
+        font-weight: 400;
+    }
+}

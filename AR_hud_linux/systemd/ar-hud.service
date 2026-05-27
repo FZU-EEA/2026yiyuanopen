@@ -1,0 +1,41 @@
+[Unit]
+Description=AR HUD Linux (tile map + HUD overlay on DP-1)
+After=network.target
+# AR HUD and smart-home both want DRM master on /dev/dri/card0;
+# they are mutually exclusive.
+Conflicts=smart-home.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/ar-hud-linux
+Environment=SDL_VIDEODRIVER=kmsdrm
+Environment=SDL_VIDEO_KMSDRM_DEVICE_INDEX=0
+Environment=PYTHONUNBUFFERED=1
+# BSP DP-Alt workaround sequence — see notes in /opt/ar-hud-linux/README.md
+# 1. Force DP-1 connector to "on" so the kernel exposes its built-in fallback
+#    mode list (incl. 1920x1080@60) even when HPD never asserts.
+# 2. bypass_training=1 tells the eDP TX to skip the AUX-driven link-training
+#    handshake (which times out because the BSP SBU mux glue is broken).
+# 3. hpd_mask=0x11 fakes the HPD-assert bits so the eDP state machine moves
+#    out of "Plugout" and actually pushes pixels onto the main link lanes.
+# 4. src_max_rate_debug=540 mirrors smart-home's pre-start hint at HBR2.
+ExecStartPre=/bin/sh -c '\
+    echo on  > /sys/class/drm/card0-DP-1/status 2>/dev/null; \
+    echo 1   > /sys/devices/virtual/edp/edp/attr/bypass_training 2>/dev/null; \
+    echo 0x11 > /sys/devices/virtual/edp/edp/attr/hpd_mask 2>/dev/null; \
+    echo 540 > /sys/devices/virtual/edp/edp/attr/src_max_rate_debug 2>/dev/null; \
+    sleep 1; exit 0'
+ExecStart=/usr/bin/python3 -m ar_hud_linux.main --demo --ble --fullscreen --no-cursor
+ExecStopPost=/bin/sh -c '\
+    echo 0    > /sys/devices/virtual/edp/edp/attr/bypass_training 2>/dev/null; \
+    echo 0x0  > /sys/devices/virtual/edp/edp/attr/hpd_mask 2>/dev/null; \
+    echo detect > /sys/class/drm/card0-DP-1/status 2>/dev/null; \
+    exit 0'
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/var/log/ar-hud.log
+StandardError=append:/var/log/ar-hud.log
+
+[Install]
+WantedBy=multi-user.target

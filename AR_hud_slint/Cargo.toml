@@ -1,0 +1,42 @@
+[package]
+name = "ar-hud"
+version = "0.1.0"
+edition = "2021"
+description = "AR HUD for Radxa Cubie A7Z — Slint/linuxkms port of ar_hud_linux"
+
+[dependencies]
+slint = { version = "1.8", default-features = false, features = [
+    "backend-linuxkms-noseat",  # DRM+KMS, no logind/seat needed (runs as root via systemd)
+    "renderer-software",        # pure-software rasteriser — no GPU driver req on linuxkms path
+    "std",
+    "compat-1-2",
+] }
+# chrono: HH:MM clock string without pulling in time-zone databases.
+# Use the "clock" feature (reads /etc/localtime) on Linux; on Windows
+# it falls back to the host clock which is fine for dev.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Simple RNG for hr/speed jitter in demo mode.
+rand = { version = "0.8", default-features = false, features = ["std", "std_rng"] }
+
+[build-dependencies]
+slint-build = "1.8"
+
+[[bin]]
+name = "ar-hud"
+path = "src/main.rs"
+
+[profile.release]
+lto = false
+codegen-units = 16
+strip = true
+opt-level = 3
+panic = "abort"
+incremental = true
+
+[profile.release-dev]
+inherits = "release"
+lto = false
+codegen-units = 256
+opt-level = 1
+strip = false
+incremental = true

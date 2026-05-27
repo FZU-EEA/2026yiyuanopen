@@ -1,0 +1,15 @@
+{
+  "log": {"level": "warn", "timestamp": false},
+  "inbounds": [
+    {"type": "socks", "tag": "in", "listen": "127.0.0.1", "listen_port": 11080}
+  ],
+  "outbounds": [
+    {
+      "type": "socks",
+      "tag": "socks-out",
+      "server": "10.24.79.1",
+      "server_port": 5555,
+      "version": "5"
+    }
+  ]
+}

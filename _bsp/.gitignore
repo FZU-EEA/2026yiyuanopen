@@ -1,0 +1,5 @@
+# Mirror of external Radxa A733 BSP — pulled for code reference only.
+# These are upstream repositories; do not commit back into project repos.
+*
+!.gitignore
+!README.md

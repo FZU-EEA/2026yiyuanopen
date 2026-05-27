@@ -1,0 +1,22 @@
+[Unit]
+Description=DP-1 hotplug watcher (typec partner -> ar-hud restart)
+After=multi-user.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/dp-hotplug-watcher.sh
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+# Default action when a DP-capable Type-C partner attaches: kick ar-hud so
+# its ExecStartPre can re-apply the BSP DP workarounds and grab the new
+# default mode list. Override via systemd drop-in to point at a different
+# service or shell command.
+Environment=ON_ATTACH=systemctl restart ar-hud.service
+Environment=ON_DETACH=
+Environment=POLL_INTERVAL=1
+
+[Install]
+WantedBy=multi-user.target
