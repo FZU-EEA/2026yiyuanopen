@@ -1179,8 +1179,8 @@ fn xiaomi_rows(devices: &[models::XiaomiDevice]) -> Vec<XiaomiDeviceData> {
 /// Pull the latest 米家 device list from the backend and push it into
 /// the UI model.  Called from the WS dispatch loop on
 /// `WsEvent::XiaomiChanged` (was a separate poll loop pre-Phase 8).
-fn refresh_xiaomi_ui(api: Arc<Api>, ui_weak: Weak<AppWindow>) {
-    tokio::spawn(async move {
+fn refresh_xiaomi_ui(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
         match api.list_xiaomi().await {
             Ok(env) => {
                 tracing::debug!("xiaomi: {} device(s)", env.devices.len());
@@ -1298,8 +1298,8 @@ fn mqtt_rows(lamps: &[models::Lamp]) -> Vec<MqttLampData> {
 /// Pull the latest DSLamp set + broker status from the backend and
 /// push them into the MQTT-tab model.  Called from the WS dispatch
 /// loop on `WsEvent::LampsChanged`.
-fn refresh_mqtt_ui(api: Arc<Api>, ui_weak: Weak<AppWindow>) {
-    tokio::spawn(async move {
+fn refresh_mqtt_ui(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
         let env = match api.list_lamps().await {
             Ok(env) => env,
             Err(e) => {
@@ -1340,8 +1340,8 @@ fn wifi_rows(nets: &[models::WifiNetwork]) -> Vec<WifiNetworkData> {
 
 /// Push the current WiFi status into the Settings-tab model.  Called
 /// from the WS dispatch loop on `WsEvent::WifiChanged`.
-fn refresh_wifi_status(api: Arc<Api>, ui_weak: Weak<AppWindow>) {
-    tokio::spawn(async move {
+fn refresh_wifi_status(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
         let status = api.wifi_status().await.unwrap_or_default();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = ui_weak.upgrade() {
@@ -1355,8 +1355,8 @@ fn refresh_wifi_status(api: Arc<Api>, ui_weak: Weak<AppWindow>) {
 
 /// Run one WiFi scan (backend-side) and push the result into the
 /// `wifi-networks` model, toggling `wifi-scanning` around the call.
-fn refresh_wifi_scan(api: Arc<Api>, ui_weak: Weak<AppWindow>) {
-    tokio::spawn(async move {
+fn refresh_wifi_scan(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
         {
             let ui_weak = ui_weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
@@ -1397,8 +1397,8 @@ fn bt_rows(devs: &[models::BluetoothDevice]) -> Vec<BtDeviceData> {
 /// model.  Called from the WS dispatch loop on
 /// `WsEvent::BluetoothChanged`.  Also fetches the paired list once to
 /// populate the "N paired" summary row.
-fn refresh_bt_status(api: Arc<Api>, ui_weak: Weak<AppWindow>) {
-    tokio::spawn(async move {
+fn refresh_bt_status(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
         let status = api.bt_status().await.unwrap_or_default();
         let paired = api.bt_paired().await
             .map(|e| e.devices.len() as i32)
@@ -1415,8 +1415,8 @@ fn refresh_bt_status(api: Arc<Api>, ui_weak: Weak<AppWindow>) {
 
 /// Run one Bluetooth scan (backend-side) and push the result into the
 /// `bt-devices` model, toggling `bt-scanning` around the call.
-fn refresh_bt_scan(api: Arc<Api>, ui_weak: Weak<AppWindow>) {
-    tokio::spawn(async move {
+fn refresh_bt_scan(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
         {
             let ui_weak = ui_weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
@@ -1444,8 +1444,8 @@ fn refresh_bt_scan(api: Arc<Api>, ui_weak: Weak<AppWindow>) {
 /// Pull /api/sensor/ec200u and push the result into the EC card +
 /// ASR text model.  Called from the WS dispatch loop on
 /// `WsEvent::EcMetricsChanged` and `WsEvent::AsrChanged`.
-fn refresh_ec200u(api: Arc<Api>, ui_weak: Weak<AppWindow>) {
-    tokio::spawn(async move {
+fn refresh_ec200u(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
         let reading = match api.sensor_ec200u().await {
             Ok(r) => r,
             Err(e) => {
@@ -2132,10 +2132,10 @@ fn main() -> anyhow::Result<()> {
     // dialog's rescan button).
     {
         let wc = api.clone();
-        let _h = rt_handle.clone();
+        let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_wifi_scan_requested(move || {
-            refresh_wifi_scan(wc.clone(), ui_weak.clone());
+            refresh_wifi_scan(h.clone(), wc.clone(), ui_weak.clone());
         });
     }
     // WiFi: turn the radio on/off.
@@ -2149,13 +2149,13 @@ fn main() -> anyhow::Result<()> {
                 ui.set_wifi_radio_on(on);
             }
             let wc = wc.clone();
-            let _h2 = h.clone();
+            let h2 = h.clone();
             let ui_weak = ui_weak.clone();
             h.spawn(async move {
                 if let Err(e) = wc.wifi_set_radio(on).await {
                     tracing::warn!("wifi radio {}: {}", on, e);
                 }
-                refresh_wifi_status(wc.clone(), ui_weak);
+                refresh_wifi_status(h2.clone(), wc.clone(), ui_weak);
             });
         });
     }
@@ -2166,14 +2166,14 @@ fn main() -> anyhow::Result<()> {
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_wifi_connect_open(move |ssid| {
             let wc = wc.clone();
-            let _h2 = h.clone();
+            let h2 = h.clone();
             let ui_weak = ui_weak.clone();
             let ssid = ssid.to_string();
             h.spawn(async move {
                 if let Err(e) = wc.wifi_connect(&ssid, "").await {
                     tracing::warn!("wifi connect (open) {}: {}", ssid, e);
                 }
-                refresh_wifi_status(wc.clone(), ui_weak);
+                refresh_wifi_status(h2.clone(), wc.clone(), ui_weak);
             });
         });
     }
@@ -2185,7 +2185,7 @@ fn main() -> anyhow::Result<()> {
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_wifi_connect_secured(move |ssid, password| {
             let wc = wc.clone();
-            let _h2 = h.clone();
+            let h2 = h.clone();
             let ui_weak = ui_weak.clone();
             let ssid = ssid.to_string();
             let password = password.to_string();
@@ -2193,7 +2193,7 @@ fn main() -> anyhow::Result<()> {
                 if let Err(e) = wc.wifi_connect(&ssid, &password).await {
                     tracing::warn!("wifi connect {}: {}", ssid, e);
                 }
-                refresh_wifi_status(wc.clone(), ui_weak);
+                refresh_wifi_status(h2.clone(), wc.clone(), ui_weak);
             });
         });
     }
@@ -2204,13 +2204,13 @@ fn main() -> anyhow::Result<()> {
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_wifi_disconnect_requested(move || {
             let wc = wc.clone();
-            let _h2 = h.clone();
+            let h2 = h.clone();
             let ui_weak = ui_weak.clone();
             h.spawn(async move {
                 if let Err(e) = wc.wifi_disconnect().await {
                     tracing::warn!("wifi disconnect: {}", e);
                 }
-                refresh_wifi_status(wc.clone(), ui_weak);
+                refresh_wifi_status(h2.clone(), wc.clone(), ui_weak);
             });
         });
     }
@@ -2224,10 +2224,10 @@ fn main() -> anyhow::Result<()> {
     // dialog's rescan button).
     {
         let bc = api.clone();
-        let _h = rt_handle.clone();
+        let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_bt_scan_requested(move || {
-            refresh_bt_scan(bc.clone(), ui_weak.clone());
+            refresh_bt_scan(h.clone(), bc.clone(), ui_weak.clone());
         });
     }
     // Bluetooth: turn the controller power on/off.
@@ -2241,13 +2241,13 @@ fn main() -> anyhow::Result<()> {
                 ui.set_bt_powered(on);
             }
             let bc = bc.clone();
-            let _h2 = h.clone();
+            let h2 = h.clone();
             let ui_weak = ui_weak.clone();
             h.spawn(async move {
                 if let Err(e) = bc.bt_set_power(on).await {
                     tracing::warn!("bluetooth power {}: {}", on, e);
                 }
-                refresh_bt_status(bc.clone(), ui_weak);
+                refresh_bt_status(h2.clone(), bc.clone(), ui_weak);
             });
         });
     }
@@ -2259,7 +2259,7 @@ fn main() -> anyhow::Result<()> {
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_bt_device_pair(move |mac| {
             let bc = bc.clone();
-            let _h2 = h.clone();
+            let h2 = h.clone();
             let ui_weak = ui_weak.clone();
             let mac = mac.to_string();
             h.spawn(async move {
@@ -2269,8 +2269,8 @@ fn main() -> anyhow::Result<()> {
                 // Best-effort connect — harmless if pair already
                 // auto-connected.
                 let _ = bc.bt_connect(&mac).await;
-                refresh_bt_scan(bc.clone(), ui_weak.clone());
-                refresh_bt_status(bc.clone(), ui_weak);
+                refresh_bt_scan(h2.clone(), bc.clone(), ui_weak.clone());
+                refresh_bt_status(h2.clone(), bc.clone(), ui_weak);
             });
         });
     }
@@ -2281,15 +2281,15 @@ fn main() -> anyhow::Result<()> {
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_bt_device_connect(move |mac| {
             let bc = bc.clone();
-            let _h2 = h.clone();
+            let h2 = h.clone();
             let ui_weak = ui_weak.clone();
             let mac = mac.to_string();
             h.spawn(async move {
                 if let Err(e) = bc.bt_connect(&mac).await {
                     tracing::warn!("bluetooth connect {}: {}", mac, e);
                 }
-                refresh_bt_scan(bc.clone(), ui_weak.clone());
-                refresh_bt_status(bc.clone(), ui_weak);
+                refresh_bt_scan(h2.clone(), bc.clone(), ui_weak.clone());
+                refresh_bt_status(h2.clone(), bc.clone(), ui_weak);
             });
         });
     }
@@ -2828,23 +2828,23 @@ fn main() -> anyhow::Result<()> {
                 // triggers the (more expensive) /api/state hydrate.
                 match ev {
                     WsEvent::LampsChanged => {
-                        refresh_mqtt_ui(api.clone(), ui_weak.clone());
+                        refresh_mqtt_ui(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
                         continue;
                     }
                     WsEvent::XiaomiChanged => {
-                        refresh_xiaomi_ui(api.clone(), ui_weak.clone());
+                        refresh_xiaomi_ui(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
                         continue;
                     }
                     WsEvent::WifiChanged => {
-                        refresh_wifi_status(api.clone(), ui_weak.clone());
+                        refresh_wifi_status(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
                         continue;
                     }
                     WsEvent::BluetoothChanged => {
-                        refresh_bt_status(api.clone(), ui_weak.clone());
+                        refresh_bt_status(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
                         continue;
                     }
                     WsEvent::EcMetricsChanged | WsEvent::AsrChanged => {
-                        refresh_ec200u(api.clone(), ui_weak.clone());
+                        refresh_ec200u(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
                         continue;
                     }
                     WsEvent::Generic => {}
