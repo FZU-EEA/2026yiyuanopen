@@ -2847,6 +2847,21 @@ fn main() -> anyhow::Result<()> {
                         refresh_ec200u(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
                         continue;
                     }
+                    WsEvent::TelemetryOnly => {
+                        // Telemetry / music / time-series / cost /
+                        // activity / timer pushes used to fall through
+                        // to /api/state — that was the home-page jank
+                        // source (full 30-row rehydrate every 5 s on
+                        // the UI thread).  We deliberately skip the
+                        // refetch here; the next genuine state change
+                        // (user toggles a device, scene activates, …)
+                        // will pull a fresh snapshot via the Generic
+                        // path.  If real-time telemetry on the home
+                        // page becomes important, add a dedicated
+                        // `refresh_telemetry` that calls
+                        // /api/telemetry (small) instead of /api/state.
+                        continue;
+                    }
                     WsEvent::Generic => {}
                 }
                 match api.fetch_state().await {

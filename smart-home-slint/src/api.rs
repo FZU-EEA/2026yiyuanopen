@@ -26,14 +26,23 @@ use crate::models::{
 
 /// Tag emitted by `ws_loop` whenever the backend pushes a frame.
 ///
-/// `Generic` = the existing /api/state path (device/scene/automation
-/// /family/etc).  The specific variants are the Phase 8 driver pushes
-/// (lamps_update, xiaomi_update, wifi_status_update,
-/// bluetooth_status_update, ec_metrics_update, asr_update) so
-/// receivers can refresh only the affected slice of the UI.
+/// `Generic` = a state change that warrants a full `/api/state`
+/// rehydrate (device/scene/automation/family — the user actually
+/// interacted with something and the home page needs a refresh).
+///
+/// `TelemetryOnly` = sensor drift / music progress / time-series
+/// point — frames the backend emits on a steady tick (5 s, 30 s,
+/// 60 s).  Rehydrating the whole state for these stutters the home
+/// page noticeably; receivers can ignore them or do a cheap targeted
+/// refresh instead.
+///
+/// The Phase 8 specific variants (`LampsChanged` … `AsrChanged`) are
+/// the driver pushes added in this PR and route to their dedicated
+/// slice-refresh helpers.
 #[derive(Debug, Clone, Copy)]
 pub enum WsEvent {
     Generic,
+    TelemetryOnly,
     LampsChanged,
     XiaomiChanged,
     WifiChanged,
@@ -483,12 +492,21 @@ impl Api {
 }
 
 /// Tag a WS frame by inspecting its `type` (Phase 8 driver frames) or
-/// `kind` (existing state frames) field.  Unknown frames map to
-/// `Generic` so receivers fall back to a full /api/state refresh.
+/// `kind` (existing state frames) field.
+///
+/// Burn-in finding (2026-05-28): the backend's telemetry simulator
+/// emits `kind: "telemetry_update"` every 5 s (plus `time_series_point`,
+/// `music_update`, `cost_update`, `device_usage_update` on slower
+/// schedules).  These used to fall through the unknown-frame branch
+/// to `WsEvent::Generic`, which triggered a full `/api/state` refetch
+/// + ~15 ModelRc swaps on the UI thread every 5 s — visible as
+/// periodic stutter on the home page.  Map them to `TelemetryOnly`
+/// so the dispatch loop can skip the expensive rehydrate path.
 fn classify_ws_text(t: &str) -> WsEvent {
     let Ok(v) = serde_json::from_str::<Value>(t) else {
         return WsEvent::Generic;
     };
+    // Phase 8 driver frames carry "type".
     if let Some(ty) = v.get("type").and_then(|x| x.as_str()) {
         return match ty {
             "lamps_update" => WsEvent::LampsChanged,
@@ -497,6 +515,29 @@ fn classify_ws_text(t: &str) -> WsEvent {
             "bluetooth_status_update" => WsEvent::BluetoothChanged,
             "ec_metrics_update" => WsEvent::EcMetricsChanged,
             "asr_update" => WsEvent::AsrChanged,
+            _ => WsEvent::Generic,
+        };
+    }
+    // Pre-existing FastAPI state frames carry "kind".  Only the user-
+    // visible mutations need a full /api/state hydrate; the periodic
+    // tickers are downgraded to TelemetryOnly.
+    if let Some(kind) = v.get("kind").and_then(|x| x.as_str()) {
+        return match kind {
+            // Cheap pushes that don't move the rooms / scenes / family
+            // / favorites / automations list — safe to skip the full
+            // /api/state refetch.  Receivers may still pull a small
+            // targeted endpoint if they really want fresh data.
+            "telemetry_update"
+            | "time_series_point"
+            | "music_update"
+            | "cost_update"
+            | "device_usage_update"
+            | "activity_append"
+            | "timer_update" => WsEvent::TelemetryOnly,
+            // Everything else (device_update, scene_activated,
+            // automation_update, security_mode_changed, hello, …)
+            // does change rendered list rows, so a /api/state hydrate
+            // is still appropriate.
             _ => WsEvent::Generic,
         };
     }
