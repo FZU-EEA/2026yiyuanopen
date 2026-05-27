@@ -5,10 +5,12 @@ edition = "2021"
 description = "Slint port of the QSM368ZP smart home Flutter UI"
 
 [dependencies]
+# Base Slint features common to every platform.  Platform-specific
+# backend + renderer features are added in the [target.*] sections
+# below so the same Cargo.toml builds both the RK3568 board
+# (linuxkms + femtovg, no X11/Wayland → no fontconfig drag-in) and a
+# Windows dev host (winit + software renderer).
 slint = { version = "1.8", default-features = false, features = [
-  "backend-linuxkms-noseat",  # DRM+KMS for flutter-pi replacement on board
-  "backend-winit",            # desktop dev
-  "renderer-femtovg",         # OpenGL ES 2.0, ideal for Mali G52
   "std",
   "compat-1-2",
 ] }
@@ -33,6 +35,27 @@ bytes = "1"
 # Phase 8 dropped rumqttc — the DSLamp MQTT client now lives in the
 # Python backend (drivers/mqtt_dslamp.py).  The Rust UI talks to
 # /api/lamps over REST + receives lamps_update frames on /api/ws.
+
+# ---- Platform-specific Slint backend + renderer ----
+# Cargo unions features across these and the base [dependencies] entry.
+#
+# RK3568 board (Linux/aarch64 — both this build server and the device
+# are Linux): DRM+KMS direct rendering via the Mali G52 GPU, selected
+# at runtime with SLINT_BACKEND=linuxkms-femtovg.  No winit → no
+# fontconfig-sys → cross-compile works without an aarch64 sysroot.
+[target.'cfg(unix)'.dependencies]
+slint = { version = "1.8", default-features = false, features = [
+  "backend-linuxkms-noseat",
+  "renderer-femtovg",
+] }
+
+# Windows dev host: no GPU OpenGL in a remote-desktop session, so use
+# the CPU software renderer with the winit backend.
+[target.'cfg(windows)'.dependencies]
+slint = { version = "1.8", default-features = false, features = [
+  "backend-winit",
+  "renderer-software",
+] }
 
 [build-dependencies]
 slint-build = "1.8"

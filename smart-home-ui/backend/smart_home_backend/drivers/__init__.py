@@ -23,4 +23,18 @@ from typing import Awaitable, Callable
 
 Broadcast = Callable[[str], Awaitable[None]]
 
-__all__ = ["Broadcast"]
+# ---------------------------------------------------------------------------
+# Phase A driver protocol + reference impls (the original `drivers.py`
+# single-file module — re-homed under `drivers/_legacy.py` so the new
+# Phase 8 sibling modules can coexist).  `state.py` still imports these
+# from `smart_home_backend.drivers`, so we re-export them unchanged.
+# ---------------------------------------------------------------------------
+from ._legacy import Driver, HassDriver, InMemoryDriver, MqttDriver  # noqa: F401
+
+__all__ = [
+    "Broadcast",
+    "Driver",
+    "HassDriver",
+    "InMemoryDriver",
+    "MqttDriver",
+]
