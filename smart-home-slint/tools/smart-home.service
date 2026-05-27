@@ -4,7 +4,11 @@ Documentation=file:///opt/smart_home_slint/
 # Phase 8 — UI talks to ONLY the local FastAPI backend on :8765 (which
 # in turn owns mosquitto, NetworkManager, BlueZ, MIoT, the EC200U
 # poller).  We just need the backend up before the UI launches.
-After=network-online.target cam-mjpeg.service smart-home-backend.service
+#
+# Deploy NOTE: also copy tools/mali-perf.conf to /etc/tmpfiles.d/ —
+# Mali G52 simple_ondemand governor underclocks under femtovg's GLES
+# load and drops fps from 64 → ~50.  The tmpfile pin runs at boot.
+After=network-online.target cam-mjpeg.service smart-home-backend.service systemd-tmpfiles-setup.service
 Wants=network-online.target smart-home-backend.service
 # GT911 polling service conflicts with Slint's direct input reading.
 Conflicts=gt911-touch.service
