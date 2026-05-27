@@ -710,7 +710,10 @@ export component AppWindow inherits Window {
             if (active-tab == "home") : Rectangle {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -852,7 +855,10 @@ export component AppWindow inherits Window {
                 // One-shot fade-in + slide-up on tab mount.
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -903,7 +909,10 @@ export component AppWindow inherits Window {
                 // One-shot fade-in + slide-up on tab mount.
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -955,7 +964,10 @@ export component AppWindow inherits Window {
                 // One-shot fade-in + slide-up on tab mount.
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -978,7 +990,10 @@ export component AppWindow inherits Window {
                 // One-shot fade-in + slide-up on tab mount.
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -1009,7 +1024,10 @@ export component AppWindow inherits Window {
             if (active-tab == "sensor") : VerticalLayout {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
                 horizontal-stretch: 1;
@@ -1090,7 +1108,10 @@ export component AppWindow inherits Window {
             if (active-tab == "xiaomi") : Rectangle {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -1107,7 +1128,10 @@ export component AppWindow inherits Window {
             if (active-tab == "mqtt") : Rectangle {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -1128,7 +1152,10 @@ export component AppWindow inherits Window {
             if (active-tab == "settings") : Rectangle {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 

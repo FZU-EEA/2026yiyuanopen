@@ -92,7 +92,16 @@ export component RoomRow inherits Rectangle {
         }
     }
 
-    TouchArea {
+    ta := TouchArea {
         clicked => { root.clicked(); }
+    }
+    // Subtle press feedback for the sidebar rows.  RoomRow is laid out
+    // by the sidebar's VerticalLayout, which prevents direct `y` binds
+    // — so we rely on opacity-only press feedback here.  The
+    // background tint animation already gives a clear "tapped" cue.
+    opacity: ta.pressed ? 0.85 : 1.0;
+    animate opacity {
+        duration: Theme.press-duration;
+        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
     }
 }

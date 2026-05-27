@@ -20,6 +20,13 @@ export component DeviceCard inherits Rectangle {
     min-width: 180px;
     min-height: 120px;
 
+    // First-paint entrance — fade-in + 8 px slide-up.  Same `appear-t`
+    // vocabulary used by FavoriteTile / SceneTile so the home page's
+    // primary surfaces all enter as one coherent wave.
+    property <float> appear-t: 0;
+    init => { appear-t = 1.0; }
+    animate appear-t { duration: 320ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+
     // Cache the entire card's rendered output as a GPU texture. Slint
     // invalidates it when a descendant property changes (e.g. `is-on`
     // flipping triggers the icon-bg + toggle-track + thumb-x animations,
@@ -32,19 +39,28 @@ export component DeviceCard inherits Rectangle {
     // because opacity + translate are composite-only ops (not raster).
     cache-rendering-hint: true;
 
-    // Layered: GlassCard (with animated tint) + content
+    // Layered: GlassCard (with animated tint) + content.
+    //
+    // ON-state accent halo: a soft 6 px drop-shadow appears around
+    // the card when the device toggles on, and fades away when it
+    // toggles off.  We deliberately did NOT make this a continuous
+    // pulse with `animation-tick()` — that would invalidate the
+    // shadow every frame on every ON card, defeating lazy-mode and
+    // pinning the renderer at full vsync rate (~60 % CPU sustained).
+    // The static halo + animated transition is the right compromise:
+    // visually distinct ON state, zero idle cost.
     card := GlassCard {
         width: 100%;
         height: 100%;
         tint: Theme.glass-card;
         active: is-on;
-        // shadows removed for Mali G52 fillrate — the active border +
-        // accent tint already conveys ON state at a fraction of the cost.
-
-        // ON overlay removed — a transparent gradient rectangle on top
-        // of every device card cost ~12 extra gradient fills per frame.
-        // The animated accent tint on the icon box + active border
-        // already conveys the ON state.
+        shadow-blur: is-on ? 6px : 0px;
+        shadow-color: rgba(0, 122, 255, 0.35);
+        shadow-y: 0px;
+        animate shadow-blur {
+            duration: Theme.motion-mid;
+            easing: cubic-bezier(0.33, 1, 0.68, 1);
+        }
     }
 
     VerticalLayout {
@@ -173,9 +189,18 @@ export component DeviceCard inherits Rectangle {
             clicked => { root.details-pressed(); }
         }
     }
-    // Press/hover feedback via y offset + opacity (Slint Rectangle
-    // has no scale; these are cheap and don't trigger reflow).
-    y: ta.pressed ? 2px : (ta.has-hover ? -3px : 0px);
-    opacity: ta.pressed ? 0.9 : 1.0;
-    animate y, opacity { duration: 180ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    // Press/hover feedback — Slint Rectangle has no scale, so we fake
+    // a "tactile press" via a bigger y push + spring-back easing.  The
+    // overshoot in cubic-bezier(0.34, 1.56, 0.64, 1) is the same curve
+    // the toggle-thumb uses for its slide; reusing it keeps the
+    // animation vocabulary consistent across the whole UI.
+    // The first-paint slide-up (8 px while appear-t goes 0 → 1) is
+    // composed into y so the two motions don't fight.
+    y: (ta.pressed ? 4px : (ta.has-hover ? -3px : 0px))
+       + (1.0 - appear-t) * 8px;
+    opacity: appear-t * (ta.pressed ? 0.88 : 1.0);
+    animate y {
+        duration: Theme.press-duration;
+        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
 }

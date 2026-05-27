@@ -15,6 +15,13 @@ export component SceneTile inherits Rectangle {
         easing: cubic-bezier(0.34, 1.56, 0.64, 1);
     }
 
+    // First-paint entrance — fade-in + 6 px slide-up to match
+    // FavoriteTile / DeviceCard so the home page composes its
+    // children as one coherent wave.
+    property <float> appear-t: 0;
+    init => { appear-t = 1.0; }
+    animate appear-t { duration: 320ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+
     border-radius: Theme.r-md;
     border-width: 1px + active-t * 1px;
     border-color: active ? transparent : Theme.glass-stroke;
@@ -56,7 +63,13 @@ export component SceneTile inherits Rectangle {
     ta := TouchArea {
         clicked => { root.clicked(); }
     }
-    y: ta.pressed ? 1px : 0px;
-    opacity: ta.pressed ? 0.9 : 1.0;
-    animate y, opacity { duration: 150ms; easing: ease-out; }
+    // Bigger displacement + spring easing to match DeviceCard.  The
+    // entrance slide-up is composed into y so press and entrance
+    // motions don't fight.
+    y: (ta.pressed ? 3px : 0px) + (1.0 - appear-t) * 6px;
+    opacity: appear-t * (ta.pressed ? 0.88 : 1.0);
+    animate y {
+        duration: Theme.press-duration;
+        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
 }
