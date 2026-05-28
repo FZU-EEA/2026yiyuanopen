@@ -11,14 +11,17 @@ export component FavoriteTile inherits Rectangle {
     min-width: 140px;
     min-height: 96px;
 
-    // First-paint entrance: fade-in + 6 px slide-up.  Driven by
-    // `appear-t` 0 → 1 over 320 ms with the standard ease-out curve.
-    // Subsequent re-binds (Rust pushing a new favorites list) do NOT
-    // re-trigger this because `init` only fires once per instance —
-    // the list-diffing in Slint reuses cells when possible.
+    // First-paint entrance — fade-in + 6 px slide-up.  Each tile in a
+    // home-page row can pass its index here via `appear-delay-ms` so
+    // they cascade rather than entering as a single block.
+    in property <duration> appear-delay: 0ms;
     property <float> appear-t: 0;
     init => { appear-t = 1.0; }
-    animate appear-t { duration: 320ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate appear-t {
+        duration: 320ms;
+        delay: appear-delay;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
+    }
     opacity: appear-t * (ta.pressed ? 0.88 : 1.0);
     // Slide-up component is added to the press-y so the two motions
     // compose without fighting.

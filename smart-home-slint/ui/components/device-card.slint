@@ -22,10 +22,17 @@ export component DeviceCard inherits Rectangle {
 
     // First-paint entrance — fade-in + 8 px slide-up.  Same `appear-t`
     // vocabulary used by FavoriteTile / SceneTile so the home page's
-    // primary surfaces all enter as one coherent wave.
+    // primary surfaces enter as one coherent cascade.  Parent passes
+    // `appear-delay` based on row*3 + column so the wave reads
+    // top-left → bottom-right.
+    in property <duration> appear-delay: 0ms;
     property <float> appear-t: 0;
     init => { appear-t = 1.0; }
-    animate appear-t { duration: 320ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate appear-t {
+        duration: 320ms;
+        delay: appear-delay;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
+    }
 
     // Cache the entire card's rendered output as a GPU texture. Slint
     // invalidates it when a descendant property changes (e.g. `is-on`
@@ -97,22 +104,15 @@ export component DeviceCard inherits Rectangle {
                 animate background { duration: Theme.motion-mid; easing: ease-in-out; }
                 y: 10px;  // visual center in the row
 
-                // Slider thumb with spring + press-bulge.  When the
-                // card is being pressed (ta.pressed at the DeviceCard
-                // root), the thumb grows ~22 % so the user gets a
-                // tactile "I'm holding the switch" cue.  The thumb's
-                // y/x bindings compensate so it stays centred in the
-                // track regardless of bulge state.
+                // Slider thumb with spring
                 thumb := Rectangle {
-                    property <length> base-size: 18px;
-                    property <length> press-bulge: ta.pressed ? 4px : 0px;
-                    width: base-size + press-bulge;
-                    height: base-size + press-bulge;
-                    y: 2px - press-bulge / 2;
-                    x: (is-on ? 20px : 2px) - press-bulge / 2;
-                    border-radius: (base-size + press-bulge) / 2;
+                    width: 18px;
+                    height: 18px;
+                    y: 2px;
+                    x: is-on ? 20px : 2px;
+                    border-radius: 9px;
                     background: white;
-                    animate x, width, height, y, border-radius {
+                    animate x {
                         duration: 300ms;
                         easing: cubic-bezier(0.34, 1.56, 0.64, 1);
                     }

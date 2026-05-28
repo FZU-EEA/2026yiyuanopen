@@ -15,12 +15,16 @@ export component SceneTile inherits Rectangle {
         easing: cubic-bezier(0.34, 1.56, 0.64, 1);
     }
 
-    // First-paint entrance — fade-in + 6 px slide-up to match
-    // FavoriteTile / DeviceCard so the home page composes its
-    // children as one coherent wave.
+    // First-paint entrance — fade-in + 6 px slide-up.  `appear-delay`
+    // lets the parent for-loop cascade tiles per-index.
+    in property <duration> appear-delay: 0ms;
     property <float> appear-t: 0;
     init => { appear-t = 1.0; }
-    animate appear-t { duration: 320ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate appear-t {
+        duration: 320ms;
+        delay: appear-delay;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
+    }
 
     border-radius: Theme.r-md;
     border-width: 1px + active-t * 1px;
@@ -40,15 +44,10 @@ export component SceneTile inherits Rectangle {
         padding: 14px;
         spacing: 5px;
         alignment: center;
-        // Icon "pops" when the scene activates: the active-t driver
-        // already uses a cubic-bezier(0.34, 1.56, 0.64, 1) spring that
-        // overshoots ~6 %, so font-size briefly hits 23.3 px then
-        // settles at 22 px → 23 px range visible as a snappy pop.  The
-        // animation is finite (500 ms) and Slint returns to idle.
         Text {
             text: icon;
             font-family: "Material Icons";
-            font-size: 22px + active-t * 2px;
+            font-size: 22px;
             color: active ? white : Theme.text2;
             horizontal-alignment: center;
             animate color { duration: Theme.motion-fast; }

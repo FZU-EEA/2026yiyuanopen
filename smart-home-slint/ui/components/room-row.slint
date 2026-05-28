@@ -28,24 +28,6 @@ export component RoomRow inherits Rectangle {
         easing: cubic-bezier(0.33, 1, 0.68, 1);
     }
 
-    // Active-side indicator bar — a slim 4-px accent stripe that
-    // grows from zero to ~28 px high when this row becomes active.
-    // Spring-back easing means it overshoots ~6% then settles.  The
-    // height animation finishes in 350 ms and Slint returns to idle —
-    // no continuous repaint cost.
-    indicator-bar := Rectangle {
-        width: 4px;
-        height: active ? 28px : 0px;
-        x: 4px;
-        y: (parent.height - self.height) / 2;
-        border-radius: 2px;
-        background: Theme.accent;
-        animate height {
-            duration: 350ms;
-            easing: cubic-bezier(0.34, 1.56, 0.64, 1);
-        }
-    }
-
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 14px;
