@@ -1,6 +1,8 @@
 import { Theme } from "../theme.slint";
 import { GlassCard } from "glass-card.slint";
 
+// MusicCard — Quiet Console 深色版
+// 接口与原版一致；硬编码 iOS 蓝/黑透明 → Theme tokens
 export component MusicCard inherits GlassCard {
     in property <string> title: "未在播放";
     in property <string> artist: "";
@@ -18,8 +20,7 @@ export component MusicCard inherits GlassCard {
         spacing: 12px;
         alignment: start;
 
-        // Album cover — flat accent tint (gradient+shadow removed for
-        // Mali fillrate; the ring below provides "playing" feedback).
+        // 封面 — 实色，不画 gradient/shadow（Mali fillrate 友好）
         Rectangle {
             width: 52px;
             height: 52px;
@@ -30,13 +31,12 @@ export component MusicCard inherits GlassCard {
                 text: "\u{e415}";  // music_note
                 font-family: "Material Icons";
                 font-size: 24px;
-                color: white;
+                color: Theme.bg1;  // 深底 → 浅图标，与 accent 封面对比
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
 
-            // Static ring when playing (pulse animation removed — it
-            // was keeping the renderer at 60fps permanently)
+            // playing 时一个静态描边圈（之前用 animation-tick 的呼吸圈已删）
             if (playing) : Rectangle {
                 width: parent.width + 6px;
                 height: parent.height + 6px;
@@ -66,31 +66,37 @@ export component MusicCard inherits GlassCard {
                 color: Theme.text3;
                 overflow: elide;
             }
-            // Progress bar
+            // 进度条 — 取消渐变填充，纯 accent 实色
             Rectangle {
                 height: 3px;
                 border-radius: 1.5px;
-                background: rgba(0,0,0,0.08);
+                background: Theme.pill-off;
                 Rectangle {
                     x: 0;
                     y: 0;
                     height: parent.height;
                     width: parent.width * clamp(progress, 0, 1);
                     border-radius: 1.5px;
-                    background: @linear-gradient(90deg, Theme.accent, Theme.purple);
-                    animate width { duration: 500ms; easing: ease-out; }
+                    background: Theme.accent;
+                    animate width {
+                        duration: 500ms;
+                        easing: ease-out;
+                    }
                 }
             }
         }
 
-        // Play/pause button
+        // 播放/暂停按钮
         play-btn := Rectangle {
             width: 36px;
             height: 36px;
             border-radius: 18px;
             y: (parent.height - self.height) / 2;
-            background: ta.pressed ? rgba(0,122,255,0.25) : rgba(0,122,255,0.14);
-            animate background { duration: 150ms; }
+            background: ta.pressed ? Theme.accent-soft-2 : Theme.accent-soft;
+            animate background {
+                duration: Theme.motion-fast;
+                easing: Theme.standard-ease;
+            }
 
             Text {
                 text: playing ? "\u{e47c}" : "\u{e4cb}";  // pause / play_arrow

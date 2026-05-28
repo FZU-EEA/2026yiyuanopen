@@ -1,5 +1,11 @@
 import { Theme } from "../theme.slint";
 
+// FamilyStrip — Quiet Console 深色版
+// 主要改动：
+//   1. 头像移除 12px drop-shadow（per handoff："shadow heavily impacts
+//      Mali G52 fill rate"；present 状态 4 个头像 × 12px blur = 显著开销）
+//   2. 用 1.5px border ring 代替，深色底下 present/absent 对比更明显
+//   3. 文字色保持原层级
 export struct FamilyMemberData {
     id: string,
     name: string,
@@ -27,24 +33,29 @@ export component FamilyStrip inherits Rectangle {
                     width: 40px;
                     height: 40px;
                     border-radius: 20px;
-                    background: m.present ? m.color : m.color.with-alpha(0.45);
-                    opacity: m.present ? 1.0 : 0.6;
-                    drop-shadow-blur: m.present ? 12px : 4px;
-                    drop-shadow-color: Theme.card-shadow-strong;
-                    drop-shadow-offset-y: 4px;
-                    animate background, opacity { duration: Theme.motion-mid; }
+                    background: m.present ? m.color : Theme.pill-off;
+                    border-width: m.present ? 0px : 1px;
+                    border-color: Theme.glass-stroke;
+                    opacity: m.present ? 1.0 : 0.7;
+                    animate background, opacity, border-width {
+                        duration: Theme.motion-mid;
+                        easing: Theme.standard-ease;
+                    }
 
                     Text {
                         text: m.initial;
                         font-size: 15px;
                         font-weight: 700;
-                        color: white;
+                        color: m.present ? Theme.bg1 : Theme.text3;
                         horizontal-alignment: center;
                         vertical-alignment: center;
+                        animate color {
+                            duration: Theme.motion-mid;
+                            easing: Theme.standard-ease;
+                        }
                     }
 
-                    // Static presence dot (removed breathing pulse — it was
-                    // forcing continuous 60fps redraw and eating Mali fillrate)
+                    // 在线指示点 — 实色 + bg1 描边形成「外掐」效果
                     if (m.present) : Rectangle {
                         width: 12px;
                         height: 12px;
@@ -63,6 +74,10 @@ export component FamilyStrip inherits Rectangle {
                     color: m.present ? Theme.text1 : Theme.text3;
                     horizontal-alignment: center;
                     overflow: elide;
+                    animate color {
+                        duration: Theme.motion-mid;
+                        easing: Theme.standard-ease;
+                    }
                 }
             }
 
@@ -70,7 +85,10 @@ export component FamilyStrip inherits Rectangle {
                 clicked => { root.toggle-presence(m.id); }
             }
             y: ta.pressed ? 2px : 0;
-            animate y { duration: 150ms; }
+            animate y {
+                duration: Theme.motion-fast;
+                easing: Theme.standard-ease;
+            }
         }
     }
 }

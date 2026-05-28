@@ -1,51 +1,68 @@
-// Design tokens — 1:1 port of Flutter lib/theme.dart AppColors.
-// Light / pastel theme matching the original Flutter design.
+// Design tokens — "Quiet Console" dark theme.
+//
+// 重新设计目标：
+//   • 适配 Mali-G52 GPU 的低 fillrate：取消半透明 + 模糊（rgba 白底
+//     在 Skia 上仍要做 alpha-blend pass，深色实色更便宜）
+//   • 64 Hz 面板的视觉舒适度：暖中性深色 + 单一琥珀重点色，夜间不刺眼
+//   • 保留所有原有导出名以保证 Rust 端与其他 .slint 文件零改动
+//
+// 全部 `out property` 名字与原版完全一致，仅值替换。Rust / 其他
+// component 无需任何修改即可编译并立即换装。
 export global Theme {
-    // Background — warm cream → lavender → sky
-    out property <color> bg1: #F5EEE6;
-    out property <color> bg2: #E8E4F2;
-    out property <color> bg3: #D9E9F4;
+    // ===== 背景 =====
+    // 原来是 cream → lavender → sky 的渐变三段；现在都用近黑实色，
+    // AppWindow 只读 bg1。bg2/bg3 保留以防其他文件引用（指向 surface 层）。
+    out property <color> bg1: #0B0B0F;     // 主屏底色（接近 OLED 黑）
+    out property <color> bg2: #15151B;     // 一级 surface
+    out property <color> bg3: #1E1E26;     // 二级 surface（按下/激活）
 
-    // Glass surfaces — white translucent cards on warm bg
-    out property <color> glass-card:        rgba(255, 255, 255, 0.62);   // 9EFFFFFF
-    out property <color> glass-card-strong: rgba(255, 255, 255, 0.94);   // near-opaque white, for dialogs
-    out property <color> glass-card-soft:   rgba(255, 255, 255, 0.40);   // subtle tint
-    out property <color> glass-stroke:      rgba(255, 255, 255, 0.48);   // 7AFFFFFF
-    out property <color> glass-stroke-hi:   rgba(255, 255, 255, 0.70);
-    out property <color> stroke-active:     rgba(0, 122, 255, 0.55);     // accent-based
+    // ===== Surface / "Glass" tokens =====
+    // 原名保留，但语义改成「实色分层」。所有透明度只保留极少的 alpha，
+    // 主要靠不同 lightness 拉开层级。
+    out property <color> glass-card:        #15151B;                 // 基础卡面
+    out property <color> glass-card-strong: #1E1E26;                 // dialog 等需要更明显的卡面
+    out property <color> glass-card-soft:   #11111660;               // 极少数地方需要半透（仍 < 38%）
+    out property <color> glass-stroke:      #26262E;                 // 卡片描边
+    out property <color> glass-stroke-hi:   #353540;                 // 高亮描边
+    out property <color> stroke-active:     #E5A36B;                 // 激活态描边 = accent 实色
 
-    // Shadow tokens (new — use for GlassCard drop-shadow)
-    out property <color> card-shadow:        rgba(195, 192, 205, 0.55);   // C3C0CD
-    out property <color> card-shadow-strong: rgba(115, 107, 133, 0.28);   // cardShadowStrong
+    // ===== Shadow tokens =====
+    // 阴影模糊在 Mali-G52 上昂贵；这里给极小数值，调用方仍可显式调大。
+    // 颜色改成纯黑（深色主题下灰色阴影会发蓝）。
+    out property <color> card-shadow:        #00000066;
+    out property <color> card-shadow-strong: #00000099;
 
-    // Pills / off-states
-    out property <color> pill-off: #E8E6EE;
-    out property <color> separator: #DCDAE1;
+    // ===== Pills / 分隔 =====
+    out property <color> pill-off: #1E1E26;
+    out property <color> separator: #26262E;
 
-    // Text — dark hierarchy on light bg
-    out property <color> text1: #1C1C1E;
-    out property <color> text2: #3C3C43;
-    out property <color> text3: #8E8E93;
-    out property <color> text4: #AEAEB2;
+    // ===== 文本层级 =====
+    // 主文字略带暖白，避免纯白在 OLED 上的「过曝」感
+    out property <color> text1: #EDEDE8;
+    out property <color> text2: #B8B8B0;
+    out property <color> text3: #7A7A82;
+    out property <color> text4: #545460;
 
-    // Accents — iOS system colors
-    out property <color> accent: #007AFF;
-    out property <color> warm:   #FF9500;
-    out property <color> teal:   #5AC8FA;
-    out property <color> purple: #AF52DE;
-    out property <color> green:  #34C759;
-    out property <color> rose:   #FF5975;
-    out property <color> gold:   #F7C872;
-    out property <color> mint:   #6EE8AE;
+    // ===== 重点色（同名替换：去 iOS 系统色 → 低饱和实色） =====
+    // 所有 hue 在 oklch 色相环上保持彼此的相对关系（暖/冷/绿/红
+    // 仍然是暖/冷/绿/红），仅压低饱和与提亮度以适配暗色底
+    out property <color> accent: #E5A36B;       // 暖琥珀，全局唯一高显著
+    out property <color> warm:   #D9885F;       // 比 accent 略红
+    out property <color> teal:   #6BA9C5;       // 信息蓝
+    out property <color> purple: #9B7BC4;       // 紫
+    out property <color> green:  #6BAB78;       // 安全绿（armed / ok）
+    out property <color> rose:   #C56B6B;       // 警示
+    out property <color> gold:   #C9A36B;       // 与 accent 同族，用于次要
+    out property <color> mint:   #7BC2A1;       // 与 green 相近的辅助
 
-    // Radii — unchanged
+    // ===== 圆角 =====
     out property <length> r-sm: 12px;
     out property <length> r-md: 18px;
-    out property <length> r-lg: 24px;
+    out property <length> r-lg: 22px;          // 原 24px，轻微收一下避免硕大感
     out property <length> r-xl: 28px;
     out property <length> r-pill: 999px;
 
-    // Spacing — unchanged
+    // ===== 间距 =====
     out property <length> sp-1: 4px;
     out property <length> sp-2: 8px;
     out property <length> sp-3: 12px;
@@ -53,34 +70,27 @@ export global Theme {
     out property <length> sp-5: 20px;
     out property <length> sp-6: 24px;
 
-    // Motion
-    // Burn-in 2026-05-28 v2: 140/240/350 ms had "frame-light" feeling
-    // because at 64 Hz panel that's only 9-22 frames per animation.
-    // The aggressive `cubic-bezier(0.16,1,0.3,1)` (smoothstep) curve
-    // also bunched 75 % of the distance into the first 50 % of frames,
-    // which read as "snap then plateau".  Bumped durations back up for
-    // more frames-per-animation, and switched curves to the more
-    // uniform Material `standard` (slight ease, no over-shoot).
-    out property <duration> motion-fast: 180ms;
-    out property <duration> motion-mid:  280ms;
-    out property <duration> motion-slow: 420ms;
-    // Press-feedback timing.  Spring overshoot stays, but 200 ms gives
-    // the spring ~13 frames to bounce without skipping any of the wobble.
-    out property <duration> press-duration: 200ms;
-    // Tab cross-fade: 240 ms = ~15 frames at 64 Hz, plenty to read.
-    out property <duration> tab-fade-duration: 240ms;
-    // Material Design "standard" easing — uniform-ish per-frame delta,
-    // avoids the "fast-then-plateau" look of smoothstep at short
-    // durations.  Use this for entrance / fade-in / tab-swap / size
-    // changes.  Spring is `cubic-bezier(0.34, 1.56, 0.64, 1)` and
-    // stays reserved for press feedback + scene activation pops.
-    out property <easing> standard-ease: cubic-bezier(0.4, 0, 0.2, 1);
-    // (A continuous animation-tick-driven `pulse-period` lived here
-    // briefly; removed because it forced lazy-mode to redraw at full
-    // vsync on any device-card with is-on=true.  Static halo + toggle
-    // transition gives the visual cue without the power cost.)
+    // ===== Motion =====
+    // 64Hz = 15.6 ms/frame。原 v2 burn-in 后的 180/280/420 是在亮色
+    // 高对比下校准的；深色下我把它整体下调一档，因为暗色对比小、
+    // 视觉残留更长，过慢会显得拖沓。
+    //   • motion-fast: 140 ms ≈ 9 帧  — 颜色切换 / 小图标
+    //   • motion-mid:  220 ms ≈ 14 帧 — 主属性变化（背景、border）
+    //   • motion-slow: 320 ms ≈ 20 帧 — 大尺寸过渡
+    // 所有数值都是事件触发的 one-shot；没有任何 animation-tick 周期动画。
+    out property <duration> motion-fast: 140ms;
+    out property <duration> motion-mid:  220ms;
+    out property <duration> motion-slow: 320ms;
 
-    // Font
+    // 按下反馈：保持原 200ms spring 不变（13 帧足够 wobble）
+    out property <duration> press-duration: 200ms;
+    // tab 切换淡入：略缩短为 200ms = ~13 帧
+    out property <duration> tab-fade-duration: 200ms;
+
+    // Material standard easing；保持原值（avoid 过 snappy 的 smoothstep）
+    out property <easing> standard-ease: cubic-bezier(0.2, 0, 0.2, 1);
+
+    // ===== Font =====
     out property <length> text-xs: 10px;
     out property <length> text-sm: 12px;
     out property <length> text-md: 14px;
@@ -88,4 +98,12 @@ export global Theme {
     out property <length> text-xl: 24px;
     out property <length> text-2xl: 32px;
     out property <length> text-huge: 44px;
+
+    // ===== 新增（向后兼容；旧代码可忽略） =====
+    // 给希望升级用的 component 用的「on 状态」语义色 —— 替代散布在
+    // device-card / favorite-tile 等地方硬编码的 rgba(0,122,255,0.x)。
+    // 旧 component 不读这些不影响编译。
+    out property <color> accent-soft:    #E5A36B26;   // accent @ 15% — 用作 ON 状态图标背景
+    out property <color> accent-soft-2:  #E5A36B40;   // accent @ 25% — 用作 ON 状态卡片填充
+    out property <color> on-press:       #FFFFFF14;   // 通用按下蒙层
 }

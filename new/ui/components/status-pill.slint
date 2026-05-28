@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 
-// Compact status tile used in sidebar for BLE FCM360 / EC200U / etc.
+// StatusPill — Quiet Console 深色版
+// 接口与原版一致；硬编码 rgba(52,199,89,…) / rgba(0,0,0,…) → Theme tokens
 export component StatusPill inherits Rectangle {
     in property <string> title;
     in property <string> icon;
@@ -15,7 +16,10 @@ export component StatusPill inherits Rectangle {
     border-width: 1px;
     border-color: Theme.glass-stroke;
     opacity: ta.pressed ? 0.85 : 1.0;
-    animate opacity { duration: 120ms; }
+    animate opacity {
+        duration: Theme.motion-fast;
+        easing: Theme.standard-ease;
+    }
 
     ta := TouchArea {
         clicked => { root.clicked(); }
@@ -53,13 +57,16 @@ export component StatusPill inherits Rectangle {
             }
         }
 
-        // Status badge
+        // 状态徽章 — online 时 green，离线时灰
         Rectangle {
             height: 20px;
             y: (parent.height - self.height) / 2;
             border-radius: Theme.r-pill;
-            background: online ? rgba(52,199,89,0.18) : rgba(0,0,0,0.05);
-            animate background { duration: Theme.motion-mid; }
+            background: online ? Theme.green.with-alpha(0.22) : Theme.pill-off;
+            animate background {
+                duration: Theme.motion-mid;
+                easing: Theme.standard-ease;
+            }
             HorizontalLayout {
                 padding: 2px;
                 padding-left: 10px;
@@ -70,7 +77,10 @@ export component StatusPill inherits Rectangle {
                     font-weight: 600;
                     color: online ? Theme.green : Theme.text3;
                     vertical-alignment: center;
-                    animate color { duration: Theme.motion-mid; }
+                    animate color {
+                        duration: Theme.motion-mid;
+                        easing: Theme.standard-ease;
+                    }
                 }
             }
         }
