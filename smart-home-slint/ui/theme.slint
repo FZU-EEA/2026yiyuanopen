@@ -54,15 +54,21 @@ export global Theme {
     out property <length> sp-6: 24px;
 
     // Motion
-    out property <duration> motion-fast: 200ms;
-    out property <duration> motion-mid:  350ms;
-    out property <duration> motion-slow: 500ms;
+    // Burn-in feedback (2026-05-28): originals were 200/350/500 ms.
+    // The home page felt "slow to come alive" because the 320 ms
+    // entrance + per-index stagger pushed the last card past 600 ms.
+    // Trimmed across the board so taps feel instant and the page
+    // is fully painted within ~180-240 ms.
+    out property <duration> motion-fast: 140ms;
+    out property <duration> motion-mid:  240ms;
+    out property <duration> motion-slow: 350ms;
     // Press-feedback timing — short snap with subtle overshoot for the
-    // "rubbery" tactile feel.  Same easing as the toggle thumb.
-    out property <duration> press-duration: 220ms;
-    // Tab cross-fade — bigger than motion-fast because the page swap
-    // covers more screen area; ease-out so content settles softly.
-    out property <duration> tab-fade-duration: 260ms;
+    // "rubbery" tactile feel.  Was 220 ms, cut to 140 ms so the spring
+    // settles before the user's finger lifts.
+    out property <duration> press-duration: 140ms;
+    // Tab cross-fade — was 260 ms, trimmed to 180 ms.  Slint's
+    // smoothstep easing keeps it from feeling cliffy.
+    out property <duration> tab-fade-duration: 180ms;
     // (A continuous animation-tick-driven `pulse-period` lived here
     // briefly; removed because it forced lazy-mode to redraw at full
     // vsync on any device-card with is-on=true.  Static halo + toggle
