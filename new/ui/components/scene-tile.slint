@@ -46,7 +46,7 @@ export component SceneTile inherits Rectangle {
             text: icon;
             font-family: "Material Icons";
             font-size: 22px;
-            color: active ? Theme.bg1 : Theme.text2;
+            color: active ? Theme.on-accent : Theme.text2;
             horizontal-alignment: center;
             animate color {
                 duration: Theme.motion-fast;
@@ -57,7 +57,7 @@ export component SceneTile inherits Rectangle {
             text: name;
             font-size: 11.5px;
             font-weight: 600;
-            color: active ? Theme.bg1 : Theme.text2;
+            color: active ? Theme.on-accent : Theme.text2;
             horizontal-alignment: center;
             overflow: elide;
             animate color {

@@ -1,70 +1,75 @@
-// Design tokens — dual-mode (Day / Quiet Console night).
+// Design tokens — Daylight (day) ↔ Quiet Console (night).
 //
-// 整套配色由全局 `Theme.dark-mode: bool` 控制。
-// 任何组件读 Theme.accent / Theme.bg1 / Theme.text1 等，自动跟随当前模式。
-// UI 任何位置都可以 `Theme.dark-mode = !Theme.dark-mode` 切换主题。
+// 两套配色由全局 `Theme.dark-mode: bool` 控制；改这一个属性，
+// 任何引用 Theme.* 的 .slint 自动跟着重绘整屏。
 //
-// 切换是即时的：所有颜色属性都是 `dark-mode ? <night> : <day>` 三元运算，
-// 改 dark-mode 触发 Slint 的属性级 re-evaluation，整屏自动重绘。
+// Day 配色  : "Daylight" — 暖珊瑚橙 (#D97757) on 暖白 (#FAFAF7)
+// Night 配色: "Quiet Console" — 暖琥珀 (#E5A36B) on OLED 黑 (#0B0B0F)
 //
-// 名字与原版完全一致 + 新增 3 个向后兼容 (accent-soft / accent-soft-2 / on-press)。
+// 两套都是原创暖色板，不复刻 iOS / Material 任何品牌色。
+//
+// 名字与原版完全一致；新增 4 个向后兼容 token
+// (accent-soft / accent-soft-2 / on-press / on-accent)。
 // Rust src/*.rs 不需要任何修改。
 export global Theme {
     // ===== 主题开关 (默认夜间 — 当前部署版本) =====
-    // 在 UI 任何 callback 里 `Theme.dark-mode = !Theme.dark-mode` 即可切换。
     in-out property <bool> dark-mode: true;
 
-    // ===== 背景 =====
-    out property <color> bg1: dark-mode ? #0B0B0F : #F5EEE6;
-    out property <color> bg2: dark-mode ? #15151B : #E8E4F2;
-    out property <color> bg3: dark-mode ? #1E1E26 : #D9E9F4;
+    // ===== 背景三段 =====
+    out property <color> bg1: dark-mode ? #0B0B0F : #FAFAF7;     // 主屏底色
+    out property <color> bg2: dark-mode ? #15151B : #FFFFFF;     // 一级 surface
+    out property <color> bg3: dark-mode ? #1E1E26 : #F1EFEA;     // 二级 / pressed-active
 
     // ===== Surface / "Glass" tokens =====
-    out property <color> glass-card:        dark-mode ? #15151B : rgba(255, 255, 255, 0.62);
-    out property <color> glass-card-strong: dark-mode ? #1E1E26 : rgba(255, 255, 255, 0.94);
-    out property <color> glass-card-soft:   dark-mode ? #11111660 : rgba(255, 255, 255, 0.40);
-    out property <color> glass-stroke:      dark-mode ? #26262E : rgba(255, 255, 255, 0.48);
-    out property <color> glass-stroke-hi:   dark-mode ? #353540 : rgba(255, 255, 255, 0.70);
-    out property <color> stroke-active:     dark-mode ? #E5A36B : rgba(0, 122, 255, 0.55);
+    out property <color> glass-card:        dark-mode ? #15151B : #FFFFFF;
+    out property <color> glass-card-strong: dark-mode ? #1E1E26 : #FFFFFF;
+    out property <color> glass-card-soft:   dark-mode ? #11111660 : #FFFFFFB0;
+    out property <color> glass-stroke:      dark-mode ? #26262E : #E8E5DE;
+    out property <color> glass-stroke-hi:   dark-mode ? #353540 : #D8D4CB;
+    out property <color> stroke-active:     dark-mode ? #E5A36B : #D97757;   // = accent
 
     // ===== Shadow tokens =====
-    out property <color> card-shadow:        dark-mode ? #00000066 : rgba(195, 192, 205, 0.55);
-    out property <color> card-shadow-strong: dark-mode ? #00000099 : rgba(115, 107, 133, 0.28);
+    out property <color> card-shadow:        dark-mode ? #00000066 : #00000014;
+    out property <color> card-shadow-strong: dark-mode ? #00000099 : #00000026;
 
     // ===== Pills / 分隔 =====
-    out property <color> pill-off:  dark-mode ? #1E1E26 : #E8E6EE;
-    out property <color> separator: dark-mode ? #26262E : #DCDAE1;
+    out property <color> pill-off:  dark-mode ? #1E1E26 : #F0EDE6;
+    out property <color> separator: dark-mode ? #26262E : #ECE8E0;
 
     // ===== 文本层级 =====
-    // Day:   dark-on-light hierarchy (iOS system grays)
-    // Night: 暖白 + 三档灰，避免纯白 OLED 过曝
-    out property <color> text1: dark-mode ? #EDEDE8 : #1C1C1E;
-    out property <color> text2: dark-mode ? #B8B8B0 : #3C3C43;
-    out property <color> text3: dark-mode ? #7A7A82 : #8E8E93;
-    out property <color> text4: dark-mode ? #545460 : #AEAEB2;
+    // Day:   warm dark grays on warm white  — 暖偏的高对比
+    // Night: warm whites on near-OLED black — 暖偏的低对比 + 无过曝
+    out property <color> text1: dark-mode ? #EDEDE8 : #1A1817;
+    out property <color> text2: dark-mode ? #B8B8B0 : #4A4744;
+    out property <color> text3: dark-mode ? #7A7A82 : #82807C;
+    out property <color> text4: dark-mode ? #545460 : #B5B2AC;
 
     // ===== 重点色 =====
-    // Day 用 iOS 系统色；Night 用低饱和暖色板（暗底下 iOS 蓝过亮刺眼）
-    out property <color> accent: dark-mode ? #E5A36B : #007AFF;
-    out property <color> warm:   dark-mode ? #D9885F : #FF9500;
-    out property <color> teal:   dark-mode ? #6BA9C5 : #5AC8FA;
-    out property <color> purple: dark-mode ? #9B7BC4 : #AF52DE;
-    out property <color> green:  dark-mode ? #6BAB78 : #34C759;
-    out property <color> rose:   dark-mode ? #C56B6B : #FF5975;
-    out property <color> gold:   dark-mode ? #C9A36B : #F7C872;
-    out property <color> mint:   dark-mode ? #7BC2A1 : #6EE8AE;
+    // 两个模式都是暖色板；同一 oklch 色相环上的相近色（accent + warm + gold
+    // 同族暖系，teal + purple + mint 冷系），保证主题切换时心理颜色一致
+    out property <color> accent: dark-mode ? #E5A36B : #D97757;   // 主色 (amber / coral)
+    out property <color> warm:   dark-mode ? #D9885F : #E89A56;
+    out property <color> teal:   dark-mode ? #6BA9C5 : #3F8B8B;
+    out property <color> purple: dark-mode ? #9B7BC4 : #7B6BBF;
+    out property <color> green:  dark-mode ? #6BAB78 : #4A9B5C;   // armed / ok
+    out property <color> rose:   dark-mode ? #C56B6B : #C04848;   // alert
+    out property <color> gold:   dark-mode ? #C9A36B : #B8924A;
+    out property <color> mint:   dark-mode ? #7BC2A1 : #6FB294;
 
-    // ===== 新增的 ON-state 软填充 (向后兼容) =====
-    // Day 用半透明蓝（继承原 rgba(0,122,255,0.x) 散落写法）
-    // Night 用预计算的 amber alpha 常量 (避免 shader 算 with-alpha)
-    out property <color> accent-soft:    dark-mode ? #E5A36B26 : rgba(0, 122, 255, 0.15);
-    out property <color> accent-soft-2:  dark-mode ? #E5A36B40 : rgba(0, 122, 255, 0.25);
-    out property <color> on-press:       dark-mode ? #FFFFFF14 : rgba(0, 0, 0, 0.08);
+    // ===== Helper tokens (两个模式都有) =====
+    // ON 状态软填充 — 替代散落的 .with-alpha(0.x)，shader 算得更少
+    out property <color> accent-soft:    dark-mode ? #E5A36B26 : #D9775714;   // accent @ ~8-15%
+    out property <color> accent-soft-2:  dark-mode ? #E5A36B40 : #D9775726;   // accent @ ~15-25%
+    // 通用按下蒙层
+    out property <color> on-press:       dark-mode ? #FFFFFF14 : #00000008;
+    // 坐在 accent 实色上的文字/图标颜色 — 两个模式都用白
+    // (#D97757 和 #E5A36B 都是中等明度，白字在两者上都足够对比)
+    out property <color> on-accent: #FFFFFF;
 
     // ===== 圆角 (主题无关) =====
     out property <length> r-sm: 12px;
     out property <length> r-md: 18px;
-    out property <length> r-lg: 22px;
+    out property <length> r-lg: 24px;
     out property <length> r-xl: 28px;
     out property <length> r-pill: 999px;
 
@@ -76,17 +81,18 @@ export global Theme {
     out property <length> sp-5: 20px;
     out property <length> sp-6: 24px;
 
-    // ===== Motion =====
-    // Day 用 180/280/420 (亮色高对比，可以稍慢)
-    // Night 用 140/220/320 (暗色对比小、视觉残留长，缩短一档)
-    out property <duration> motion-fast: dark-mode ? 140ms : 180ms;
-    out property <duration> motion-mid:  dark-mode ? 220ms : 280ms;
-    out property <duration> motion-slow: dark-mode ? 320ms : 420ms;
-    // 按下反馈和 tab 淡入两个模式相同
+    // ===== Motion (两个模式同步) =====
+    // 64Hz 面板：15.6 ms/frame。这套时长在 day + night 都跑过且觉得舒服。
+    //   • motion-fast 140 ms ≈ 9 帧   — 颜色 / 高亮 / 小图标
+    //   • motion-mid  220 ms ≈ 14 帧  — 主属性变化
+    //   • motion-slow 320 ms ≈ 20 帧  — 大尺寸过渡
+    out property <duration> motion-fast: 140ms;
+    out property <duration> motion-mid:  220ms;
+    out property <duration> motion-slow: 320ms;
     out property <duration> press-duration: 200ms;
-    out property <duration> tab-fade-duration: dark-mode ? 200ms : 240ms;
+    out property <duration> tab-fade-duration: 200ms;
 
-    // Material standard easing
+    // Material standard easing — 均匀 per-frame delta，避免 snappy plateau
     out property <easing> standard-ease: cubic-bezier(0.2, 0, 0.2, 1);
 
     // ===== Font (主题无关) =====
