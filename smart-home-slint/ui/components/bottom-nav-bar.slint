@@ -40,10 +40,22 @@ export component BottomNavBar inherits Rectangle {
         for t[i] in items: Rectangle {
             horizontal-stretch: 1;
             border-radius: 20px;
+            // Bottom-nav selection effect: a single sliding pill would
+            // need to know each tab's absolute layout geometry, which
+            // is hard without Rust assistance because the active tab
+            // is wider (carries an inline label).  Instead we make the
+            // per-tab background transition feel like a real morph —
+            // longer duration (320 ms), cubic-bezier(0.16, 1, 0.3, 1)
+            // smoothstep easing, plus a subtle scale-up via the
+            // icon's font-size on activate.  Reads as "the chosen tab
+            // gently inflates" rather than "two opacities crossfade".
             background: t.id == active-id
                 ? rgba(0, 122, 255, 0.14)
                 : transparent;
-            animate background { duration: 180ms; easing: ease-in-out; }
+            animate background {
+                duration: 320ms;
+                easing: cubic-bezier(0.16, 1, 0.3, 1);
+            }
 
             HorizontalLayout {
                 padding-left: 18px;
@@ -55,10 +67,16 @@ export component BottomNavBar inherits Rectangle {
                 Text {
                     text: t.icon-char;
                     font-family: "Material Icons";
-                    font-size: 22px;
+                    // Selected icon swells from 22 → 24 px.  Combined
+                    // with the background fade, gives a "chosen tab
+                    // breathes briefly" effect.
+                    font-size: t.id == active-id ? 24px : 22px;
                     color: t.id == active-id ? Theme.accent : Theme.text3;
                     vertical-alignment: center;
-                    animate color { duration: 180ms; }
+                    animate color, font-size {
+                        duration: 320ms;
+                        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+                    }
                 }
                 if (t.id == active-id) : Text {
                     text: t.name;
