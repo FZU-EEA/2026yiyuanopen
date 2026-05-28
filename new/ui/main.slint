@@ -712,7 +712,7 @@ export component AppWindow inherits Window {
                 init => { mount-t = 1; }
                 animate mount-t {
                     duration: Theme.tab-fade-duration;
-                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                    easing: cubic-bezier(0.4, 0, 0.2, 1);
                 }
                 opacity: mount-t;
                 vertical-stretch: 1;
@@ -737,7 +737,7 @@ export component AppWindow inherits Window {
                         // Stagger the row entrance left-to-right.  60 ms
                         // per tile keeps the whole wave under 360 ms
                         // even with 6 favorites.
-                        appear-delay: i * 60ms;
+                        appear-delay: i * 30ms;
                         name: f.name;
                         icon: f.icon;
                         value-text: f.value-text;
@@ -818,7 +818,7 @@ export component AppWindow inherits Window {
                             if (chunk * 3 + 0 < current-devices.length): DeviceCard {
                                 horizontal-stretch: 1;
                                 height: 128px;
-                                appear-delay: min((chunk * 3 + 0) * 50ms, 360ms);
+                                appear-delay: min((chunk * 3 + 0) * 25ms, 180ms);
                                 name: current-devices[chunk * 3 + 0].name;
                                 icon: current-devices[chunk * 3 + 0].icon;
                                 is-on: current-devices[chunk * 3 + 0].is-on;
@@ -830,7 +830,7 @@ export component AppWindow inherits Window {
                             if (chunk * 3 + 1 < current-devices.length): DeviceCard {
                                 horizontal-stretch: 1;
                                 height: 128px;
-                                appear-delay: min((chunk * 3 + 1) * 50ms, 360ms);
+                                appear-delay: min((chunk * 3 + 1) * 25ms, 180ms);
                                 name: current-devices[chunk * 3 + 1].name;
                                 icon: current-devices[chunk * 3 + 1].icon;
                                 is-on: current-devices[chunk * 3 + 1].is-on;
@@ -842,7 +842,7 @@ export component AppWindow inherits Window {
                             if (chunk * 3 + 2 < current-devices.length): DeviceCard {
                                 horizontal-stretch: 1;
                                 height: 128px;
-                                appear-delay: min((chunk * 3 + 2) * 50ms, 360ms);
+                                appear-delay: min((chunk * 3 + 2) * 25ms, 180ms);
                                 name: current-devices[chunk * 3 + 2].name;
                                 icon: current-devices[chunk * 3 + 2].icon;
                                 is-on: current-devices[chunk * 3 + 2].is-on;
@@ -864,13 +864,12 @@ export component AppWindow inherits Window {
                 init => { mount-t = 1; }
                 animate mount-t {
                     duration: Theme.tab-fade-duration;
-                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                    easing: cubic-bezier(0.4, 0, 0.2, 1);
                 }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
                 GlassCard {
-                cache-rendering-hint: true;
                 vertical-stretch: 1;
                 VerticalLayout {
                     padding: 20px;
@@ -918,13 +917,12 @@ export component AppWindow inherits Window {
                 init => { mount-t = 1; }
                 animate mount-t {
                     duration: Theme.tab-fade-duration;
-                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                    easing: cubic-bezier(0.4, 0, 0.2, 1);
                 }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
                 GlassCard {
-                cache-rendering-hint: true;
                 vertical-stretch: 1;
                 VerticalLayout {
                     padding: 20px;
@@ -973,7 +971,7 @@ export component AppWindow inherits Window {
                 init => { mount-t = 1; }
                 animate mount-t {
                     duration: Theme.tab-fade-duration;
-                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                    easing: cubic-bezier(0.4, 0, 0.2, 1);
                 }
                 opacity: mount-t;
                 vertical-stretch: 1;
@@ -999,7 +997,7 @@ export component AppWindow inherits Window {
                 init => { mount-t = 1; }
                 animate mount-t {
                     duration: Theme.tab-fade-duration;
-                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                    easing: cubic-bezier(0.4, 0, 0.2, 1);
                 }
                 opacity: mount-t;
                 vertical-stretch: 1;
@@ -1033,7 +1031,7 @@ export component AppWindow inherits Window {
                 init => { mount-t = 1; }
                 animate mount-t {
                     duration: Theme.tab-fade-duration;
-                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                    easing: cubic-bezier(0.4, 0, 0.2, 1);
                 }
                 opacity: mount-t;
                 vertical-stretch: 1;
@@ -1046,7 +1044,6 @@ export component AppWindow inherits Window {
                 // the ASR transcript + future expansions.
                 EcHero {
                     vertical-stretch: 0;
-                    cache-rendering-hint: true;
                     has-data: ec-has-data;
                     asr-text: asr-text;
                     metrics: ec-metrics;
@@ -1056,7 +1053,6 @@ export component AppWindow inherits Window {
                 GlassCard {
                     vertical-stretch: 0;
                     height: 120px;
-                    cache-rendering-hint: true;
                     VerticalLayout {
                         padding: 18px;
                         spacing: 6px;
@@ -1117,7 +1113,7 @@ export component AppWindow inherits Window {
                 init => { mount-t = 1; }
                 animate mount-t {
                     duration: Theme.tab-fade-duration;
-                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                    easing: cubic-bezier(0.4, 0, 0.2, 1);
                 }
                 opacity: mount-t;
                 vertical-stretch: 1;
@@ -1137,7 +1133,7 @@ export component AppWindow inherits Window {
                 init => { mount-t = 1; }
                 animate mount-t {
                     duration: Theme.tab-fade-duration;
-                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                    easing: cubic-bezier(0.4, 0, 0.2, 1);
                 }
                 opacity: mount-t;
                 vertical-stretch: 1;
@@ -1161,7 +1157,7 @@ export component AppWindow inherits Window {
                 init => { mount-t = 1; }
                 animate mount-t {
                     duration: Theme.tab-fade-duration;
-                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                    easing: cubic-bezier(0.4, 0, 0.2, 1);
                 }
                 opacity: mount-t;
                 vertical-stretch: 1;

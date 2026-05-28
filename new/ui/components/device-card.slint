@@ -29,22 +29,19 @@ export component DeviceCard inherits Rectangle {
     property <float> appear-t: 0;
     init => { appear-t = 1.0; }
     animate appear-t {
-        duration: 320ms;
+        duration: 280ms;
         delay: appear-delay;
-        easing: cubic-bezier(0.16, 1, 0.3, 1);
+        easing: cubic-bezier(0.4, 0, 0.2, 1);
     }
 
-    // Cache the entire card's rendered output as a GPU texture. Slint
-    // invalidates it when a descendant property changes (e.g. `is-on`
-    // flipping triggers the icon-bg + toggle-track + thumb-x animations,
-    // which rebuild the cache once). In steady state — which is 99% of
-    // the time — the card is just a texture blit, saving the rasteriser
-    // a full GlassCard border-stroke + icon-box + 2 Texts + 2 buttons
-    // per frame × 9-12 visible cards on the home tab.
-    //
-    // The outer y/opacity press animation doesn't invalidate the cache
-    // because opacity + translate are composite-only ops (not raster).
-    cache-rendering-hint: true;
+    // cache-rendering-hint REMOVED in the Skia switch.  It existed to
+    // save CPU path tessellation for the femtovg renderer, which had
+    // to recompute every gradient + border on every frame.  Skia does
+    // GPU stencil-and-cover, so per-frame draw is already cheap; the
+    // offscreen-FBO create-and-composite that cache-rendering-hint
+    // adds was costing ~800 ms across 9-12 cards at home-page mount
+    // (measured: 9 fps in the first second after startup).  Drawing
+    // straight to the main framebuffer is the faster path on Skia.
 
     // Layered: GlassCard (with animated tint) + content.
     //
@@ -204,7 +201,7 @@ export component DeviceCard inherits Rectangle {
     // The first-paint slide-up (8 px while appear-t goes 0 → 1) is
     // composed into y so the two motions don't fight.
     y: (ta.pressed ? 4px : (ta.has-hover ? -3px : 0px))
-       + (1.0 - appear-t) * 8px;
+       + (1.0 - appear-t) * 4px;
     opacity: appear-t * (ta.pressed ? 0.88 : 1.0);
     animate y {
         duration: Theme.press-duration;
