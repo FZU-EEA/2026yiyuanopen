@@ -17,7 +17,7 @@ import asyncio
 import json
 from typing import Awaitable, Callable, Optional, Protocol
 
-from .models import DeviceState
+from ..models import DeviceState  # re-homed under drivers/ in Phase 8
 
 
 # ---------------------------------------------------------------------------

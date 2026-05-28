@@ -4,10 +4,21 @@ After=bluetooth.service
 Requires=bluetooth.service
 
 [Service]
-Type=forking
-ExecStartPre=/sbin/rfkill unblock bluetooth
+# rtk_hciattach -n runs in the foreground holding the UART, so this is
+# a simple (not forking) service.
+Type=simple
+# At boot the BT chip's rfkill is soft-blocked (BT_RFKILL driver cuts
+# power); unblock it via sysfs so the H5 UART can sync. The rfkill CLI
+# is not installed on this board; match by type so the rfkillN index
+# does not matter.
+# NOTE: a fresh-boot chip H5-syncs on the first rtk_hciattach. Because
+# the BT core shares its power domain with the (always-on) WiFi, the
+# rfkill soft toggle cannot fully reset an already-firmware-loaded
+# chip, so re-attaching without a real reboot fails. This service is
+# therefore designed to succeed once per boot.
+ExecStartPre=/bin/sh -c 'for d in /sys/class/rfkill/*; do [ "$(cat $d/type)" = bluetooth ] && echo 0 > $d/soft; done; true'
 ExecStartPre=/bin/sleep 1
-ExecStartPre=/sbin/modprobe hci_uart
+ExecStartPre=-/sbin/modprobe hci_uart
 ExecStart=/usr/bin/rtk_hciattach -n -s 115200 /dev/ttyS1 rtk_h5
 Restart=on-failure
 RestartSec=5

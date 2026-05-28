@@ -1,19 +1,30 @@
 [Unit]
-Description=Smart Home Backend (FastAPI) — runs on the RK3568 board itself
-After=network-online.target
-Wants=network-online.target
+Description=Smart Home Backend (FastAPI) — owns MQTT / nmcli / bluetoothctl / MIoT / EC200U
+Documentation=file:///opt/smart-home-backend/
+After=network-online.target mosquitto.service NetworkManager.service bluetooth.service
+Wants=network-online.target mosquitto.service NetworkManager.service bluetooth.service
+# Phase 8 — the backend shells out to nmcli + bluetoothctl, so the
+# corresponding system services must be up.  mosquitto is the local
+# DSLamp broker the backend connects to.
 
 [Service]
 Type=simple
-# Board runs Ubuntu 22.04 with the default root account (see ubuntu-port).
+# Board runs Ubuntu 22.04 with the default root account.  Stays as
+# root because the backend now drives nmcli + bluetoothctl, both of
+# which need privileged access to NetworkManager / BlueZ on this
+# distro.
 User=root
 Group=root
 WorkingDirectory=/opt/smart-home-backend
 Environment=SMART_HOME_STATE=/var/lib/smart-home-backend/state.json
-# The board has no python3.10-venv package, so deps are installed
-# system-wide with pip3; run uvicorn via the system interpreter.
-# Bind to loopback only: the Slint UI client lives on the SAME board now,
-# so there is no need to expose the backend on the LAN. No Raspberry Pi.
+# Phase 8 — broker, sensor URL, WiFi iface, BT scan window all
+# consumed here now instead of the Slint UI.
+Environment=MQTT_BROKER=127.0.0.1:1883
+Environment=SENSOR_URL=http://106.126.2.127:5000
+Environment=WIFI_IFACE=wlan0
+Environment=BT_SCAN_SECS=8
+# Bind to loopback only — the Slint UI client lives on the same
+# board, so there is no need to expose the backend on the LAN.
 ExecStart=/usr/bin/python3 -m uvicorn smart_home_backend.main:app --host 127.0.0.1 --port 8765
 Restart=on-failure
 RestartSec=3

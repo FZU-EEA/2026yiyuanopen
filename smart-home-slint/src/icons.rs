@@ -92,11 +92,19 @@ pub fn icon_char(name: &str) -> char {
         // ----- BLE / connectivity -----
         "bluetooth" => '\u{e0e4}',
         "bluetooth_disabled" => '\u{e0e7}',
+        // Settings-tab Bluetooth section glyphs (bluetooth-dialog.slint
+        // / settings-page.slint embed these as `\u{...}` literals).
+        "bluetooth_connected" => '\u{e1a8}',
+        "link" => '\u{e88f}',
         "signal_cellular_4_bar" => '\u{e5a6}',
         // ----- MQTT tab (Team 4) -----
         // `router` — antenna/broker glyph for the MQTT bottom-nav tab.
         "router" => '\u{e328}',
         "wifi_tethering" => '\u{e1e9}',
+        // ----- Settings / WiFi -----
+        "wifi" => '\u{e63e}',
+        "wifi_off" => '\u{e648}',
+        "refresh" => '\u{e5d5}',
 
         // ----- Weather (forecast chips on lock/briefing) -----
         "wb_sunny_outlined" => '\u{f4bc}',

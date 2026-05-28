@@ -35,6 +35,10 @@ import { AqAdviceBar } from "components/aq-advice-bar.slint";
 import { XiaomiPage, XiaomiDeviceData } from "components/xiaomi-page.slint";
 import { MqttPage, MqttLampData, MqttStripData } from "components/mqtt-page.slint";
 import { MqttStripDialog } from "components/mqtt-strip-dialog.slint";
+import { SettingsPage } from "components/settings-page.slint";
+import { WifiDialog, WifiNetworkData } from "components/wifi-dialog.slint";
+import { BluetoothDialog, BtDeviceData } from "components/bluetooth-dialog.slint";
+import { OnScreenKeyboard } from "components/osk.slint";
 
 // =============================================================
 // Data structures exported to Rust
@@ -316,6 +320,36 @@ export component AppWindow inherits Window {
     in-out property <bool> show-mqtt-strip-dialog: false;
     in property <MqttLampData> mqtt-strip-dialog-lamp;
 
+    // ==== Settings tab — WiFi state (src/wifi.rs) ====
+    // The Settings nav tab is a FIXED entry registered once in
+    // main::init_bottom_nav. Rust pushes the current WiFi status into
+    // these `in` properties; the scan list lives in `wifi-networks`.
+    in property <bool> wifi-radio-on: false;
+    in property <string> wifi-ssid: "";
+    in property <string> wifi-ip: "";
+    in property <[WifiNetworkData]> wifi-networks: [];
+    in property <bool> wifi-scanning: false;
+    // WiFi scan/connect dialog visibility.
+    in-out property <bool> show-wifi-dialog: false;
+    // On-screen-keyboard state. `osk-pending-ssid` holds the SSID the
+    // user picked while the keyboard collects its passphrase.
+    in-out property <bool> show-osk: false;
+    in-out property <string> osk-prompt: "";
+    in-out property <bool> osk-password-mode: false;
+    in-out property <string> osk-pending-ssid: "";
+
+    // ==== Settings tab — Bluetooth state (src/bluetooth.rs) ====
+    // Rust pushes the current Bluetooth controller status into these
+    // `in` properties; the scan list lives in `bt-devices`. Mirrors
+    // the WiFi block above — fully independent state.
+    in property <bool> bt-powered: false;
+    in property <string> bt-controller-name: "";
+    in property <int> bt-paired-count: 0;
+    in property <[BtDeviceData]> bt-devices: [];
+    in property <bool> bt-scanning: false;
+    // Bluetooth scan/connect dialog visibility.
+    in-out property <bool> show-bt-dialog: false;
+
     // ==== Callbacks ====
     callback device-toggled(string);
     callback scene-activated(string);
@@ -337,6 +371,17 @@ export component AppWindow inherits Window {
     callback mqtt-strip-brightness(string /*suffix*/, int /*strip*/, float /*0..1*/);
     callback mqtt-strip-effect(string /*suffix*/, int /*strip*/, string /*effect*/);
     callback mqtt-strip-color(string /*suffix*/, int /*strip*/, int /*r*/, int /*g*/, int /*b*/);
+    // Settings / WiFi callbacks (src/wifi.rs).
+    callback wifi-radio-toggled(bool /*on*/);
+    callback wifi-scan-requested();
+    callback wifi-connect-open(string /*ssid*/);
+    callback wifi-connect-secured(string /*ssid*/, string /*password*/);
+    callback wifi-disconnect-requested();
+    // Settings / Bluetooth callbacks (src/bluetooth.rs).
+    callback bt-power-toggled(bool /*on*/);
+    callback bt-scan-requested();
+    callback bt-device-pair(string /*mac*/);
+    callback bt-device-connect(string /*mac*/);
     callback schedule-timer(string /*device_id*/, string /*action*/, int /*seconds*/);
     callback open-scene-detail(string /*scene_id*/);
     callback open-timer-sheet(string /*device_id*/);
@@ -665,7 +710,10 @@ export component AppWindow inherits Window {
             if (active-tab == "home") : Rectangle {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -686,6 +734,10 @@ export component AppWindow inherits Window {
                     spacing: 10px;
                     for f[i] in favorites: FavoriteTile {
                         horizontal-stretch: 1;
+                        // Stagger the row entrance left-to-right.  60 ms
+                        // per tile keeps the whole wave under 360 ms
+                        // even with 6 favorites.
+                        appear-delay: i * 60ms;
                         name: f.name;
                         icon: f.icon;
                         value-text: f.value-text;
@@ -766,6 +818,7 @@ export component AppWindow inherits Window {
                             if (chunk * 3 + 0 < current-devices.length): DeviceCard {
                                 horizontal-stretch: 1;
                                 height: 128px;
+                                appear-delay: min((chunk * 3 + 0) * 50ms, 360ms);
                                 name: current-devices[chunk * 3 + 0].name;
                                 icon: current-devices[chunk * 3 + 0].icon;
                                 is-on: current-devices[chunk * 3 + 0].is-on;
@@ -777,6 +830,7 @@ export component AppWindow inherits Window {
                             if (chunk * 3 + 1 < current-devices.length): DeviceCard {
                                 horizontal-stretch: 1;
                                 height: 128px;
+                                appear-delay: min((chunk * 3 + 1) * 50ms, 360ms);
                                 name: current-devices[chunk * 3 + 1].name;
                                 icon: current-devices[chunk * 3 + 1].icon;
                                 is-on: current-devices[chunk * 3 + 1].is-on;
@@ -788,6 +842,7 @@ export component AppWindow inherits Window {
                             if (chunk * 3 + 2 < current-devices.length): DeviceCard {
                                 horizontal-stretch: 1;
                                 height: 128px;
+                                appear-delay: min((chunk * 3 + 2) * 50ms, 360ms);
                                 name: current-devices[chunk * 3 + 2].name;
                                 icon: current-devices[chunk * 3 + 2].icon;
                                 is-on: current-devices[chunk * 3 + 2].is-on;
@@ -807,7 +862,10 @@ export component AppWindow inherits Window {
                 // One-shot fade-in + slide-up on tab mount.
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -858,7 +916,10 @@ export component AppWindow inherits Window {
                 // One-shot fade-in + slide-up on tab mount.
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -910,7 +971,10 @@ export component AppWindow inherits Window {
                 // One-shot fade-in + slide-up on tab mount.
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -933,7 +997,10 @@ export component AppWindow inherits Window {
                 // One-shot fade-in + slide-up on tab mount.
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -964,7 +1031,10 @@ export component AppWindow inherits Window {
             if (active-tab == "sensor") : VerticalLayout {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
                 horizontal-stretch: 1;
@@ -1045,7 +1115,10 @@ export component AppWindow inherits Window {
             if (active-tab == "xiaomi") : Rectangle {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -1062,7 +1135,10 @@ export component AppWindow inherits Window {
             if (active-tab == "mqtt") : Rectangle {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -1080,18 +1156,33 @@ export component AppWindow inherits Window {
             }
 
             // ============ SETTINGS TAB ============
-            if (active-tab == "settings") : GlassCard {
-                cache-rendering-hint: true;
+            if (active-tab == "settings") : Rectangle {
+                property <float> mount-t: 0;
+                init => { mount-t = 1; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
+                opacity: mount-t;
                 vertical-stretch: 1;
-                VerticalLayout {
-                    padding: 24px;
-                    spacing: 16px;
-                    alignment: start;
-                    Text { text: "设置"; font-size: 24px; font-weight: 800; color: Theme.text1; }
-                    Text {
-                        text: "设置项将在后续版本开放";
-                        font-size: 13px;
-                        color: Theme.text3;
+
+                SettingsPage {
+                    vertical-stretch: 1;
+                    wifi-radio-on: wifi-radio-on;
+                    wifi-ssid: wifi-ssid;
+                    wifi-ip: wifi-ip;
+                    wifi-radio-toggled(on) => { root.wifi-radio-toggled(on); }
+                    wifi-panel-opened => {
+                        root.show-wifi-dialog = true;
+                        root.wifi-scan-requested();
+                    }
+                    bt-powered: bt-powered;
+                    bt-controller-name: bt-controller-name;
+                    bt-paired-count: bt-paired-count;
+                    bt-power-toggled(on) => { root.bt-power-toggled(on); }
+                    bt-panel-opened => {
+                        root.show-bt-dialog = true;
+                        root.bt-scan-requested();
                     }
                 }
             }
@@ -1267,6 +1358,70 @@ export component AppWindow inherits Window {
         strip-brightness-changed(s, i, b) => { root.mqtt-strip-brightness(s, i, b); }
         strip-effect-set(s, i, e) => { root.mqtt-strip-effect(s, i, e); }
         strip-color-set(s, i, r, g, b) => { root.mqtt-strip-color(s, i, r, g, b); }
+    }
+
+    // ---- WiFi scan/connect dialog (Settings tab) ----
+    if (show-wifi-dialog) : WifiDialog {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-wifi-dialog;
+        networks: wifi-networks;
+        scanning: wifi-scanning;
+        current-ssid: wifi-ssid;
+        closed => { root.show-wifi-dialog = false; }
+        rescan => { root.wifi-scan-requested(); }
+        disconnect-requested => {
+            root.wifi-disconnect-requested();
+            root.show-wifi-dialog = false;
+        }
+        network-picked(ssid, secured) => {
+            if (secured) {
+                // Secured network — collect the passphrase via the OSK.
+                root.osk-pending-ssid = ssid;
+                root.osk-prompt = "输入 \"" + ssid + "\" 的 WiFi 密码";
+                root.osk-password-mode = true;
+                root.show-osk = true;
+            } else {
+                // Open network — connect straight away.
+                root.wifi-connect-open(ssid);
+                root.show-wifi-dialog = false;
+            }
+        }
+    }
+
+    // ---- Bluetooth scan/connect dialog (Settings tab) ----
+    if (show-bt-dialog) : BluetoothDialog {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-bt-dialog;
+        devices: bt-devices;
+        scanning: bt-scanning;
+        closed => { root.show-bt-dialog = false; }
+        rescan => { root.bt-scan-requested(); }
+        device-picked(mac, paired) => {
+            if (paired) {
+                // Already paired — connect straight away.
+                root.bt-device-connect(mac);
+            } else {
+                // Un-paired — pair first (BlueZ auto-connects after).
+                root.bt-device-pair(mac);
+            }
+        }
+    }
+
+    // ---- On-screen keyboard — WiFi password entry ----
+    if (show-osk) : OnScreenKeyboard {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-osk;
+        prompt: osk-prompt;
+        password-mode: osk-password-mode;
+        dismissed => { root.show-osk = false; }
+        submitted(text) => {
+            root.wifi-connect-secured(root.osk-pending-ssid, text);
+            root.show-osk = false;
+            root.show-wifi-dialog = false;
+        }
     }
 
     if (show-doorbell-overlay) : DoorbellOverlay {
