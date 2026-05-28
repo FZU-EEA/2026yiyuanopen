@@ -1,0 +1,79 @@
+import { Theme } from "../theme.slint";
+
+export component SceneTile inherits Rectangle {
+    in property <string> name;
+    in property <string> icon;
+    in property <bool> active: false;
+    callback clicked();
+
+    // Spring-eased 0->1 driver for the "activation pulse". The border
+    // width ramps from 1 to 2 and settles; combined with the spring
+    // easing this gives a subtle pop on the false->true transition.
+    property <float> active-t: active ? 1.0 : 0.0;
+    animate active-t {
+        duration: 500ms;
+        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    // First-paint entrance — fade-in + 6 px slide-up.  `appear-delay`
+    // lets the parent for-loop cascade tiles per-index.
+    in property <duration> appear-delay: 0ms;
+    property <float> appear-t: 0;
+    init => { appear-t = 1.0; }
+    animate appear-t {
+        duration: 320ms;
+        delay: appear-delay;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    border-radius: Theme.r-md;
+    border-width: 1px + active-t * 1px;
+    border-color: active ? transparent : Theme.glass-stroke;
+    background: active
+        ? @linear-gradient(135deg, Theme.accent, Theme.purple)
+        : rgba(0, 0, 0, 0.04);
+    drop-shadow-blur: 0px;
+    drop-shadow-color: transparent;
+    drop-shadow-offset-y: 0px;
+    animate background, border-color {
+        duration: Theme.motion-mid;
+        easing: ease-in-out;
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 5px;
+        alignment: center;
+        Text {
+            text: icon;
+            font-family: "Material Icons";
+            font-size: 22px;
+            color: active ? white : Theme.text2;
+            horizontal-alignment: center;
+            animate color { duration: Theme.motion-fast; }
+        }
+        Text {
+            text: name;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: active ? white : Theme.text2;
+            horizontal-alignment: center;
+            // Keep long scene names on one line inside the narrow tile.
+            overflow: elide;
+            animate color { duration: Theme.motion-fast; }
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    // Bigger displacement + spring easing to match DeviceCard.  The
+    // entrance slide-up is composed into y so press and entrance
+    // motions don't fight.
+    y: (ta.pressed ? 3px : 0px) + (1.0 - appear-t) * 6px;
+    opacity: appear-t * (ta.pressed ? 0.88 : 1.0);
+    animate y {
+        duration: Theme.press-duration;
+        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+}

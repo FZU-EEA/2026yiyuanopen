@@ -1,0 +1,125 @@
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+
+// EcHero — matches Flutter _Ec200uPanel (main.dart ~6854).
+// Compact inline rows (not a 2×2 grid) — total height ~170px vs 242px
+// of the old grid layout. Saves ~70px of vertical budget in the home
+// tab, which the device Flickable reclaims for scrolling.
+export struct EcMetric {
+    label: string,
+    value: string,
+    icon: string,
+    accent: color,
+}
+
+export component EcHero inherits GlassCard {
+    in property <bool> has-data;
+    in property <string> asr-text: "";
+    in property <[EcMetric]> metrics;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+
+        // -------- Header row: badge + title + optional ASR pill --------
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+
+            Rectangle {
+                width: 36px; height: 36px; border-radius: 18px;
+                background: has-data
+                    ? rgba(52, 199, 89, 0.18)
+                    : rgba(174, 174, 178, 0.15);
+                Text {
+                    text: "\u{f322}";  // satellite_alt
+                    font-family: "Material Icons";
+                    font-size: 18px;
+                    color: has-data ? Theme.green : Theme.text4;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 0;
+                Text {
+                    text: "EC200U 采集终端";
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                }
+                Text {
+                    text: has-data ? "数据接收中" : "等待数据...";
+                    font-size: 11px;
+                    color: has-data ? Theme.text3 : Theme.text4;
+                }
+            }
+
+            if (asr-text != "") : Rectangle {
+                horizontal-stretch: 0;
+                height: 22px;
+                border-radius: 8px;
+                background: Theme.warm.with-alpha(0.18);
+                y: (parent.height - self.height) / 2;
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px;
+                    spacing: 4px;
+                    Text {
+                        text: "\u{e3c9}";  // mic
+                        font-family: "Material Icons";
+                        font-size: 10px;
+                        color: Theme.warm;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: asr-text;
+                        font-size: 10px;
+                        font-weight: 600;
+                        color: Theme.warm;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        // -------- Inline sensor rows (Flutter _SensorRow style) --------
+        // 4 rows of icon + label + value, each ~22px tall. Total ~106px.
+        for m[i] in metrics : HorizontalLayout {
+            height: 22px;
+            spacing: 8px;
+            alignment: start;
+
+            Text {
+                horizontal-stretch: 0;
+                width: 16px;
+                text: m.icon;
+                font-family: "Material Icons";
+                font-size: 14px;
+                color: m.accent;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 0;
+                width: 68px;
+                text: m.label;
+                font-size: 11px;
+                color: Theme.text4;
+                vertical-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: m.value;
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.text1;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}

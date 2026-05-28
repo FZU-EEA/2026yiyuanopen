@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DSLamp 虚拟台灯 — MQTT 测试页 (HTMLPC)</title>
+<!-- MQTT.js over WebSocket -->
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+  :root {
+    --bg: #11131a;
+    --panel: #1b1f2b;
+    --panel2: #232838;
+    --line: #2e3446;
+    --text1: #f0f2f7;
+    --text2: #aab2c5;
+    --text3: #717a90;
+    --accent: #6ea8ff;
+    --green: #4fd17a;
+    --red: #ff6b6b;
+    --warm: #ffb454;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text1);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-height: 100vh;
+  }
+  h1 { font-size: 20px; font-weight: 800; }
+  .sub { font-size: 12px; color: var(--text3); margin-top: 2px; }
+  .top {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 12px;
+  }
+  .conn {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; color: var(--text2);
+    background: var(--panel); border: 1px solid var(--line);
+    padding: 8px 14px; border-radius: 20px;
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text3); }
+  .dot.online { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.connecting { background: var(--warm); }
+  .dot.offline { background: var(--red); }
+
+  .grid {
+    display: grid; grid-template-columns: 360px 1fr; gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 16px; padding: 18px;
+  }
+  .card h2 { font-size: 14px; font-weight: 700; margin-bottom: 14px; color: var(--text2); }
+
+  /* ---- Lamp visual ---- */
+  .lamp-stage {
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+  }
+  .bulb-wrap {
+    width: 220px; height: 220px;
+    display: flex; align-items: center; justify-content: center;
+    position: relative;
+  }
+  .bulb {
+    width: 150px; height: 150px; border-radius: 50%;
+    background: #2a2f3e;
+    border: 2px solid var(--line);
+    transition: background 220ms, box-shadow 220ms;
+  }
+  .lamp-label { font-size: 13px; color: var(--text2); }
+  .lamp-state-line { font-size: 12px; color: var(--text3); }
+
+  /* ---- Controls ---- */
+  .ctl-row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .ctl-row label { font-size: 13px; color: var(--text2); width: 56px; flex: none; }
+  .ctl-row .val { font-size: 12px; color: var(--text3); width: 44px; text-align: right; flex: none; }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+  input[type=color] {
+    width: 48px; height: 32px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--panel2); cursor: pointer;
+  }
+  .btn {
+    border: 1px solid var(--line); background: var(--panel2);
+    color: var(--text1); padding: 8px 16px; border-radius: 10px;
+    font-size: 13px; cursor: pointer; transition: background 120ms, border-color 120ms;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.on { background: var(--green); border-color: var(--green); color: #06210f; font-weight: 700; }
+  .btn.off { background: var(--panel2); }
+  .effects { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    border: 1px solid var(--line); background: var(--panel2);
+    color: var(--text2); padding: 7px 12px; border-radius: 16px;
+    font-size: 12px; cursor: pointer;
+  }
+  .chip.sel { background: rgba(110,168,255,0.18); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+
+  /* ---- Log ---- */
+  .log {
+    background: #0c0e14; border: 1px solid var(--line); border-radius: 12px;
+    height: 420px; overflow-y: auto; padding: 10px;
+    font-family: "Cascadia Code", Consolas, monospace; font-size: 12px;
+  }
+  .log .line { padding: 2px 0; border-bottom: 1px solid #161a24; white-space: pre-wrap; word-break: break-all; }
+  .ts { color: var(--text3); }
+  .rx { color: var(--green); }
+  .tx { color: var(--accent); }
+  .sys { color: var(--warm); }
+  .err { color: var(--red); }
+  .topic { color: #c9a6ff; }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div>
+    <h1>DSLamp 虚拟台灯 — MQTT 测试页</h1>
+    <div class="sub">SUFFIX = <b>HTMLPC</b> &nbsp;|&nbsp; clientId = <b>DSLamp-HTMLPC</b> &nbsp;|&nbsp; cmd: <code>lamp/HTMLPC/cmd</code> &nbsp; state: <code>lamp/HTMLPC/state</code></div>
+  </div>
+  <div class="conn">
+    <span id="conn-dot" class="dot connecting"></span>
+    <span id="conn-text">连接中…</span>
+  </div>
+</div>
+
+<div class="grid">
+
+  <!-- ===== Left: virtual lamp + manual controls ===== -->
+  <div class="card">
+    <h2>虚拟台灯</h2>
+    <div class="lamp-stage">
+      <div class="bulb-wrap">
+        <div id="bulb" class="bulb"></div>
+      </div>
+      <div class="lamp-label" id="lamp-label">DSLamp-HTMLPC</div>
+      <div class="lamp-state-line" id="lamp-state-line">关闭</div>
+    </div>
+
+    <div style="height:16px"></div>
+
+    <div class="ctl-row">
+      <label>电源</label>
+      <button id="btn-power" class="btn off">已关闭</button>
+    </div>
+
+    <div class="ctl-row">
+      <label>亮度</label>
+      <input type="range" id="brightness" min="0" max="100" value="60" />
+      <span class="val" id="brightness-val">60%</span>
+    </div>
+
+    <div class="ctl-row">
+      <label>颜色</label>
+      <input type="color" id="color" value="#ff6464" />
+      <span class="val" id="color-val">255,100,100</span>
+    </div>
+
+    <div class="ctl-row" style="align-items:flex-start;">
+      <label>灯效</label>
+      <div class="effects" id="effects"></div>
+    </div>
+  </div>
+
+  <!-- ===== Right: MQTT log ===== -->
+  <div class="card">
+    <h2>MQTT 消息日志（收发实时）</h2>
+    <div class="log" id="log"></div>
+  </div>
+
+</div>
+
+<script>
+"use strict";
+
+// ---- Protocol constants (must match src/mqtt.rs + PROTOCOL.md) ----
+const SUFFIX     = "HTMLPC";
+const CLIENT_ID  = "DSLamp-" + SUFFIX;          // DSLamp-HTMLPC
+const NAME       = CLIENT_ID;
+const CMD_TOPIC  = "lamp/" + SUFFIX + "/cmd";   // we subscribe
+const STATE_TOPIC= "lamp/" + SUFFIX + "/state"; // we publish retained
+const BROKER_URL = "ws://" + (location.hostname || "localhost") + ":9001";
+
+const EFFECTS = ["static", "rainbow_cycle", "rainbow_chase", "breath", "off"];
+const EFFECT_LABELS = {
+  static: "纯色", rainbow_cycle: "彩虹", rainbow_chase: "流动",
+  breath: "呼吸", off: "熄灭"
+};
+
+// ---- Lamp model — exactly the §5 state schema ----
+const lamp = {
+  online: true,
+  name: NAME,
+  power: false,
+  color: [255, 100, 100],   // [R,G,B] 0..255
+  brightness: 0.6,          // 0.0..1.0
+  effect: "static",
+  wifi: true,
+  mqtt: true
+};
+
+// ---- DOM refs ----
+const el = (id) => document.getElementById(id);
+const logBox = el("log");
+
+// ===================== Logging =====================
+function pad(n){ return n < 10 ? "0"+n : ""+n; }
+function stamp(){
+  const d = new Date();
+  return pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds())+
+         "."+String(d.getMilliseconds()).padStart(3,"0");
+}
+function log(kind, topic, msg){
+  const line = document.createElement("div");
+  line.className = "line";
+  let cls = kind === "RX" ? "rx" : kind === "TX" ? "tx" : kind === "ERR" ? "err" : "sys";
+  let topicHtml = topic ? ' <span class="topic">'+topic+'</span>' : '';
+  line.innerHTML = '<span class="ts">'+stamp()+'</span> '+
+                   '<span class="'+cls+'">['+kind+']</span>'+topicHtml+' '+
+                   escapeHtml(msg);
+  logBox.appendChild(line);
+  logBox.scrollTop = logBox.scrollHeight;
+  while (logBox.childElementCount > 500) logBox.removeChild(logBox.firstChild);
+}
+function escapeHtml(s){
+  return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+}
+
+// ===================== Connection status =====================
+function setConn(state, text){
+  el("conn-dot").className = "dot " + state;
+  el("conn-text").textContent = text;
+}
+
+// ===================== Visual render =====================
+function render(){
+  // ---- bulb ----
+  const bulb = el("bulb");
+  const [r,g,b] = lamp.color;
+  if (!lamp.power || lamp.effect === "off"){
+    bulb.style.background = "#2a2f3e";
+    bulb.style.boxShadow = "none";
+  } else {
+    const br = Math.max(0.05, lamp.brightness);
+    let bg;
+    if (lamp.effect === "rainbow_cycle" || lamp.effect === "rainbow_chase"){
+      bg = "conic-gradient(red,orange,yellow,lime,cyan,blue,magenta,red)";
+      bulb.style.background = bg;
+      bulb.style.boxShadow = "0 0 "+(40*br)+"px 8px rgba(255,255,255,"+(0.5*br)+")";
+    } else {
+      // static / breath — base colour scaled by brightness
+      const cr = Math.round(r*br), cg = Math.round(g*br), cb = Math.round(b*br);
+      bulb.style.background = "rgb("+cr+","+cg+","+cb+")";
+      bulb.style.boxShadow = "0 0 "+(50*br)+"px 12px rgba("+r+","+g+","+b+","+(0.65*br)+")";
+    }
+  }
+
+  // ---- text ----
+  el("lamp-label").textContent = lamp.name;
+  const stateTxt = !lamp.power
+    ? "关闭"
+    : "开启 · " + (EFFECT_LABELS[lamp.effect]||lamp.effect) +
+      " · 亮度 " + Math.round(lamp.brightness*100) + "%";
+  el("lamp-state-line").textContent = stateTxt;
+
+  // ---- controls reflect model ----
+  const bp = el("btn-power");
+  bp.className = "btn " + (lamp.power ? "on" : "off");
+  bp.textContent = lamp.power ? "已开启" : "已关闭";
+
+  el("brightness").value = Math.round(lamp.brightness*100);
+  el("brightness-val").textContent = Math.round(lamp.brightness*100) + "%";
+
+  el("color").value = rgbToHex(lamp.color);
+  el("color-val").textContent = lamp.color.join(",");
+
+  document.querySelectorAll(".chip").forEach(c => {
+    c.classList.toggle("sel", c.dataset.effect === lamp.effect);
+  });
+}
+
+function rgbToHex([r,g,b]){
+  return "#" + [r,g,b].map(x => x.toString(16).padStart(2,"0")).join("");
+}
+function hexToRgb(hex){
+  const m = hex.replace("#","");
+  return [parseInt(m.slice(0,2),16), parseInt(m.slice(2,4),16), parseInt(m.slice(4,6),16)];
+}
+
+// ===================== MQTT =====================
+let client = null;
+
+function publishState(reason){
+  // §5 state schema — published retained, QoS 0.
+  const payload = JSON.stringify({
+    online: lamp.online,
+    name: lamp.name,
+    power: lamp.power,
+    color: lamp.color,
+    brightness: lamp.brightness,
+    effect: lamp.effect,
+    wifi: lamp.wifi,
+    mqtt: lamp.mqtt
+  });
+  if (client && client.connected){
+    client.publish(STATE_TOPIC, payload, { qos: 0, retain: true });
+    log("TX", STATE_TOPIC, "(retain) " + payload + (reason ? "   // "+reason : ""));
+  } else {
+    log("ERR", STATE_TOPIC, "未连接，无法发布 state");
+  }
+}
+
+// Apply an incoming §4 command — only present fields change.
+function applyCommand(cmd){
+  let touched = [];
+  if (typeof cmd.power === "boolean"){ lamp.power = cmd.power; touched.push("power"); }
+  if (Array.isArray(cmd.color) && cmd.color.length === 3){
+    lamp.color = cmd.color.map(x => Math.max(0, Math.min(255, x|0)));
+    touched.push("color");
+  }
+  if (typeof cmd.brightness === "number"){
+    lamp.brightness = Math.max(0, Math.min(1, cmd.brightness));
+    touched.push("brightness");
+  }
+  if (typeof cmd.effect === "string"){
+    lamp.effect = cmd.effect;
+    touched.push("effect");
+    // §4: setting effect to non-"off" auto-powers on; "off" powers off.
+    if (cmd.effect === "off"){ lamp.power = false; }
+    else if (cmd.power === undefined){ lamp.power = true; }
+  }
+  return touched;
+}
+
+function connect(){
+  setConn("connecting", "连接中… " + BROKER_URL);
+  log("SYS", "", "连接 broker: " + BROKER_URL);
+
+  client = mqtt.connect(BROKER_URL, {
+    clientId: CLIENT_ID,
+    clean: true,
+    keepalive: 60,
+    reconnectPeriod: 2000,
+    connectTimeout: 8000,
+    // Last Will — PROTOCOL.md §3: retained {online:false,name} on the state topic.
+    will: {
+      topic: STATE_TOPIC,
+      payload: JSON.stringify({ online: false, name: NAME }),
+      qos: 0,
+      retain: true
+    }
+  });
+
+  client.on("connect", () => {
+    setConn("online", "已连接 " + BROKER_URL);
+    log("SYS", "", "broker 已连接，clientId=" + CLIENT_ID);
+    client.subscribe(CMD_TOPIC, { qos: 0 }, (err) => {
+      if (err) log("ERR", CMD_TOPIC, "订阅失败: " + err.message);
+      else log("SYS", CMD_TOPIC, "已订阅命令 topic");
+    });
+    // Announce our current state retained, so the 3568 tab discovers us.
+    publishState("上线公告");
+  });
+
+  client.on("reconnect", () => setConn("connecting", "重连中…"));
+  client.on("offline",   () => { setConn("offline", "broker 离线"); log("ERR","","broker 离线"); });
+  client.on("error",     (e) => { setConn("offline", "错误"); log("ERR","", e && e.message || String(e)); });
+  client.on("close",     () => setConn("offline", "连接已关闭"));
+
+  client.on("message", (topic, payloadBuf) => {
+    const text = payloadBuf.toString();
+    log("RX", topic, text);
+    if (topic !== CMD_TOPIC) return;
+    let cmd;
+    try { cmd = JSON.parse(text); }
+    catch(e){ log("ERR", topic, "命令 JSON 解析失败: " + e.message); return; }
+    const touched = applyCommand(cmd);
+    if (touched.length === 0){
+      log("SYS", "", "命令无可识别字段，忽略");
+      return;
+    }
+    render();
+    publishState("回应命令 [" + touched.join(",") + "]");
+  });
+}
+
+// ===================== Manual controls =====================
+function buildEffects(){
+  const box = el("effects");
+  EFFECTS.forEach(eff => {
+    const c = document.createElement("div");
+    c.className = "chip";
+    c.dataset.effect = eff;
+    c.textContent = EFFECT_LABELS[eff];
+    c.addEventListener("click", () => {
+      lamp.effect = eff;
+      if (eff === "off") lamp.power = false;
+      else lamp.power = true;
+      render();
+      publishState("手动设置灯效 " + eff);
+    });
+    box.appendChild(c);
+  });
+}
+
+el("btn-power").addEventListener("click", () => {
+  lamp.power = !lamp.power;
+  render();
+  publishState("手动开关");
+});
+
+el("brightness").addEventListener("input", () => {
+  lamp.brightness = el("brightness").value / 100;
+  el("brightness-val").textContent = el("brightness").value + "%";
+  render();
+});
+el("brightness").addEventListener("change", () => {
+  publishState("手动调亮度");
+});
+
+el("color").addEventListener("input", () => {
+  lamp.color = hexToRgb(el("color").value);
+  el("color-val").textContent = lamp.color.join(",");
+  render();
+});
+el("color").addEventListener("change", () => {
+  // Match the 3568 tab behaviour: picking a colour forces `static`.
+  lamp.effect = "static";
+  lamp.power = true;
+  render();
+  publishState("手动设置颜色 (effect=static)");
+});
+
+// ===================== Boot =====================
+buildEffects();
+render();
+if (typeof mqtt === "undefined"){
+  setConn("offline", "mqtt.js 加载失败");
+  log("ERR", "", "MQTT.js 未能加载 — 检查网络/CDN");
+} else {
+  connect();
+}
+</script>
+</body>
+</html>

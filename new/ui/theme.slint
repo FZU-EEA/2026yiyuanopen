@@ -1,0 +1,79 @@
+// Design tokens — 1:1 port of Flutter lib/theme.dart AppColors.
+// Light / pastel theme matching the original Flutter design.
+export global Theme {
+    // Background — warm cream → lavender → sky
+    out property <color> bg1: #F5EEE6;
+    out property <color> bg2: #E8E4F2;
+    out property <color> bg3: #D9E9F4;
+
+    // Glass surfaces — white translucent cards on warm bg
+    out property <color> glass-card:        rgba(255, 255, 255, 0.62);   // 9EFFFFFF
+    out property <color> glass-card-strong: rgba(255, 255, 255, 0.94);   // near-opaque white, for dialogs
+    out property <color> glass-card-soft:   rgba(255, 255, 255, 0.40);   // subtle tint
+    out property <color> glass-stroke:      rgba(255, 255, 255, 0.48);   // 7AFFFFFF
+    out property <color> glass-stroke-hi:   rgba(255, 255, 255, 0.70);
+    out property <color> stroke-active:     rgba(0, 122, 255, 0.55);     // accent-based
+
+    // Shadow tokens (new — use for GlassCard drop-shadow)
+    out property <color> card-shadow:        rgba(195, 192, 205, 0.55);   // C3C0CD
+    out property <color> card-shadow-strong: rgba(115, 107, 133, 0.28);   // cardShadowStrong
+
+    // Pills / off-states
+    out property <color> pill-off: #E8E6EE;
+    out property <color> separator: #DCDAE1;
+
+    // Text — dark hierarchy on light bg
+    out property <color> text1: #1C1C1E;
+    out property <color> text2: #3C3C43;
+    out property <color> text3: #8E8E93;
+    out property <color> text4: #AEAEB2;
+
+    // Accents — iOS system colors
+    out property <color> accent: #007AFF;
+    out property <color> warm:   #FF9500;
+    out property <color> teal:   #5AC8FA;
+    out property <color> purple: #AF52DE;
+    out property <color> green:  #34C759;
+    out property <color> rose:   #FF5975;
+    out property <color> gold:   #F7C872;
+    out property <color> mint:   #6EE8AE;
+
+    // Radii — unchanged
+    out property <length> r-sm: 12px;
+    out property <length> r-md: 18px;
+    out property <length> r-lg: 24px;
+    out property <length> r-xl: 28px;
+    out property <length> r-pill: 999px;
+
+    // Spacing — unchanged
+    out property <length> sp-1: 4px;
+    out property <length> sp-2: 8px;
+    out property <length> sp-3: 12px;
+    out property <length> sp-4: 16px;
+    out property <length> sp-5: 20px;
+    out property <length> sp-6: 24px;
+
+    // Motion
+    out property <duration> motion-fast: 200ms;
+    out property <duration> motion-mid:  350ms;
+    out property <duration> motion-slow: 500ms;
+    // Press-feedback timing — short snap with subtle overshoot for the
+    // "rubbery" tactile feel.  Same easing as the toggle thumb.
+    out property <duration> press-duration: 220ms;
+    // Tab cross-fade — bigger than motion-fast because the page swap
+    // covers more screen area; ease-out so content settles softly.
+    out property <duration> tab-fade-duration: 260ms;
+    // (A continuous animation-tick-driven `pulse-period` lived here
+    // briefly; removed because it forced lazy-mode to redraw at full
+    // vsync on any device-card with is-on=true.  Static halo + toggle
+    // transition gives the visual cue without the power cost.)
+
+    // Font
+    out property <length> text-xs: 10px;
+    out property <length> text-sm: 12px;
+    out property <length> text-md: 14px;
+    out property <length> text-lg: 18px;
+    out property <length> text-xl: 24px;
+    out property <length> text-2xl: 32px;
+    out property <length> text-huge: 44px;
+}

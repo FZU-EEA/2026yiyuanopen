@@ -1,0 +1,417 @@
+import { Theme } from "../theme.slint";
+import { MqttLampData, MqttStripData } from "mqtt-page.slint";
+
+// Per-strip control dialog for a single DSLamp ("Death Stranding"
+// table lamp). The lamp has 5 LED strips; this modal exposes power /
+// brightness / effect / colour for EACH strip independently.
+//
+// Mounts like DeviceDetailDialog: a fading scrim + a rise-in card,
+// scrim-tap and a × button both close. Every control emits a callback
+// carrying (suffix, strip-index, ...) so Rust can publish a command
+// with the `"strip"` field set.
+//
+// Visual language is lifted straight from MqttLampCard / theme.slint:
+// the same pill toggle, the same brightness track, the same effect
+// chips and colour swatches — just compacted into per-strip rows.
+
+// A compact effect chip — mirrors EffectChip in mqtt-page.slint.
+component StripEffectChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 26px;
+    border-radius: 13px;
+    background: selected ? Theme.accent.with-alpha(0.16) : Theme.pill-off;
+    border-width: 1px;
+    border-color: selected ? Theme.accent.with-alpha(0.40) : transparent;
+    animate background, border-color { duration: 150ms; }
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        Text {
+            text: label;
+            font-size: 11px;
+            font-weight: selected ? 700 : 500;
+            color: selected ? Theme.accent : Theme.text3;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// One strip's full control row: header (index swatch + power pill),
+// brightness track, effect chips, colour swatches.
+component StripRow inherits Rectangle {
+    in property <string> suffix;
+    in property <int> index;              // 0..4
+    in property <MqttStripData> strip;
+
+    callback power-toggled(string, int);
+    callback brightness-changed(string, int, float);
+    callback effect-set(string, int, string);
+    callback color-set(string, int, int, int, int);
+
+    border-radius: 16px;
+    background: Theme.glass-card-soft;
+    border-width: 1px;
+    border-color: Theme.separator;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 9px;
+
+        // ---- Header: colour swatch + "灯带 N" + power pill ----
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 11px;
+                background: strip.power
+                    ? rgb(strip.color-r, strip.color-g, strip.color-b)
+                    : Theme.pill-off;
+                border-width: 1px;
+                border-color: Theme.separator;
+                animate background { duration: 180ms; }
+                y: (parent.height - self.height) / 2;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 1px;
+                Text {
+                    text: "灯带 " + (index + 1);
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                }
+                Text {
+                    text: strip.power ? "已开启" : "已关闭";
+                    font-size: 11px;
+                    color: Theme.text3;
+                }
+            }
+            // Power toggle pill — same geometry as MqttLampCard.
+            Rectangle {
+                width: 46px;
+                height: 26px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 13px;
+                background: strip.power ? Theme.green : Theme.pill-off;
+                animate background { duration: 180ms; }
+                Rectangle {
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 10px;
+                    background: white;
+                    y: 3px;
+                    x: strip.power ? parent.width - self.width - 3px : 3px;
+                    animate x { duration: 180ms; easing: ease-in-out; }
+                }
+                TouchArea {
+                    clicked => { root.power-toggled(suffix, index); }
+                }
+            }
+        }
+
+        // ---- Brightness track ----
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: "亮度";
+                font-size: 11px;
+                color: Theme.text3;
+                vertical-alignment: center;
+                width: 30px;
+            }
+            track := Rectangle {
+                horizontal-stretch: 1;
+                height: 20px;
+                border-radius: 10px;
+                background: Theme.pill-off;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: parent.height;
+                    width: parent.width * strip.brightness;
+                    border-radius: 10px;
+                    background: Theme.accent;
+                    animate width { duration: 120ms; }
+                }
+                bright-ta := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.brightness-changed(
+                            suffix, index,
+                            clamp(self.mouse-x / self.width, 0.0, 1.0));
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            root.brightness-changed(
+                                suffix, index,
+                                clamp(self.mouse-x / self.width, 0.0, 1.0));
+                        }
+                    }
+                }
+            }
+            Text {
+                text: round(strip.brightness * 100) + "%";
+                font-size: 11px;
+                font-weight: 600;
+                color: Theme.text2;
+                vertical-alignment: center;
+                width: 34px;
+                horizontal-alignment: right;
+            }
+        }
+
+        // ---- Effect chips ----
+        HorizontalLayout {
+            spacing: 5px;
+            StripEffectChip {
+                horizontal-stretch: 1;
+                label: "纯色";
+                selected: strip.effect == "static";
+                clicked => { root.effect-set(suffix, index, "static"); }
+            }
+            StripEffectChip {
+                horizontal-stretch: 1;
+                label: "彩虹";
+                selected: strip.effect == "rainbow_cycle";
+                clicked => { root.effect-set(suffix, index, "rainbow_cycle"); }
+            }
+            StripEffectChip {
+                horizontal-stretch: 1;
+                label: "流动";
+                selected: strip.effect == "rainbow_chase";
+                clicked => { root.effect-set(suffix, index, "rainbow_chase"); }
+            }
+            StripEffectChip {
+                horizontal-stretch: 1;
+                label: "呼吸";
+                selected: strip.effect == "breath";
+                clicked => { root.effect-set(suffix, index, "breath"); }
+            }
+            StripEffectChip {
+                horizontal-stretch: 1;
+                label: "熄灭";
+                selected: strip.effect == "off";
+                clicked => { root.effect-set(suffix, index, "off"); }
+            }
+        }
+
+        // ---- Colour presets ----
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: "颜色";
+                font-size: 11px;
+                color: Theme.text3;
+                vertical-alignment: center;
+                width: 30px;
+            }
+            for c[ci] in [
+                { r: 255, g: 0,   b: 0   },
+                { r: 255, g: 90,  b: 0   },
+                { r: 255, g: 210, b: 0   },
+                { r: 0,   g: 255, b: 0   },
+                { r: 0,   g: 220, b: 255 },
+                { r: 0,   g: 50,  b: 255 },
+                { r: 170, g: 0,   b: 255 },
+                { r: 255, g: 255, b: 255 },
+            ] : Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 13px;
+                background: rgb(c.r, c.g, c.b);
+                border-width: 1px;
+                border-color: Theme.separator;
+                TouchArea {
+                    clicked => {
+                        root.color-set(suffix, index, c.r, c.g, c.b);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The modal dialog. `lamp` carries the full lamp row including the
+// `strips` array; Rust flips `show-flag` after populating it.
+export component MqttStripDialog inherits Rectangle {
+    in property <bool> show-flag: false;
+    in property <MqttLampData> lamp;
+
+    callback closed();
+    callback strip-power-toggled(string /*suffix*/, int /*strip*/);
+    callback strip-brightness-changed(string /*suffix*/, int /*strip*/, float /*0..1*/);
+    callback strip-effect-set(string /*suffix*/, int /*strip*/, string /*effect*/);
+    callback strip-color-set(string /*suffix*/, int /*strip*/, int /*r*/, int /*g*/, int /*b*/);
+
+    // Mount animation — drives scrim fade and card rise-in.
+    property <float> mount-t: 0;
+    init => { mount-t = 1; }
+    animate mount-t { duration: 240ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+    visible: show-flag;
+    background: rgba(0,0,0,0.5);
+    opacity: mount-t;
+
+    // Scrim tap to close.
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.closed(); }
+    }
+
+    card := Rectangle {
+        width: 560px;
+        height: min(660px, parent.height - 64px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (1 - mount-t) * 16px;
+        opacity: mount-t;
+
+        // Block scrim clicks from reaching the outer TouchArea.
+        TouchArea { }
+
+        border-radius: Theme.r-xl;
+        background: Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: Theme.glass-stroke-hi;
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+
+            // ---- Header: name + close ----
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: 48px;
+                    height: 48px;
+                    border-radius: 14px;
+                    background: lamp.power
+                        ? rgb(lamp.color-r, lamp.color-g, lamp.color-b)
+                        : Theme.pill-off;
+                    border-width: 1px;
+                    border-color: Theme.separator;
+                    y: (parent.height - self.height) / 2;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: lamp.name != ""
+                            ? lamp.name
+                            : ("DSLamp-" + lamp.suffix);
+                        font-size: 20px;
+                        font-weight: 800;
+                        color: Theme.text1;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "5 条灯带 · 单独控制";
+                        font-size: 12px;
+                        color: Theme.text3;
+                    }
+                }
+                close-btn := Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    y: 0;
+                    border-radius: 16px;
+                    background: close-ta.pressed
+                        ? rgba(0,0,0,0.10)
+                        : rgba(0,0,0,0.05);
+                    animate background { duration: 150ms; }
+                    Text {
+                        text: "×";
+                        font-size: 18px;
+                        color: Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    close-ta := TouchArea {
+                        clicked => { root.closed(); }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.separator; }
+
+            // ---- Strip rows ----
+            // The strips array always has exactly 5 entries (Rust pads
+            // it). If the lamp's firmware predates the per-strip
+            // protocol the list is empty and an explanatory note shows.
+            if (lamp.strips.length == 0) : Rectangle {
+                vertical-stretch: 1;
+                Text {
+                    text: "该台灯固件暂不支持分灯带控制\n请升级固件后重试";
+                    font-size: 13px;
+                    color: Theme.text3;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            if (lamp.strips.length > 0) : Flickable {
+                vertical-stretch: 1;
+                viewport-width: self.width;
+                viewport-height: strips-col.preferred-height;
+                strips-col := VerticalLayout {
+                    spacing: 10px;
+                    for s[i] in lamp.strips : StripRow {
+                        suffix: lamp.suffix;
+                        index: i;
+                        strip: s;
+                        power-toggled(suf, idx) => {
+                            root.strip-power-toggled(suf, idx);
+                        }
+                        brightness-changed(suf, idx, b) => {
+                            root.strip-brightness-changed(suf, idx, b);
+                        }
+                        effect-set(suf, idx, e) => {
+                            root.strip-effect-set(suf, idx, e);
+                        }
+                        color-set(suf, idx, r, g, b) => {
+                            root.strip-color-set(suf, idx, r, g, b);
+                        }
+                    }
+                }
+            }
+
+            // ---- Close button ----
+            Rectangle {
+                height: 46px;
+                border-radius: 14px;
+                background: done-ta.pressed
+                    ? Theme.accent.with-alpha(0.34)
+                    : Theme.accent.with-alpha(0.22);
+                border-width: 1px;
+                border-color: Theme.accent.with-alpha(0.45);
+                animate background { duration: 120ms; }
+                Text {
+                    text: "完成";
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: Theme.accent;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                done-ta := TouchArea {
+                    clicked => { root.closed(); }
+                }
+            }
+        }
+    }
+}

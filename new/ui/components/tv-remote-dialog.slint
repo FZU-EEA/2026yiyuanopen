@@ -1,0 +1,315 @@
+import { Theme } from "../theme.slint";
+
+// Small tile used for each TV-remote key. Shared shell, color + label
+// come from props. Pressing -> emits `clicked`.
+component RemoteKey inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <color> accent: Theme.text2;
+    in property <length> tile-height: 52px;
+    callback clicked();
+
+    height: tile-height;
+    border-radius: 14px;
+    background: rgba(0,0,0,0.05);
+    border-width: 1px;
+    border-color: Theme.separator;
+    opacity: ta.pressed ? 0.8 : 1.0;
+    animate opacity { duration: 120ms; }
+
+    HorizontalLayout {
+        padding: 4px;
+        alignment: center;
+        spacing: 6px;
+        // `icon` holds a Material Icons glyph char — render with the
+        // icon font so it never falls back to a tofu box.
+        if (icon != "") : Text {
+            text: icon;
+            font-family: "Material Icons";
+            font-size: 20px;
+            color: accent;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if (label != "") : Text {
+            text: label;
+            font-size: 13px;
+            font-weight: 700;
+            color: accent;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Full-screen TV remote modal. All key taps fire `command(key)`.
+// Command strings match Flutter format: "key_power", "key_up", etc.
+export component TvRemoteDialog inherits Rectangle {
+    in property <bool> show-flag: false;
+    in property <string> device-id;
+    in property <string> device-name;
+    in property <bool> device-is-on: false;
+    in property <float> volume: 0;
+
+    callback closed();
+    callback command(string /*key*/);
+
+    // Mount animation — scrim fade + card rise-in.
+    property <float> mount-t: 0;
+    init => { mount-t = 1; }
+    animate mount-t { duration: 240ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+    visible: show-flag;
+    background: rgba(0,0,0,0.5);
+    opacity: mount-t;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.closed(); }
+    }
+
+    card := Rectangle {
+        width: 520px;
+        height: min(720px, parent.height - 40px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (1 - mount-t) * 16px;
+        opacity: mount-t;
+
+        TouchArea { }
+        cache-rendering-hint: true;
+        border-radius: Theme.r-xl;
+        background: Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: Theme.glass-stroke-hi;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            // Header
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    background: Theme.accent.with-alpha(0.22);
+                    Text {
+                        // `tv` glyph (was literal "📺" emoji → tofu)
+                        text: "\u{e333}";
+                        font-family: "Material Icons";
+                        font-size: 22px;
+                        color: Theme.accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: device-name;
+                        font-size: 20px;
+                        font-weight: 800;
+                        color: Theme.text1;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: device-is-on
+                            ? "已开启 · 音量 " + round(volume) + "%"
+                            : "已关闭";
+                        font-size: 12px;
+                        color: Theme.text3;
+                    }
+                }
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    y: 4px;
+                    border-radius: 18px;
+                    background: close-ta.pressed
+                        ? rgba(0,0,0,0.10)
+                        : rgba(0,0,0,0.05);
+                    animate background { duration: 150ms; }
+                    Text {
+                        text: "×";
+                        font-size: 20px;
+                        color: Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    close-ta := TouchArea { clicked => { root.closed(); } }
+                }
+            }
+
+            // Top row: power / home / back
+            HorizontalLayout {
+                spacing: 10px;
+                RemoteKey {
+                    horizontal-stretch: 1;
+                    tile-height: 56px;
+                    icon: "\u{e8ac}";
+                    label: device-is-on ? "关机" : "开机";
+                    accent: device-is-on ? Theme.rose : Theme.accent;
+                    clicked => { root.command("key_power"); }
+                }
+                RemoteKey {
+                    horizontal-stretch: 1;
+                    tile-height: 56px;
+                    icon: "\u{e88a}";
+                    label: "主页";
+                    clicked => { root.command("key_home"); }
+                }
+                RemoteKey {
+                    horizontal-stretch: 1;
+                    tile-height: 56px;
+                    icon: "\u{e5c4}";
+                    label: "返回";
+                    clicked => { root.command("key_back"); }
+                }
+            }
+
+            // D-pad + volume/channel column
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+
+                // 3x3 d-pad (up / left-ok-right / down)
+                VerticalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle { width: 70px; height: 60px; }
+                        RemoteKey {
+                            width: 70px;
+                            tile-height: 60px;
+                            label: "";
+                            icon: "\u{e316}";
+                            clicked => { root.command("key_up"); }
+                        }
+                        Rectangle { width: 70px; height: 60px; }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        RemoteKey {
+                            width: 70px;
+                            tile-height: 60px;
+                            label: "";
+                            icon: "\u{e314}";
+                            clicked => { root.command("key_left"); }
+                        }
+                        RemoteKey {
+                            width: 70px;
+                            tile-height: 60px;
+                            label: "OK";
+                            accent: Theme.accent;
+                            clicked => { root.command("key_ok"); }
+                        }
+                        RemoteKey {
+                            width: 70px;
+                            tile-height: 60px;
+                            label: "";
+                            icon: "\u{e315}";
+                            clicked => { root.command("key_right"); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle { width: 70px; height: 60px; }
+                        RemoteKey {
+                            width: 70px;
+                            tile-height: 60px;
+                            label: "";
+                            icon: "\u{e313}";
+                            clicked => { root.command("key_down"); }
+                        }
+                        Rectangle { width: 70px; height: 60px; }
+                    }
+                }
+
+                // Volume + channel + mute column
+                VerticalLayout {
+                    spacing: 8px;
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            spacing: 6px;
+                            horizontal-stretch: 1;
+                            RemoteKey {
+                                tile-height: 44px;
+                                label: "音量+";
+                                clicked => { root.command("key_vol_up"); }
+                            }
+                            RemoteKey {
+                                tile-height: 44px;
+                                label: "音量−";
+                                clicked => { root.command("key_vol_down"); }
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 6px;
+                            horizontal-stretch: 1;
+                            RemoteKey {
+                                tile-height: 44px;
+                                label: "频道+";
+                                clicked => { root.command("key_ch_up"); }
+                            }
+                            RemoteKey {
+                                tile-height: 44px;
+                                label: "频道−";
+                                clicked => { root.command("key_ch_down"); }
+                            }
+                        }
+                    }
+                    RemoteKey {
+                        tile-height: 44px;
+                        icon: "\u{e04f}";   // volume_off
+                        label: "静音";
+                        clicked => { root.command("key_mute"); }
+                    }
+                    RemoteKey {
+                        tile-height: 44px;
+                        icon: "\u{e5d2}";   // menu
+                        label: "菜单";
+                        clicked => { root.command("key_menu"); }
+                    }
+                }
+            }
+
+            // Number pad: 1-9, *, 0, back
+            VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "1"; clicked => { root.command("key_1"); } }
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "2"; clicked => { root.command("key_2"); } }
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "3"; clicked => { root.command("key_3"); } }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "4"; clicked => { root.command("key_4"); } }
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "5"; clicked => { root.command("key_5"); } }
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "6"; clicked => { root.command("key_6"); } }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "7"; clicked => { root.command("key_7"); } }
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "8"; clicked => { root.command("key_8"); } }
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "9"; clicked => { root.command("key_9"); } }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; icon: "\u{e045}"; clicked => { root.command("key_prev"); } }
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; label: "0"; clicked => { root.command("key_0"); } }
+                    RemoteKey { horizontal-stretch: 1; tile-height: 42px; icon: "\u{e044}"; clicked => { root.command("key_next"); } }
+                }
+            }
+        }
+    }
+}

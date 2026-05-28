@@ -1,0 +1,213 @@
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+
+// DeviceCard — mirrors Flutter _DeviceCard.
+// Taps call `toggled()`. Uses state machine for ON/OFF visual states
+// which gives us automatic property interpolation — equivalent to
+// Flutter AnimatedContainer but zero-GC and compile-time optimized.
+export component DeviceCard inherits Rectangle {
+    in property <string> name;
+    in property <string> value-label;
+    in property <bool> is-on: false;
+    // Material Icons glyph char. Default = `device_unknown` (\u{e1ca});
+    // a literal symbol like "◉" would render as tofu since the icon
+    // box renders with font-family: "Material Icons".
+    in property <string> icon: "\u{e1ca}";
+    callback toggled();
+    callback timer-pressed();
+    callback details-pressed();
+
+    min-width: 180px;
+    min-height: 120px;
+
+    // First-paint entrance — fade-in + 8 px slide-up.  Same `appear-t`
+    // vocabulary used by FavoriteTile / SceneTile so the home page's
+    // primary surfaces enter as one coherent cascade.  Parent passes
+    // `appear-delay` based on row*3 + column so the wave reads
+    // top-left → bottom-right.
+    in property <duration> appear-delay: 0ms;
+    property <float> appear-t: 0;
+    init => { appear-t = 1.0; }
+    animate appear-t {
+        duration: 320ms;
+        delay: appear-delay;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    // Cache the entire card's rendered output as a GPU texture. Slint
+    // invalidates it when a descendant property changes (e.g. `is-on`
+    // flipping triggers the icon-bg + toggle-track + thumb-x animations,
+    // which rebuild the cache once). In steady state — which is 99% of
+    // the time — the card is just a texture blit, saving the rasteriser
+    // a full GlassCard border-stroke + icon-box + 2 Texts + 2 buttons
+    // per frame × 9-12 visible cards on the home tab.
+    //
+    // The outer y/opacity press animation doesn't invalidate the cache
+    // because opacity + translate are composite-only ops (not raster).
+    cache-rendering-hint: true;
+
+    // Layered: GlassCard (with animated tint) + content.
+    //
+    // ON-state accent halo: a soft 6 px drop-shadow appears around
+    // the card when the device toggles on, and fades away when it
+    // toggles off.  We deliberately did NOT make this a continuous
+    // pulse with `animation-tick()` — that would invalidate the
+    // shadow every frame on every ON card, defeating lazy-mode and
+    // pinning the renderer at full vsync rate (~60 % CPU sustained).
+    // The static halo + animated transition is the right compromise:
+    // visually distinct ON state, zero idle cost.
+    card := GlassCard {
+        width: 100%;
+        height: 100%;
+        tint: Theme.glass-card;
+        active: is-on;
+        shadow-blur: is-on ? 6px : 0px;
+        shadow-color: rgba(0, 122, 255, 0.35);
+        shadow-y: 0px;
+        animate shadow-blur {
+            duration: Theme.motion-mid;
+            easing: cubic-bezier(0.33, 1, 0.68, 1);
+        }
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 0;
+
+        // Top row: icon + toggle
+        HorizontalLayout {
+            alignment: space-between;
+            ico-box := Rectangle {
+                width: 42px;
+                height: 42px;
+                border-radius: 13px;
+                background: is-on ? rgba(0, 122, 255, 0.18) : rgba(0, 0, 0, 0.05);
+                animate background { duration: Theme.motion-mid; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+                Text {
+                    text: icon;
+                    font-family: "Material Icons";
+                    font-size: 20px;
+                    color: is-on ? Theme.accent : Theme.text3;
+                    animate color { duration: Theme.motion-mid; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            toggle := Rectangle {
+                width: 40px;
+                height: 22px;
+                border-radius: 11px;
+                background: is-on
+                    ? rgba(52, 199, 89, 0.95)
+                    : rgba(0, 0, 0, 0.08);
+                animate background { duration: Theme.motion-mid; easing: ease-in-out; }
+                y: 10px;  // visual center in the row
+
+                // Slider thumb with spring
+                thumb := Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    y: 2px;
+                    x: is-on ? 20px : 2px;
+                    border-radius: 9px;
+                    background: white;
+                    animate x {
+                        duration: 300ms;
+                        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+                    }
+                }
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; }  // spacer pushes text to bottom
+
+        // Bottom: name + value label
+        name-t := Text {
+            text: name;
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.text1;
+            overflow: elide;
+        }
+        value-t := Text {
+            text: value-label;
+            font-size: 12px;
+            color: Theme.text3;
+        }
+    }
+
+    // Tap handler (covers the whole card, including toggle area)
+    ta := TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.toggled(); }
+    }
+
+    // Small clock button at bottom-right (Batch 1: opens timer sheet).
+    // Placed above the main TouchArea so it captures its own taps.
+    timer-btn := Rectangle {
+        width: 26px;
+        height: 26px;
+        x: parent.width - self.width - 10px;
+        y: parent.height - self.height - 10px;
+        border-radius: 13px;
+        background: timer-ta.pressed
+            ? rgba(0,0,0,0.12)
+            : rgba(0,0,0,0.05);
+        animate background { duration: 150ms; }
+        Text {
+            // settings_outlined (\u{f36e}) — gear glyph. Verified against
+            // the bundled Flutter MaterialIcons font cmap.
+            text: "\u{f36e}";
+            font-family: "Material Icons";
+            font-size: 15px;
+            color: Theme.text2;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        timer-ta := TouchArea {
+            clicked => { root.timer-pressed(); }
+        }
+    }
+    // Batch 2: details "⋯" button left of timer button — opens device-detail-dialog.
+    // Slint has no long-press; two affordances is the cleanest parity.
+    details-btn := Rectangle {
+        width: 26px;
+        height: 26px;
+        x: parent.width - timer-btn.width - self.width - 16px;
+        y: parent.height - self.height - 10px;
+        border-radius: 13px;
+        background: details-ta.pressed
+            ? rgba(0,0,0,0.12)
+            : rgba(0,0,0,0.05);
+        animate background { duration: 150ms; }
+        Text {
+            // dehaze (\u{e8b5}) — three-bars / list glyph. Verified
+            // against the bundled Flutter MaterialIcons font cmap.
+            text: "\u{e8b5}";
+            font-family: "Material Icons";
+            font-size: 16px;
+            color: Theme.text2;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        details-ta := TouchArea {
+            clicked => { root.details-pressed(); }
+        }
+    }
+    // Press/hover feedback — Slint Rectangle has no scale, so we fake
+    // a "tactile press" via a bigger y push + spring-back easing.  The
+    // overshoot in cubic-bezier(0.34, 1.56, 0.64, 1) is the same curve
+    // the toggle-thumb uses for its slide; reusing it keeps the
+    // animation vocabulary consistent across the whole UI.
+    // The first-paint slide-up (8 px while appear-t goes 0 → 1) is
+    // composed into y so the two motions don't fight.
+    y: (ta.pressed ? 4px : (ta.has-hover ? -3px : 0px))
+       + (1.0 - appear-t) * 8px;
+    opacity: appear-t * (ta.pressed ? 0.88 : 1.0);
+    animate y {
+        duration: Theme.press-duration;
+        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+}

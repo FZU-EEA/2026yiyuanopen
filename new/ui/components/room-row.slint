@@ -1,0 +1,107 @@
+import { Theme } from "../theme.slint";
+
+// RoomRow — mirrors Flutter _SidebarRoomTile (main.dart:956).
+// Clean, minimal design:
+//   • Room name at 18px (selected: weight 600 text1, else weight 500 text4)
+//   • Selected-state: subtle glass-highlight → accent 8% gradient + 15% accent border
+//   • "on-count" badge: only shown when > 0, solid accent bg + white number
+//   • Small 26×26 icon tile retained (optional visual anchor vs Flutter's text-only)
+export component RoomRow inherits Rectangle {
+    in property <string> name;
+    in property <string> icon;
+    in property <int> on-count;
+    in property <int> total-count;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 48px;
+    border-radius: 16px;
+    // Flutter's selected gradient: glassHighlight 45% → accent 8%.
+    // In our light theme this reads as a soft cream→blue wash.
+    background: active
+        ? @linear-gradient(135deg, rgba(255,255,255,0.50), rgba(0,122,255,0.08))
+        : transparent;
+    border-width: 1px;
+    border-color: active ? rgba(0, 122, 255, 0.22) : transparent;
+    animate background, border-color {
+        duration: Theme.motion-mid;
+        easing: cubic-bezier(0.33, 1, 0.68, 1);
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        alignment: start;
+
+        // Small icon tile (26×26 — slimmer than old 30×30)
+        Rectangle {
+            horizontal-stretch: 0;
+            width: 26px;
+            height: 26px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 8px;
+            background: active ? rgba(0,122,255,0.15) : rgba(0,0,0,0.04);
+            animate background { duration: Theme.motion-mid; }
+            Text {
+                text: icon;
+                font-family: "Material Icons";
+                font-size: 14px;
+                color: active ? Theme.accent : Theme.text3;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                animate color { duration: Theme.motion-mid; }
+            }
+        }
+
+        // Room name — matches Flutter 18px weight 600/500
+        Text {
+            horizontal-stretch: 1;
+            text: name;
+            font-size: 18px;
+            font-weight: active ? 600 : 500;
+            color: active ? Theme.text1 : Theme.text4;
+            vertical-alignment: center;
+            // Long room names must not overflow the row and shove the
+            // on-count badge off the right edge.
+            overflow: elide;
+            animate color { duration: Theme.motion-mid; }
+        }
+
+        // on-count badge — only visible when > 0 (per Flutter)
+        if (on-count > 0) : Rectangle {
+            horizontal-stretch: 0;
+            height: 22px;
+            // min-width keeps single-digit circles round; two-digit wider.
+            min-width: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 11px;
+            background: Theme.accent;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                Text {
+                    text: on-count;
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: white;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    // Subtle press feedback for the sidebar rows.  RoomRow is laid out
+    // by the sidebar's VerticalLayout, which prevents direct `y` binds
+    // — so we rely on opacity-only press feedback here.  The
+    // background tint animation already gives a clear "tapped" cue.
+    opacity: ta.pressed ? 0.85 : 1.0;
+    animate opacity {
+        duration: Theme.press-duration;
+        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+}

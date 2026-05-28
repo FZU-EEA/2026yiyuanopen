@@ -1,0 +1,118 @@
+import { Theme } from "../theme.slint";
+
+// Dynamic Island-style notification.
+//
+// Hidden entirely when idle. When Rust sets `visible-flag` the black
+// pill springs open from a compact capsule into the full island, and
+// fades out again when the 4 s Rust timer clears the flag. Swipe up
+// on the open island to dismiss it early.
+//
+// This component fills its parent transparently — only the centered
+// `island` pill is drawn, so the surrounding area stays click-through.
+export component NotificationBanner inherits Rectangle {
+    in property <bool> visible-flag: false;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> icon-emoji;
+    in property <color> accent;
+    callback dismissed();
+
+    background: transparent;
+
+    island := Rectangle {
+        x: (parent.width - self.width) / 2;
+        // Idle capsule stays near the top edge; the open island grows
+        // mostly downward with a small settle nudge.
+        y: visible-flag ? 14px : 10px;
+        width: visible-flag ? 372px : 112px;
+        height: visible-flag ? 60px : 28px;
+        border-radius: self.height / 2;
+        background: #0b0b0c;
+        clip: true;
+        // Fully hidden when no notification is up; the small geometry
+        // below is just the spring-morph start point.
+        opacity: visible-flag ? 1.0 : 0.0;
+        // No drop-shadow: large-blur shadows are a known Mali G52
+        // fillrate sink (see device-card.slint). The pure-black pill
+        // reads fine against the light UI on its own. cache-rendering-
+        // hint keeps the static shown state to a single texture blit.
+        cache-rendering-hint: true;
+
+        // Signature spring morph: width / height / position overshoot.
+        animate width, height, y {
+            duration: 460ms;
+            easing: cubic-bezier(0.32, 1.42, 0.5, 1);
+        }
+        animate opacity { duration: 200ms; easing: ease-out; }
+
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 20px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 12px;
+            // Content only shows in the expanded state; fades in faster
+            // than the morph so it appears to emerge from the pill.
+            opacity: visible-flag ? 1.0 : 0.0;
+            animate opacity { duration: 160ms; easing: ease-out; }
+
+            // Accent-coloured icon disc.
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: self.width / 2;
+                background: accent;
+                Text {
+                    text: icon-emoji;
+                    font-family: "Material Icons";
+                    font-size: 22px;
+                    color: #ffffff;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Title + subtitle.
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 1px;
+                Text {
+                    text: title;
+                    font-size: 15px;
+                    font-weight: 800;
+                    color: #ffffff;
+                    overflow: elide;
+                }
+                Text {
+                    text: subtitle;
+                    font-size: 12px;
+                    color: #9c9ca2;
+                    overflow: elide;
+                }
+            }
+
+            // Trailing accent status dot — wrapped so the layout
+            // vertically centres it against the icon disc and text.
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 9px;
+                    height: 9px;
+                    border-radius: 4.5px;
+                    background: accent;
+                }
+            }
+        }
+
+        // Swipe up to dismiss early. Only present while the island is
+        // open, so the idle capsule never captures touches.
+        if (visible-flag) : TouchArea {
+            moved => {
+                if (self.pressed && (self.pressed-y - self.mouse-y) > 22px) {
+                    root.dismissed();
+                }
+            }
+        }
+    }
+}

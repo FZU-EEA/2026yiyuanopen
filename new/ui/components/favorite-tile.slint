@@ -1,0 +1,87 @@
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+
+export component FavoriteTile inherits Rectangle {
+    in property <string> name;
+    in property <string> icon;
+    in property <string> value-text;
+    in property <bool> is-on: false;
+    callback clicked();
+
+    min-width: 140px;
+    min-height: 96px;
+
+    // First-paint entrance — fade-in + 6 px slide-up.  Each tile in a
+    // home-page row can pass its index here via `appear-delay-ms` so
+    // they cascade rather than entering as a single block.
+    in property <duration> appear-delay: 0ms;
+    property <float> appear-t: 0;
+    init => { appear-t = 1.0; }
+    animate appear-t {
+        duration: 320ms;
+        delay: appear-delay;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    opacity: appear-t * (ta.pressed ? 0.88 : 1.0);
+    // Slide-up component is added to the press-y so the two motions
+    // compose without fighting.
+
+    card := GlassCard {
+        width: 100%;
+        height: 100%;
+        active: is-on;
+        tint: is-on ? rgba(0,122,255,0.14) : Theme.glass-card;
+        animate tint { duration: Theme.motion-mid; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 0;
+
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            background: is-on ? rgba(0,122,255,0.18) : rgba(0,0,0,0.05);
+            animate background { duration: Theme.motion-mid; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+            Text {
+                text: icon;
+                font-family: "Material Icons";
+                font-size: 16px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: is-on ? Theme.accent : Theme.text3;
+                animate color { duration: Theme.motion-mid; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; }
+
+        Text {
+            text: name;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: Theme.text1;
+            overflow: elide;
+        }
+        Text {
+            text: value-text;
+            font-size: 10.5px;
+            color: Theme.text3;
+            // Value strings can be long ("26°C · 制冷") — keep them on
+            // one line so they never overflow the compact tile.
+            overflow: elide;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    // Spring-back press feedback + entrance slide-up composed.
+    y: (ta.pressed ? 4px : (ta.has-hover ? -3px : 0px))
+       + (1.0 - appear-t) * 6px;
+    animate y {
+        duration: Theme.press-duration;
+        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+}

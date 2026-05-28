@@ -1,0 +1,438 @@
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+
+// One LED strip's UI-facing state. Mirrors `mqtt::StripData` derived
+// from `mqtt::StripState`. A DSLamp has exactly 5 of these (index 0 =
+// leftmost); the per-strip dialog renders one row per entry.
+export struct MqttStripData {
+    power: bool,
+    brightness: float,        // 0.0 .. 1.0
+    effect: string,           // static / rainbow_cycle / rainbow_chase / breath / off
+    color-r: int,             // 0 .. 255
+    color-g: int,
+    color-b: int,
+}
+
+// One discovered DSLamp row as exported to Rust. Mirrors the UI-facing
+// shape derived from `mqtt::Lamp` / `mqtt::LampState` in src/mqtt.rs.
+//
+// `color-r/g/b` are 0..255 ints; Rust composes the swatch colour. The
+// brightness `0..1` float from the protocol is passed through verbatim.
+//
+// `strips` carries the 5 per-strip states for the per-strip control
+// dialog. Empty when the firmware predates the per-strip protocol.
+export struct MqttLampData {
+    // Topic suffix, e.g. "FFFE14" — the stable key for every command.
+    suffix: string,
+    name: string,
+    online: bool,
+    power: bool,
+    brightness: float,        // 0.0 .. 1.0
+    effect: string,           // static / rainbow_cycle / rainbow_chase / breath / off
+    color-r: int,             // 0 .. 255
+    color-g: int,
+    color-b: int,
+    strips: [MqttStripData],  // 5 entries, index 0 = leftmost (may be empty)
+}
+
+// A small effect-selector chip. Highlights when it is the lamp's
+// active effect.
+component EffectChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 30px;
+    border-radius: 15px;
+    background: selected ? Theme.accent.with-alpha(0.16) : Theme.pill-off;
+    border-width: 1px;
+    border-color: selected ? Theme.accent.with-alpha(0.40) : transparent;
+    animate background, border-color { duration: 150ms; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: label;
+            font-size: 12px;
+            font-weight: selected ? 700 : 500;
+            color: selected ? Theme.accent : Theme.text3;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A single DSLamp card: header (colour swatch + name + online dot +
+// power toggle), a brightness slider, and an effect-chip row.
+component MqttLampCard inherits GlassCard {
+    in property <MqttLampData> lamp;
+    callback toggled(string /*suffix*/);
+    callback brightness-changed(string /*suffix*/, float /*0..1*/);
+    callback effect-set(string /*suffix*/, string /*effect*/);
+    callback color-set(string /*suffix*/, int /*r*/, int /*g*/, int /*b*/);
+    // Emitted when the user taps the "5 条灯带" expand affordance — the
+    // page routes it to open the per-strip control dialog.
+    callback opened(string /*suffix*/);
+
+    cache-rendering-hint: true;
+    tint: Theme.glass-card;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        // ---- Header: colour swatch + name + power toggle ----
+        HorizontalLayout {
+            spacing: 12px;
+            // Colour swatch — reflects the lamp's current RGB.
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 14px;
+                background: lamp.power
+                    ? rgb(lamp.color-r, lamp.color-g, lamp.color-b)
+                    : Theme.pill-off;
+                border-width: 1px;
+                border-color: Theme.separator;
+                animate background { duration: 180ms; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: lamp.name != "" ? lamp.name : ("DSLamp-" + lamp.suffix);
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Rectangle {
+                        width: 7px;
+                        height: 7px;
+                        border-radius: 3.5px;
+                        background: lamp.online ? Theme.green : Theme.text4;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: lamp.online
+                            ? (lamp.power ? "已开启" : "已关闭")
+                            : "离线";
+                        font-size: 12px;
+                        color: Theme.text3;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            // Power toggle pill.
+            toggle := Rectangle {
+                width: 52px;
+                height: 30px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 15px;
+                background: lamp.power ? Theme.green : Theme.pill-off;
+                animate background { duration: 180ms; }
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 12px;
+                    background: white;
+                    y: 3px;
+                    x: lamp.power ? parent.width - self.width - 3px : 3px;
+                    animate x { duration: 180ms; easing: ease-in-out; }
+                }
+                TouchArea {
+                    clicked => { root.toggled(lamp.suffix); }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.separator; }
+
+        // ---- Brightness slider ----
+        VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                Text {
+                    text: "亮度";
+                    font-size: 12px;
+                    color: Theme.text3;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: round(lamp.brightness * 100) + "%";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text2;
+                }
+            }
+            // Track — tap/drag anywhere along it to set brightness.
+            track := Rectangle {
+                height: 22px;
+                border-radius: 11px;
+                background: Theme.pill-off;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: parent.height;
+                    width: parent.width * lamp.brightness;
+                    border-radius: 11px;
+                    background: Theme.accent;
+                    animate width { duration: 120ms; }
+                }
+                bright-ta := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.brightness-changed(
+                            lamp.suffix,
+                            clamp(self.mouse-x / self.width, 0.0, 1.0));
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            root.brightness-changed(
+                                lamp.suffix,
+                                clamp(self.mouse-x / self.width, 0.0, 1.0));
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- Effect chips ----
+        VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "灯效";
+                font-size: 12px;
+                color: Theme.text3;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                EffectChip {
+                    horizontal-stretch: 1;
+                    label: "纯色";
+                    selected: lamp.effect == "static";
+                    clicked => { root.effect-set(lamp.suffix, "static"); }
+                }
+                EffectChip {
+                    horizontal-stretch: 1;
+                    label: "彩虹";
+                    selected: lamp.effect == "rainbow_cycle";
+                    clicked => { root.effect-set(lamp.suffix, "rainbow_cycle"); }
+                }
+                EffectChip {
+                    horizontal-stretch: 1;
+                    label: "流动";
+                    selected: lamp.effect == "rainbow_chase";
+                    clicked => { root.effect-set(lamp.suffix, "rainbow_chase"); }
+                }
+                EffectChip {
+                    horizontal-stretch: 1;
+                    label: "呼吸";
+                    selected: lamp.effect == "breath";
+                    clicked => { root.effect-set(lamp.suffix, "breath"); }
+                }
+            }
+        }
+
+        // ---- Colour presets (apply via `static` effect) ----
+        VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "颜色";
+                font-size: 12px;
+                color: Theme.text3;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for c[i] in [
+                    { r: 255, g: 0,   b: 0   },
+                    { r: 255, g: 90,  b: 0   },
+                    { r: 255, g: 210, b: 0   },
+                    { r: 0,   g: 255, b: 0   },
+                    { r: 0,   g: 220, b: 255 },
+                    { r: 0,   g: 50,  b: 255 },
+                    { r: 170, g: 0,   b: 255 },
+                    { r: 255, g: 255, b: 255 },
+                ] : Rectangle {
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 15px;
+                    background: rgb(c.r, c.g, c.b);
+                    border-width: 1px;
+                    border-color: Theme.separator;
+                    TouchArea {
+                        clicked => {
+                            root.color-set(lamp.suffix, c.r, c.g, c.b);
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- "5 条灯带" expand affordance — opens the per-strip dialog ----
+        // A dedicated full-width button keeps the tap target unambiguous
+        // and never overlaps the power / brightness / chip / colour
+        // TouchAreas above it.
+        expand-btn := Rectangle {
+            height: 38px;
+            border-radius: 12px;
+            background: expand-ta.pressed
+                ? Theme.accent.with-alpha(0.22)
+                : Theme.accent.with-alpha(0.12);
+            border-width: 1px;
+            border-color: Theme.accent.with-alpha(0.30);
+            animate background { duration: 150ms; }
+            HorizontalLayout {
+                spacing: 7px;
+                alignment: center;
+                Text {
+                    // `tune` glyph — per-strip fine control.
+                    text: "\u{e429}";
+                    font-family: "Material Icons";
+                    font-size: 15px;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "5 条灯带 · 单独控制";
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "›";
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+            }
+            expand-ta := TouchArea {
+                clicked => { root.opened(lamp.suffix); }
+            }
+        }
+    }
+}
+
+// MQTT tab page — DSLamp control via an MQTT broker. Shows a broker
+// connection-status header, an empty/offline state, and a scrollable
+// list of discovered lamps with per-lamp controls.
+//
+// `broker-status` is one of: "connecting" / "online" / "offline" —
+// Rust maps the `mqtt::ConnStatus` enum to these strings.
+export component MqttPage inherits Rectangle {
+    in property <[MqttLampData]> lamps: [];
+    in property <string> broker-status: "connecting";
+    in property <string> broker-address: "";
+    callback toggled(string /*suffix*/);
+    callback brightness-changed(string /*suffix*/, float /*0..1*/);
+    callback effect-set(string /*suffix*/, string /*effect*/);
+    callback color-set(string /*suffix*/, int /*r*/, int /*g*/, int /*b*/);
+    // Bubbled up from a lamp card's "5 条灯带" button.
+    callback strip-dialog-opened(string /*suffix*/);
+
+    property <bool> connected: broker-status == "online";
+
+    VerticalLayout {
+        spacing: 14px;
+
+        // ---- Header ----
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 10px;
+            alignment: start;
+            Text {
+                text: "MQTT";
+                font-size: 24px;
+                font-weight: 800;
+                color: Theme.text1;
+                vertical-alignment: bottom;
+            }
+            Rectangle { width: 4px; }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                y: 6px;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: connected
+                        ? Theme.green
+                        : (broker-status == "connecting" ? Theme.warm : Theme.text4);
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: connected
+                        ? (lamps.length + " 盏灯")
+                        : (broker-status == "connecting" ? "连接中…" : "Broker 离线");
+                    font-size: 13px;
+                    color: Theme.text3;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+
+        // ---- Empty / offline state ----
+        if (lamps.length == 0) : GlassCard {
+            vertical-stretch: 1;
+            Text {
+                text: connected
+                    ? "未发现 DSLamp 设备\n请确认台灯已上电并连上 MQTT broker"
+                    : "MQTT broker 未连接\n请确认 MQTT_BROKER 指向运行中的 broker";
+                font-size: 13px;
+                color: Theme.text3;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        // ---- Lamp list: 2 columns ----
+        if (lamps.length > 0) : Flickable {
+            horizontal-stretch: 1;
+            vertical-stretch: 1;
+            viewport-width: self.width;
+            viewport-height: grid.preferred-height;
+            grid := VerticalLayout {
+                spacing: 14px;
+                // 6 rows of 2 = 12 lamp slots; extend the literal list
+                // if more lamps are expected.
+                for row[i] in [ 0, 1, 2, 3, 4, 5 ]: HorizontalLayout {
+                    spacing: 14px;
+                    if (row * 2 + 0 < lamps.length) : MqttLampCard {
+                        horizontal-stretch: 1;
+                        lamp: lamps[row * 2 + 0];
+                        toggled(s) => { root.toggled(s); }
+                        brightness-changed(s, b) => { root.brightness-changed(s, b); }
+                        effect-set(s, e) => { root.effect-set(s, e); }
+                        color-set(s, r, g, b) => { root.color-set(s, r, g, b); }
+                        opened(s) => { root.strip-dialog-opened(s); }
+                    }
+                    if (row * 2 + 1 < lamps.length) : MqttLampCard {
+                        horizontal-stretch: 1;
+                        lamp: lamps[row * 2 + 1];
+                        toggled(s) => { root.toggled(s); }
+                        brightness-changed(s, b) => { root.brightness-changed(s, b); }
+                        effect-set(s, e) => { root.effect-set(s, e); }
+                        color-set(s, r, g, b) => { root.color-set(s, r, g, b); }
+                        opened(s) => { root.strip-dialog-opened(s); }
+                    }
+                }
+            }
+        }
+    }
+}
