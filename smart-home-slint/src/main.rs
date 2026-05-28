@@ -14,15 +14,11 @@
 #![allow(dead_code)]
 
 mod api;
-mod bluetooth;
 mod camera;
 mod icons;
 mod models;
-mod mqtt;
-mod wifi;
-mod xiaomi;
 
-use api::Api;
+use api::{Api, WsEvent};
 use icons::{
     activity_icon_name, automation_icon_name, device_type_to_icon_name, icon_char,
     motion_kind_icon_name, room_icon_name, scene_icon_name, weather_icon_for,
@@ -1159,8 +1155,8 @@ fn xiaomi_icon(kind: &str) -> char {
     }
 }
 
-/// Convert bridge devices into the Slint model rows.
-fn xiaomi_rows(devices: &[xiaomi::XiaomiDevice]) -> Vec<XiaomiDeviceData> {
+/// Convert backend device list into the Slint model rows.
+fn xiaomi_rows(devices: &[models::XiaomiDevice]) -> Vec<XiaomiDeviceData> {
     devices
         .iter()
         .map(|d| XiaomiDeviceData {
@@ -1180,54 +1176,32 @@ fn xiaomi_rows(devices: &[xiaomi::XiaomiDevice]) -> Vec<XiaomiDeviceData> {
         .collect()
 }
 
-/// Spawn the 米家 device-refresh loop.
-///
-/// Polls the Xiaomi bridge `/devices` every 5s and pushes the result
-/// into the `xiaomi-devices` model. CRITICAL: this loop only ever
-/// writes the device model + the `xiaomi-bridge-online` flag — it must
-/// never append a nav tab. The 米家 tab is fixed (see `init_bottom_nav`).
-fn spawn_xiaomi_poll(
-    rt: &tokio::runtime::Runtime,
-    mi: xiaomi::Xiaomi,
-    ui_weak: Weak<AppWindow>,
-) {
-    rt.spawn(async move {
-        loop {
-            match mi.list_devices().await {
-                Ok(devices) => {
-                    tracing::debug!("xiaomi poll: {} device(s)", devices.len());
-                    let rows = xiaomi_rows(&devices);
-                    let ui_weak = ui_weak.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = ui_weak.upgrade() {
-                            ui.set_xiaomi_devices(ModelRc::new(VecModel::from(rows)));
-                            ui.set_xiaomi_bridge_online(true);
-                        }
-                    });
-                }
-                Err(e) => {
-                    tracing::warn!("xiaomi /devices refresh: {}", e);
-                    let ui_weak = ui_weak.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = ui_weak.upgrade() {
-                            ui.set_xiaomi_bridge_online(false);
-                        }
-                    });
-                }
+/// Pull the latest 米家 device list from the backend and push it into
+/// the UI model.  Called from the WS dispatch loop on
+/// `WsEvent::XiaomiChanged` (was a separate poll loop pre-Phase 8).
+fn refresh_xiaomi_ui(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
+        match api.list_xiaomi().await {
+            Ok(env) => {
+                tracing::debug!("xiaomi: {} device(s)", env.devices.len());
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        let rows = xiaomi_rows(&env.devices);
+                        ui.set_xiaomi_devices(ModelRc::new(VecModel::from(rows)));
+                        ui.set_xiaomi_bridge_online(true);
+                    }
+                });
             }
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            Err(e) => {
+                tracing::warn!("xiaomi /api/xiaomi/devices: {}", e);
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        ui.set_xiaomi_bridge_online(false);
+                    }
+                });
+            }
         }
     });
-}
-
-/// Map `mqtt::ConnStatus` to the string the MQTT page expects
-/// ("connecting" / "online" / "offline").
-fn mqtt_status_str(s: mqtt::ConnStatus) -> &'static str {
-    match s {
-        mqtt::ConnStatus::Connecting => "connecting",
-        mqtt::ConnStatus::Online => "online",
-        mqtt::ConnStatus::Offline => "offline",
-    }
 }
 
 /// Build the Slint per-strip model rows for one lamp.
@@ -1235,8 +1209,8 @@ fn mqtt_status_str(s: mqtt::ConnStatus) -> &'static str {
 /// The per-strip dialog expects exactly 5 rows. If the device echoed
 /// fewer (older firmware, or a partial payload) the list is left empty
 /// so the dialog shows its "firmware unsupported" note rather than a
-/// half-populated UI. A full 5-entry array is mapped 1:1.
-fn mqtt_strip_rows(strips: &[mqtt::StripState]) -> Vec<MqttStripData> {
+/// half-populated UI.
+fn mqtt_strip_rows(strips: &[models::StripState]) -> Vec<MqttStripData> {
     if strips.len() != 5 {
         return Vec::new();
     }
@@ -1259,10 +1233,7 @@ fn mqtt_strip_rows(strips: &[mqtt::StripState]) -> Vec<MqttStripData> {
 /// `ModelRc` (a ref-counted handle): the lamps-list row and the
 /// `mqtt-strip-dialog-lamp` copy share the SAME underlying `VecModel`,
 /// so a single `set_row_data` here updates both the lamp card swatch
-/// and the open per-strip dialog instantly. We prefer the dialog's
-/// lamp copy as the lookup source (it always carries a 5-entry strips
-/// array while the dialog is open); otherwise we scan the list model.
-/// Returns whatever `f` returns, or `None` if no such strip exists.
+/// and the open per-strip dialog instantly.
 fn mqtt_mutate_strip<R>(
     ui: &AppWindow,
     suffix: &str,
@@ -1274,8 +1245,6 @@ fn mqtt_mutate_strip<R>(
     }
     let idx = idx as usize;
 
-    // Resolve the strips VecModel for this lamp — via the open dialog
-    // copy if it matches, else by scanning the lamps list model.
     let strips: Option<ModelRc<MqttStripData>> = {
         let dlamp = ui.get_mqtt_strip_dialog_lamp();
         if ui.get_show_mqtt_strip_dialog() && dlamp.suffix.as_str() == suffix {
@@ -1304,7 +1273,7 @@ fn mqtt_mutate_strip<R>(
 }
 
 /// Convert discovered DSLamps into the Slint model rows.
-fn mqtt_rows(lamps: &[mqtt::Lamp]) -> Vec<MqttLampData> {
+fn mqtt_rows(lamps: &[models::Lamp]) -> Vec<MqttLampData> {
     lamps
         .iter()
         .map(|l| MqttLampData {
@@ -1326,65 +1295,39 @@ fn mqtt_rows(lamps: &[mqtt::Lamp]) -> Vec<MqttLampData> {
         .collect()
 }
 
-/// Push the current MQTT broker status + lamp list into the UI model.
-/// Called from the listener loop on every change signal. CRITICAL:
-/// this only writes the `mqtt-*` model properties — it must never
-/// append a nav tab. The MQTT tab is fixed (see `init_bottom_nav`).
-fn refresh_mqtt_ui(client: &mqtt::Mqtt, ui_weak: Weak<AppWindow>) {
-    let status = mqtt_status_str(client.status());
-    // Send the raw `Vec<mqtt::Lamp>` (it is `Send`) across the event
-    // loop boundary, then build the Slint rows INSIDE the closure.
-    // `MqttLampData` carries a `ModelRc` (Rc-based, not `Send`), so the
-    // rows themselves must never be constructed off the UI thread.
-    let lamps = client.lamps();
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ui) = ui_weak.upgrade() {
-            ui.set_mqtt_broker_status(SharedString::from(status));
-            let rows = mqtt_rows(&lamps);
-            // If the per-strip dialog is open, refresh its lamp from the
-            // freshly-decoded rows so per-strip state stays live (the
-            // device retains state and re-echoes it on every change).
-            if ui.get_show_mqtt_strip_dialog() {
-                let open = ui.get_mqtt_strip_dialog_lamp().suffix;
-                if let Some(updated) =
-                    rows.iter().find(|r| r.suffix == open).cloned()
-                {
-                    ui.set_mqtt_strip_dialog_lamp(updated);
-                }
+/// Pull the latest DSLamp set + broker status from the backend and
+/// push them into the MQTT-tab model.  Called from the WS dispatch
+/// loop on `WsEvent::LampsChanged`.
+fn refresh_mqtt_ui(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
+        let env = match api.list_lamps().await {
+            Ok(env) => env,
+            Err(e) => {
+                tracing::warn!("/api/lamps: {}", e);
+                return;
             }
-            ui.set_mqtt_lamps(ModelRc::new(VecModel::from(rows)));
-        }
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_mqtt_broker_address(SharedString::from(env.broker.as_str()));
+                ui.set_mqtt_broker_status(SharedString::from(env.status.as_str()));
+                let rows = mqtt_rows(&env.lamps);
+                if ui.get_show_mqtt_strip_dialog() {
+                    let open = ui.get_mqtt_strip_dialog_lamp().suffix;
+                    if let Some(updated) =
+                        rows.iter().find(|r| r.suffix == open).cloned()
+                    {
+                        ui.set_mqtt_strip_dialog_lamp(updated);
+                    }
+                }
+                ui.set_mqtt_lamps(ModelRc::new(VecModel::from(rows)));
+            }
+        });
     });
 }
 
-/// Spawn the MQTT listener loop.
-///
-/// Runs `mqtt::Mqtt::run_listener` (broker connect + `lamp/+/state`
-/// subscription + auto-reconnect) on the tokio runtime, and forwards
-/// every change signal into a UI refresh. Mirrors `spawn_xiaomi_poll`:
-/// it only updates the `mqtt-lamps` / `mqtt-broker-status` model — it
-/// never appends a nav tab.
-fn spawn_mqtt_listener(
-    rt: &tokio::runtime::Runtime,
-    client: mqtt::Mqtt,
-    ui_weak: Weak<AppWindow>,
-) {
-    let (tx, mut rx) = mpsc::channel::<()>(16);
-    // Listener task: drives the broker connection.
-    {
-        let client = client.clone();
-        rt.spawn(async move { client.run_listener(tx).await });
-    }
-    // UI-refresh task: re-renders the MQTT page on every change signal.
-    rt.spawn(async move {
-        while rx.recv().await.is_some() {
-            refresh_mqtt_ui(&client, ui_weak.clone());
-        }
-    });
-}
-
-/// Build the Slint scan-list model rows from a `wifi::Network` slice.
-fn wifi_rows(nets: &[wifi::Network]) -> Vec<WifiNetworkData> {
+/// Build the Slint scan-list model rows from a backend WiFi list.
+fn wifi_rows(nets: &[models::WifiNetwork]) -> Vec<WifiNetworkData> {
     nets.iter()
         .map(|n| WifiNetworkData {
             ssid: SharedString::from(n.ssid.as_str()),
@@ -1395,19 +1338,11 @@ fn wifi_rows(nets: &[wifi::Network]) -> Vec<WifiNetworkData> {
         .collect()
 }
 
-/// Push the current WiFi status into the Settings-tab model.
-///
-/// Like `refresh_mqtt_ui`, this only writes the `wifi-*` model
-/// properties — it must never append a nav tab. The Settings tab is a
-/// fixed entry (see `init_bottom_nav`).
-fn refresh_wifi_status(
-    h: &tokio::runtime::Handle,
-    client: &wifi::Wifi,
-    ui_weak: Weak<AppWindow>,
-) {
-    let client = client.clone();
+/// Push the current WiFi status into the Settings-tab model.  Called
+/// from the WS dispatch loop on `WsEvent::WifiChanged`.
+fn refresh_wifi_status(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
     h.spawn(async move {
-        let status = client.status().await.unwrap_or_default();
+        let status = api.wifi_status().await.unwrap_or_default();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_wifi_radio_on(status.radio_on);
@@ -1418,14 +1353,9 @@ fn refresh_wifi_status(
     });
 }
 
-/// Run one WiFi scan and push the result into the `wifi-networks`
-/// model, toggling `wifi-scanning` around the (slow) `nmcli` call.
-fn refresh_wifi_scan(
-    h: &tokio::runtime::Handle,
-    client: &wifi::Wifi,
-    ui_weak: Weak<AppWindow>,
-) {
-    let client = client.clone();
+/// Run one WiFi scan (backend-side) and push the result into the
+/// `wifi-networks` model, toggling `wifi-scanning` around the call.
+fn refresh_wifi_scan(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
     h.spawn(async move {
         {
             let ui_weak = ui_weak.clone();
@@ -1435,13 +1365,13 @@ fn refresh_wifi_scan(
                 }
             });
         }
-        let nets = client.scan().await;
+        let nets = api.wifi_scan().await;
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_wifi_scanning(false);
                 match nets {
-                    Ok(nets) => {
-                        let rows = wifi_rows(&nets);
+                    Ok(env) => {
+                        let rows = wifi_rows(&env.networks);
                         ui.set_wifi_networks(ModelRc::new(VecModel::from(rows)));
                     }
                     Err(e) => tracing::warn!("wifi scan: {}", e),
@@ -1451,28 +1381,8 @@ fn refresh_wifi_scan(
     });
 }
 
-/// Spawn the periodic WiFi status poll.
-///
-/// Refreshes the `wifi-*` status model every 8s so the Settings tab
-/// reflects connect/disconnect events driven from outside the app.
-/// CRITICAL: only writes the `wifi-*` model — never the bottom-nav.
-fn spawn_wifi_poll(
-    rt: &tokio::runtime::Runtime,
-    client: wifi::Wifi,
-    ui_weak: Weak<AppWindow>,
-) {
-    let h = rt.handle().clone();
-    rt.spawn(async move {
-        loop {
-            refresh_wifi_status(&h, &client, ui_weak.clone());
-            tokio::time::sleep(Duration::from_secs(8)).await;
-        }
-    });
-}
-
-/// Build the Slint scan-list model rows from a `bluetooth::Device`
-/// slice. Mirrors `wifi_rows`.
-fn bt_rows(devs: &[bluetooth::Device]) -> Vec<BtDeviceData> {
+/// Build the Slint scan-list model rows from a backend Bluetooth list.
+fn bt_rows(devs: &[models::BluetoothDevice]) -> Vec<BtDeviceData> {
     devs.iter()
         .map(|d| BtDeviceData {
             mac: SharedString::from(d.mac.as_str()),
@@ -1484,40 +1394,28 @@ fn bt_rows(devs: &[bluetooth::Device]) -> Vec<BtDeviceData> {
 }
 
 /// Push the current Bluetooth controller status into the Settings-tab
-/// model. Like `refresh_wifi_status`, only writes the `bt-*` model
-/// properties — never appends a nav tab.
-fn refresh_bt_status(
-    h: &tokio::runtime::Handle,
-    client: &bluetooth::Bluetooth,
-    ui_weak: Weak<AppWindow>,
-) {
-    let client = client.clone();
+/// model.  Called from the WS dispatch loop on
+/// `WsEvent::BluetoothChanged`.  Also fetches the paired list once to
+/// populate the "N paired" summary row.
+fn refresh_bt_status(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
     h.spawn(async move {
-        let status = client.status().await.unwrap_or_default();
-        // Paired count for the Settings summary row.
-        let paired = client.paired().await.unwrap_or_default();
-        let paired_count = paired.len() as i32;
+        let status = api.bt_status().await.unwrap_or_default();
+        let paired = api.bt_paired().await
+            .map(|e| e.devices.len() as i32)
+            .unwrap_or(0);
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_bt_powered(status.powered);
-                ui.set_bt_controller_name(SharedString::from(
-                    status.name.as_str(),
-                ));
-                ui.set_bt_paired_count(paired_count);
+                ui.set_bt_controller_name(SharedString::from(status.name.as_str()));
+                ui.set_bt_paired_count(paired);
             }
         });
     });
 }
 
-/// Run one Bluetooth scan and push the result into the `bt-devices`
-/// model, toggling `bt-scanning` around the (slow) `bluetoothctl`
-/// discovery pass. Mirrors `refresh_wifi_scan`.
-fn refresh_bt_scan(
-    h: &tokio::runtime::Handle,
-    client: &bluetooth::Bluetooth,
-    ui_weak: Weak<AppWindow>,
-) {
-    let client = client.clone();
+/// Run one Bluetooth scan (backend-side) and push the result into the
+/// `bt-devices` model, toggling `bt-scanning` around the call.
+fn refresh_bt_scan(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
     h.spawn(async move {
         {
             let ui_weak = ui_weak.clone();
@@ -1527,13 +1425,13 @@ fn refresh_bt_scan(
                 }
             });
         }
-        let devs = client.scan().await;
+        let devs = api.bt_scan().await;
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_bt_scanning(false);
                 match devs {
-                    Ok(devs) => {
-                        let rows = bt_rows(&devs);
+                    Ok(env) => {
+                        let rows = bt_rows(&env.devices);
                         ui.set_bt_devices(ModelRc::new(VecModel::from(rows)));
                     }
                     Err(e) => tracing::warn!("bluetooth scan: {}", e),
@@ -1543,22 +1441,28 @@ fn refresh_bt_scan(
     });
 }
 
-/// Spawn the periodic Bluetooth status poll.
-///
-/// Refreshes the `bt-*` status model every 8s so the Settings tab
-/// reflects power/pair changes driven from outside the app.
-/// CRITICAL: only writes the `bt-*` model — never the bottom-nav.
-fn spawn_bt_poll(
-    rt: &tokio::runtime::Runtime,
-    client: bluetooth::Bluetooth,
-    ui_weak: Weak<AppWindow>,
-) {
-    let h = rt.handle().clone();
-    rt.spawn(async move {
-        loop {
-            refresh_bt_status(&h, &client, ui_weak.clone());
-            tokio::time::sleep(Duration::from_secs(8)).await;
-        }
+/// Pull /api/sensor/ec200u and push the result into the EC card +
+/// ASR text model.  Called from the WS dispatch loop on
+/// `WsEvent::EcMetricsChanged` and `WsEvent::AsrChanged`.
+fn refresh_ec200u(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
+        let reading = match api.sensor_ec200u().await {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::debug!("/api/sensor/ec200u: {}", e);
+                return;
+            }
+        };
+        let metrics = ec_metrics_from_sensor(&reading.latest);
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_ec_has_data(reading.has_data);
+                ui.set_ec_metrics(ModelRc::new(VecModel::from(metrics)));
+                if !reading.asr.is_empty() {
+                    ui.set_asr_text(SharedString::from(reading.asr.as_str()));
+                }
+            }
+        });
     });
 }
 
@@ -1571,9 +1475,12 @@ fn main() -> anyhow::Result<()> {
         .init();
 
     let base = std::env::var("BACKEND_URL").unwrap_or_else(|_| DEFAULT_BACKEND.to_string());
+    // SENSOR_URL is now consumed by the Python backend
+    // (drivers/ec200u_sensor.py); kept here only for the launch log so
+    // operators can sanity-check what the backend is configured for.
     let sensor_base =
         std::env::var("SENSOR_URL").unwrap_or_else(|_| DEFAULT_SENSOR.to_string());
-    tracing::info!("Backend: {}, Sensor: {}", base, sensor_base);
+    tracing::info!("Backend: {}, Sensor (proxied via backend): {}", base, sensor_base);
 
     // Material Icons font is bundled via `import "../assets/
     // MaterialIcons-Regular.otf";` in ui/main.slint, so the Slint
@@ -1585,18 +1492,12 @@ fn main() -> anyhow::Result<()> {
     init_bottom_nav(&ui);
     update_lock_palette(&ui);
     let api = Arc::new(Api::new(&base));
-    // Xiaomi (米家) bridge client — reads XIAOMI_BRIDGE_URL, default :8088.
-    let xiaomi_client = xiaomi::Xiaomi::from_env();
-    // MQTT client (Team 4) — reads MQTT_BROKER, default 192.168.3.193:1883.
-    // Controls DSLamp devices over the JSON command/state protocol.
-    let mqtt_client = mqtt::Mqtt::from_env();
-    ui.set_mqtt_broker_address(SharedString::from(mqtt_client.broker()));
-    // WiFi controller — wraps `nmcli` for the Settings tab. Default
-    // interface `wlan0`, overridable via `WIFI_IFACE`.
-    let wifi_client = wifi::Wifi::from_env();
-    // Bluetooth controller — wraps `bluetoothctl` (BlueZ) for the
-    // Settings tab. Scan window overridable via `BT_SCAN_SECS`.
-    let bt_client = bluetooth::Bluetooth::from_env();
+    // Phase 8 — the four UI-side integration clients (xiaomi/mqtt/wifi/
+    // bluetooth) have been folded into the FastAPI backend.  The UI now
+    // talks to a single endpoint via `api`; every callback that used to
+    // grab `api.clone()` / `api.clone()` etc. clones
+    // `api` instead.  The MQTT broker address + status are pulled from
+    // /api/lamps and rendered by refresh_mqtt_ui on each WS push.
     // Tracks the id of the last activity we surfaced as a banner; used
     // to detect "new event" deltas across state fetches.
     let last_activity_id: Arc<Mutex<i64>> = Arc::new(Mutex::new(0));
@@ -1846,7 +1747,7 @@ fn main() -> anyhow::Result<()> {
     // 米家: toggle a Xiaomi device on/off. Optimistic — the next poll
     // (`spawn_xiaomi_poll`) corrects any drift in ~5s.
     {
-        let mi = xiaomi_client.clone();
+        let mi = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         let last_interaction = last_interaction.clone();
@@ -1875,7 +1776,7 @@ fn main() -> anyhow::Result<()> {
             let mi = mi.clone();
             let did = did.to_string();
             h.spawn(async move {
-                if let Err(e) = mi.toggle(&did, want_on).await {
+                if let Err(e) = mi.xiaomi_toggle(&did, want_on).await {
                     tracing::warn!("xiaomi toggle {}: {}", did, e);
                 }
             });
@@ -1883,7 +1784,7 @@ fn main() -> anyhow::Result<()> {
     }
     // 米家: TV-remote-style key for a remote-capable Xiaomi device.
     {
-        let mi = xiaomi_client.clone();
+        let mi = api.clone();
         let h = rt_handle.clone();
         let last_interaction = last_interaction.clone();
         ui.on_xiaomi_remote_key(move |did, key| {
@@ -1892,7 +1793,7 @@ fn main() -> anyhow::Result<()> {
             let did = did.to_string();
             let key = key.to_string();
             h.spawn(async move {
-                if let Err(e) = mi.action(&did, &key).await {
+                if let Err(e) = mi.xiaomi_action(&did, &key).await {
                     tracing::warn!("xiaomi remote {} {}: {}", did, key, e);
                 }
             });
@@ -1907,7 +1808,7 @@ fn main() -> anyhow::Result<()> {
 
     // MQTT: toggle a DSLamp on/off.
     {
-        let mc = mqtt_client.clone();
+        let mc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         let last_interaction = last_interaction.clone();
@@ -1935,7 +1836,7 @@ fn main() -> anyhow::Result<()> {
             let mc = mc.clone();
             let suffix = suffix.to_string();
             h.spawn(async move {
-                if let Err(e) = mc.set_power(&suffix, want_on).await {
+                if let Err(e) = mc.lamp_set_power(&suffix, want_on).await {
                     tracing::warn!("mqtt lamp {} power: {}", suffix, e);
                 }
             });
@@ -1943,7 +1844,7 @@ fn main() -> anyhow::Result<()> {
     }
     // MQTT: set a DSLamp's brightness (0..1).
     {
-        let mc = mqtt_client.clone();
+        let mc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         let last_interaction = last_interaction.clone();
@@ -1969,7 +1870,7 @@ fn main() -> anyhow::Result<()> {
             let mc = mc.clone();
             let suffix = suffix.to_string();
             h.spawn(async move {
-                if let Err(e) = mc.set_brightness(&suffix, b as f64).await {
+                if let Err(e) = mc.lamp_set_brightness(&suffix, b as f64).await {
                     tracing::warn!("mqtt lamp {} brightness: {}", suffix, e);
                 }
             });
@@ -1977,7 +1878,7 @@ fn main() -> anyhow::Result<()> {
     }
     // MQTT: set a DSLamp's light effect.
     {
-        let mc = mqtt_client.clone();
+        let mc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         let last_interaction = last_interaction.clone();
@@ -2004,7 +1905,7 @@ fn main() -> anyhow::Result<()> {
             let suffix = suffix.to_string();
             let effect = effect.to_string();
             h.spawn(async move {
-                if let Err(e) = mc.set_effect(&suffix, &effect).await {
+                if let Err(e) = mc.lamp_set_effect(&suffix, &effect).await {
                     tracing::warn!("mqtt lamp {} effect {}: {}", suffix, effect, e);
                 }
             });
@@ -2012,7 +1913,7 @@ fn main() -> anyhow::Result<()> {
     }
     // MQTT: set a DSLamp's static colour.
     {
-        let mc = mqtt_client.clone();
+        let mc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         let last_interaction = last_interaction.clone();
@@ -2047,7 +1948,7 @@ fn main() -> anyhow::Result<()> {
             let mc = mc.clone();
             let suffix = suffix.to_string();
             h.spawn(async move {
-                if let Err(e) = mc.set_color(&suffix, rgb).await {
+                if let Err(e) = mc.lamp_set_color(&suffix, rgb).await {
                     tracing::warn!("mqtt lamp {} color: {}", suffix, e);
                 }
             });
@@ -2093,7 +1994,7 @@ fn main() -> anyhow::Result<()> {
 
     // MQTT per-strip: toggle one strip on/off.
     {
-        let mc = mqtt_client.clone();
+        let mc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         let last_interaction = last_interaction.clone();
@@ -2112,7 +2013,7 @@ fn main() -> anyhow::Result<()> {
             h.spawn(async move {
                 if idx >= 0 && idx <= 4 {
                     if let Err(e) =
-                        mc.set_strip_power(&suffix, idx as u8, want_on).await
+                        mc.lamp_strip_power(&suffix, idx as u8, want_on).await
                     {
                         tracing::warn!(
                             "mqtt strip {}/{} power: {}",
@@ -2125,7 +2026,7 @@ fn main() -> anyhow::Result<()> {
     }
     // MQTT per-strip: set one strip's brightness.
     {
-        let mc = mqtt_client.clone();
+        let mc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         let last_interaction = last_interaction.clone();
@@ -2141,7 +2042,7 @@ fn main() -> anyhow::Result<()> {
             h.spawn(async move {
                 if idx >= 0 && idx <= 4 {
                     if let Err(e) = mc
-                        .set_strip_brightness(&suffix, idx as u8, b as f64)
+                        .lamp_strip_brightness(&suffix, idx as u8, b as f64)
                         .await
                     {
                         tracing::warn!(
@@ -2155,7 +2056,7 @@ fn main() -> anyhow::Result<()> {
     }
     // MQTT per-strip: set one strip's light effect.
     {
-        let mc = mqtt_client.clone();
+        let mc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         let last_interaction = last_interaction.clone();
@@ -2173,7 +2074,7 @@ fn main() -> anyhow::Result<()> {
             h.spawn(async move {
                 if idx >= 0 && idx <= 4 {
                     if let Err(e) =
-                        mc.set_strip_effect(&suffix, idx as u8, &effect).await
+                        mc.lamp_strip_effect(&suffix, idx as u8, &effect).await
                     {
                         tracing::warn!(
                             "mqtt strip {}/{} effect {}: {}",
@@ -2186,7 +2087,7 @@ fn main() -> anyhow::Result<()> {
     }
     // MQTT per-strip: set one strip's static colour.
     {
-        let mc = mqtt_client.clone();
+        let mc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         let last_interaction = last_interaction.clone();
@@ -2210,7 +2111,7 @@ fn main() -> anyhow::Result<()> {
             h.spawn(async move {
                 if idx >= 0 && idx <= 4 {
                     if let Err(e) =
-                        mc.set_strip_color(&suffix, idx as u8, rgb).await
+                        mc.lamp_strip_color(&suffix, idx as u8, rgb).await
                     {
                         tracing::warn!(
                             "mqtt strip {}/{} color: {}",
@@ -2230,16 +2131,16 @@ fn main() -> anyhow::Result<()> {
     // WiFi: scan for networks (from the Settings row tap or the
     // dialog's rescan button).
     {
-        let wc = wifi_client.clone();
+        let wc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_wifi_scan_requested(move || {
-            refresh_wifi_scan(&h, &wc, ui_weak.clone());
+            refresh_wifi_scan(h.clone(), wc.clone(), ui_weak.clone());
         });
     }
     // WiFi: turn the radio on/off.
     {
-        let wc = wifi_client.clone();
+        let wc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_wifi_radio_toggled(move |on| {
@@ -2251,16 +2152,16 @@ fn main() -> anyhow::Result<()> {
             let h2 = h.clone();
             let ui_weak = ui_weak.clone();
             h.spawn(async move {
-                if let Err(e) = wc.set_radio(on).await {
+                if let Err(e) = wc.wifi_set_radio(on).await {
                     tracing::warn!("wifi radio {}: {}", on, e);
                 }
-                refresh_wifi_status(&h2, &wc, ui_weak);
+                refresh_wifi_status(h2.clone(), wc.clone(), ui_weak);
             });
         });
     }
     // WiFi: connect to an open (un-secured) network.
     {
-        let wc = wifi_client.clone();
+        let wc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_wifi_connect_open(move |ssid| {
@@ -2269,17 +2170,17 @@ fn main() -> anyhow::Result<()> {
             let ui_weak = ui_weak.clone();
             let ssid = ssid.to_string();
             h.spawn(async move {
-                if let Err(e) = wc.connect_open(&ssid).await {
+                if let Err(e) = wc.wifi_connect(&ssid, "").await {
                     tracing::warn!("wifi connect (open) {}: {}", ssid, e);
                 }
-                refresh_wifi_status(&h2, &wc, ui_weak);
+                refresh_wifi_status(h2.clone(), wc.clone(), ui_weak);
             });
         });
     }
     // WiFi: connect to a secured network with the passphrase entered
     // through the on-screen keyboard.
     {
-        let wc = wifi_client.clone();
+        let wc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_wifi_connect_secured(move |ssid, password| {
@@ -2289,16 +2190,16 @@ fn main() -> anyhow::Result<()> {
             let ssid = ssid.to_string();
             let password = password.to_string();
             h.spawn(async move {
-                if let Err(e) = wc.connect(&ssid, &password).await {
+                if let Err(e) = wc.wifi_connect(&ssid, &password).await {
                     tracing::warn!("wifi connect {}: {}", ssid, e);
                 }
-                refresh_wifi_status(&h2, &wc, ui_weak);
+                refresh_wifi_status(h2.clone(), wc.clone(), ui_weak);
             });
         });
     }
     // WiFi: disconnect the active connection.
     {
-        let wc = wifi_client.clone();
+        let wc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_wifi_disconnect_requested(move || {
@@ -2306,10 +2207,10 @@ fn main() -> anyhow::Result<()> {
             let h2 = h.clone();
             let ui_weak = ui_weak.clone();
             h.spawn(async move {
-                if let Err(e) = wc.disconnect().await {
+                if let Err(e) = wc.wifi_disconnect().await {
                     tracing::warn!("wifi disconnect: {}", e);
                 }
-                refresh_wifi_status(&h2, &wc, ui_weak);
+                refresh_wifi_status(h2.clone(), wc.clone(), ui_weak);
             });
         });
     }
@@ -2322,16 +2223,16 @@ fn main() -> anyhow::Result<()> {
     // Bluetooth: scan for devices (from the Settings row tap or the
     // dialog's rescan button).
     {
-        let bc = bt_client.clone();
+        let bc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_bt_scan_requested(move || {
-            refresh_bt_scan(&h, &bc, ui_weak.clone());
+            refresh_bt_scan(h.clone(), bc.clone(), ui_weak.clone());
         });
     }
     // Bluetooth: turn the controller power on/off.
     {
-        let bc = bt_client.clone();
+        let bc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_bt_power_toggled(move |on| {
@@ -2343,17 +2244,17 @@ fn main() -> anyhow::Result<()> {
             let h2 = h.clone();
             let ui_weak = ui_weak.clone();
             h.spawn(async move {
-                if let Err(e) = bc.set_power(on).await {
+                if let Err(e) = bc.bt_set_power(on).await {
                     tracing::warn!("bluetooth power {}: {}", on, e);
                 }
-                refresh_bt_status(&h2, &bc, ui_weak);
+                refresh_bt_status(h2.clone(), bc.clone(), ui_weak);
             });
         });
     }
     // Bluetooth: pair with an un-paired device (BlueZ auto-connects
     // after a successful pair).
     {
-        let bc = bt_client.clone();
+        let bc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_bt_device_pair(move |mac| {
@@ -2362,20 +2263,20 @@ fn main() -> anyhow::Result<()> {
             let ui_weak = ui_weak.clone();
             let mac = mac.to_string();
             h.spawn(async move {
-                if let Err(e) = bc.pair(&mac).await {
+                if let Err(e) = bc.bt_pair(&mac).await {
                     tracing::warn!("bluetooth pair {}: {}", mac, e);
                 }
                 // Best-effort connect — harmless if pair already
                 // auto-connected.
-                let _ = bc.connect(&mac).await;
-                refresh_bt_scan(&h2, &bc, ui_weak.clone());
-                refresh_bt_status(&h2, &bc, ui_weak);
+                let _ = bc.bt_connect(&mac).await;
+                refresh_bt_scan(h2.clone(), bc.clone(), ui_weak.clone());
+                refresh_bt_status(h2.clone(), bc.clone(), ui_weak);
             });
         });
     }
     // Bluetooth: connect to an already-paired device.
     {
-        let bc = bt_client.clone();
+        let bc = api.clone();
         let h = rt_handle.clone();
         let ui_weak: Weak<AppWindow> = ui.as_weak();
         ui.on_bt_device_connect(move |mac| {
@@ -2384,11 +2285,11 @@ fn main() -> anyhow::Result<()> {
             let ui_weak = ui_weak.clone();
             let mac = mac.to_string();
             h.spawn(async move {
-                if let Err(e) = bc.connect(&mac).await {
+                if let Err(e) = bc.bt_connect(&mac).await {
                     tracing::warn!("bluetooth connect {}: {}", mac, e);
                 }
-                refresh_bt_scan(&h2, &bc, ui_weak.clone());
-                refresh_bt_status(&h2, &bc, ui_weak);
+                refresh_bt_scan(h2.clone(), bc.clone(), ui_weak.clone());
+                refresh_bt_status(h2.clone(), bc.clone(), ui_weak);
             });
         });
     }
@@ -2897,7 +2798,10 @@ fn main() -> anyhow::Result<()> {
     }
 
     // (tokio runtime already set up above as `rt`)
-    let (tx, mut rx) = mpsc::channel::<()>(16);
+    // Phase 8 — the channel now carries WsEvent tags so we can route
+    // each backend push into the right slice refresh instead of
+    // re-fetching everything on every signal.
+    let (tx, mut rx) = mpsc::channel::<WsEvent>(32);
 
     // WS listener
     {
@@ -2905,24 +2809,6 @@ fn main() -> anyhow::Result<()> {
         let tx = tx.clone();
         rt.spawn(async move { api.ws_loop(tx).await });
     }
-
-    // 米家 device-refresh loop. Updates only the `xiaomi-devices` model
-    // — never the bottom-nav (the 米家 tab is fixed in init_bottom_nav).
-    spawn_xiaomi_poll(&rt, xiaomi_client.clone(), ui.as_weak());
-
-    // MQTT/DSLamp listener loop. Updates only the `mqtt-lamps` /
-    // `mqtt-broker-status` model — never the bottom-nav (the MQTT tab
-    // is fixed in init_bottom_nav).
-    spawn_mqtt_listener(&rt, mqtt_client.clone(), ui.as_weak());
-
-    // WiFi status poll (Settings tab). Updates only the `wifi-*` model
-    // — never the bottom-nav (the Settings tab is fixed in
-    // init_bottom_nav).
-    spawn_wifi_poll(&rt, wifi_client.clone(), ui.as_weak());
-
-    // Bluetooth status poll (Settings tab). Updates only the `bt-*`
-    // model — never the bottom-nav.
-    spawn_bt_poll(&rt, bt_client.clone(), ui.as_weak());
 
     // Main state fetch loop (triggered by WS pushes)
     {
@@ -2935,8 +2821,49 @@ fn main() -> anyhow::Result<()> {
         let rt_handle_inner = rt_handle.clone();
         let last_state_inner = last_state.clone();
         rt.spawn(async move {
-            let _ = tx.send(()).await;
-            while rx.recv().await.is_some() {
+            let _ = tx.send(WsEvent::Generic).await;
+            while let Some(ev) = rx.recv().await {
+                // Route non-Generic events to the matching slice
+                // refresh and keep going — only WsEvent::Generic
+                // triggers the (more expensive) /api/state hydrate.
+                match ev {
+                    WsEvent::LampsChanged => {
+                        refresh_mqtt_ui(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
+                        continue;
+                    }
+                    WsEvent::XiaomiChanged => {
+                        refresh_xiaomi_ui(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
+                        continue;
+                    }
+                    WsEvent::WifiChanged => {
+                        refresh_wifi_status(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
+                        continue;
+                    }
+                    WsEvent::BluetoothChanged => {
+                        refresh_bt_status(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
+                        continue;
+                    }
+                    WsEvent::EcMetricsChanged | WsEvent::AsrChanged => {
+                        refresh_ec200u(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
+                        continue;
+                    }
+                    WsEvent::TelemetryOnly => {
+                        // Telemetry / music / time-series / cost /
+                        // activity / timer pushes used to fall through
+                        // to /api/state — that was the home-page jank
+                        // source (full 30-row rehydrate every 5 s on
+                        // the UI thread).  We deliberately skip the
+                        // refetch here; the next genuine state change
+                        // (user toggles a device, scene activates, …)
+                        // will pull a fresh snapshot via the Generic
+                        // path.  If real-time telemetry on the home
+                        // page becomes important, add a dedicated
+                        // `refresh_telemetry` that calls
+                        // /api/telemetry (small) instead of /api/state.
+                        continue;
+                    }
+                    WsEvent::Generic => {}
+                }
                 match api.fetch_state().await {
                     Ok(state) => {
                         let ui_weak_outer = ui_weak.clone();
@@ -3018,51 +2945,11 @@ fn main() -> anyhow::Result<()> {
         });
     }
 
-    // EC200U sensor + ASR polling
-    {
-        let ui_weak = ui.as_weak();
-        let sensor_base = sensor_base.clone();
-        rt.spawn(async move {
-            let client = reqwest::Client::new();
-            let mut last_asr = String::new();
-            loop {
-                // /data/latest
-                if let Ok(r) = client.get(format!("{}/data/latest", sensor_base)).send().await {
-                    if let Ok(v) = r.json::<serde_json::Value>().await {
-                        let has_data = v.get("ts").and_then(|t| t.as_f64()).unwrap_or(0.0) > 0.0;
-                        let metrics = ec_metrics_from_sensor(&v);
-                        let ui_weak = ui_weak.clone();
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(ui) = ui_weak.upgrade() {
-                                ui.set_ec_has_data(has_data);
-                                ui.set_ec_metrics(ModelRc::new(VecModel::from(metrics)));
-                            }
-                        });
-                    }
-                }
-                // /latest (ASR)
-                if let Ok(r) = client.get(format!("{}/latest", sensor_base)).send().await {
-                    if let Ok(v) = r.json::<serde_json::Value>().await {
-                        let txt = v
-                            .get("text")
-                            .and_then(|t| t.as_str())
-                            .unwrap_or("")
-                            .to_string();
-                        if !txt.is_empty() && txt != last_asr {
-                            last_asr = txt.clone();
-                            let ui_weak = ui_weak.clone();
-                            let _ = slint::invoke_from_event_loop(move || {
-                                if let Some(ui) = ui_weak.upgrade() {
-                                    ui.set_asr_text(SharedString::from(txt.as_str()));
-                                }
-                            });
-                        }
-                    }
-                }
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-        });
-    }
+    // Phase 8 — EC200U cloud polling moved into the backend
+    // (drivers/ec200u_sensor.py).  The UI now receives
+    // `ec_metrics_update` / `asr_update` frames over /api/ws and
+    // refreshes via `refresh_ec200u`, called from the WS dispatch
+    // loop above on WsEvent::EcMetricsChanged / WsEvent::AsrChanged.
 
     // Clock tick every 30s — also refreshes the lock-screen ambient
     // palette so the background follows hour-of-day.

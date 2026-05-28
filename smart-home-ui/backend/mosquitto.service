@@ -1,0 +1,27 @@
+[Unit]
+Description=Eclipse Mosquitto MQTT v3.1/v3.1.1 broker (smart-home local)
+Documentation=man:mosquitto.conf(5) man:mosquitto(8)
+After=network.target
+Before=smart-home-backend.service
+RequiresMountsFor=/var/lib/mosquitto
+
+[Service]
+Type=notify
+NotifyAccess=main
+# Run the upstream mosquitto with our config.  Apt ships /usr/sbin/mosquitto
+# on Ubuntu 22.04 (the board's distro); install it with:
+#   apt-get install -y mosquitto
+ExecStart=/usr/sbin/mosquitto -c /etc/mosquitto/mosquitto.conf
+ExecReload=/bin/kill -HUP $MAINPID
+User=mosquitto
+Group=mosquitto
+Restart=on-failure
+RestartSec=3
+# /var/lib/mosquitto is the persistence dir referenced by mosquitto.conf;
+# the package creates it, but make sure systemd doesn't fail if it's
+# transient.
+RuntimeDirectory=mosquitto
+RuntimeDirectoryMode=0755
+
+[Install]
+WantedBy=multi-user.target

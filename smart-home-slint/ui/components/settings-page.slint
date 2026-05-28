@@ -21,7 +21,15 @@ export component SettingsSection inherits GlassCard {
     in property <string> icon-glyph;       // Material Icons codepoint
     in property <color> icon-tint: Theme.accent;
 
-    cache-rendering-hint: true;
+    // Phase 8 deploy note: `cache-rendering-hint: true` was removed
+    // here because the WiFi and Bluetooth sections carry dynamic text
+    // (current SSID / IP / controller name / paired count) that gets
+    // updated from the WS dispatch loop.  With the hint in place the
+    // femtovg renderer kept the stale cached texture composited under
+    // the wifi/bt dialog's semi-transparent scrim, producing visible
+    // text ghosting once the dialog appeared on top.  These sections
+    // are cheap to redraw (Theme.glass-card tint + a handful of Text
+    // elements, no heavy effects), so removing the cache is safe.
     tint: Theme.glass-card;
 
     VerticalLayout {

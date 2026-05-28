@@ -265,3 +265,160 @@ pub struct BleMessage {
     #[serde(default)]
     pub ts: f64,
 }
+
+// ---------------------------------------------------------------------------
+// Phase 8 — DTOs moved out of the deleted mqtt/xiaomi/wifi/bluetooth
+// modules.  No protocol logic here; backend owns that now.  These structs
+// mirror exactly what `/api/lamps`, `/api/xiaomi/devices`, `/api/wifi/*`,
+// and `/api/bluetooth/*` return.
+// ---------------------------------------------------------------------------
+
+fn default_true() -> bool {
+    true
+}
+
+/// One LED strip's state (5 per lamp, index 0 = leftmost).
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct StripState {
+    #[serde(default)]
+    pub power: bool,
+    #[serde(default)]
+    pub color: [u8; 3],
+    #[serde(default)]
+    pub brightness: f64,
+    #[serde(default)]
+    pub effect: String,
+}
+
+/// Latest decoded state of one DSLamp.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct LampState {
+    #[serde(default = "default_true")]
+    pub online: bool,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub power: bool,
+    #[serde(default)]
+    pub color: [u8; 3],
+    #[serde(default)]
+    pub brightness: f64,
+    #[serde(default)]
+    pub effect: String,
+    #[serde(default)]
+    pub strips: Vec<StripState>,
+}
+
+/// Discovered DSLamp (suffix + state).
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct Lamp {
+    pub suffix: String,
+    #[serde(default)]
+    pub state: LampState,
+}
+
+/// `/api/lamps` envelope.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct LampsEnvelope {
+    #[serde(default)]
+    pub broker: String,
+    #[serde(default)]
+    pub status: String, // "connecting" | "online" | "offline"
+    #[serde(default)]
+    pub lamps: Vec<Lamp>,
+}
+
+/// One Xiaomi (米家) device.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct XiaomiDevice {
+    pub did: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub on: bool,
+    #[serde(default)]
+    pub value: f64,
+    #[serde(default, rename = "valueLabel", alias = "value_label")]
+    pub value_label: Option<String>,
+    #[serde(default)]
+    pub remote: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct XiaomiDevicesEnvelope {
+    #[serde(default)]
+    pub devices: Vec<XiaomiDevice>,
+}
+
+/// One WiFi network discovered by `/api/wifi/scan`.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct WifiNetwork {
+    #[serde(default)]
+    pub ssid: String,
+    #[serde(default)]
+    pub signal: u8,
+    #[serde(default)]
+    pub secured: bool,
+    #[serde(default)]
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct WifiNetworksEnvelope {
+    #[serde(default)]
+    pub networks: Vec<WifiNetwork>,
+}
+
+/// `/api/wifi/status` body.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct WifiStatus {
+    #[serde(default)]
+    pub radio_on: bool,
+    #[serde(default)]
+    pub ssid: String,
+    #[serde(default)]
+    pub ip: String,
+}
+
+/// One Bluetooth device (discovered or paired).
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct BluetoothDevice {
+    #[serde(default)]
+    pub mac: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub connected: bool,
+    #[serde(default)]
+    pub paired: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct BluetoothDevicesEnvelope {
+    #[serde(default)]
+    pub devices: Vec<BluetoothDevice>,
+}
+
+/// `/api/bluetooth/status` body.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct BluetoothStatus {
+    #[serde(default)]
+    pub powered: bool,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub address: String,
+}
+
+/// `/api/sensor/ec200u` body.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct Ec200uReading {
+    #[serde(default)]
+    pub has_data: bool,
+    #[serde(default)]
+    pub latest: serde_json::Value,
+    #[serde(default)]
+    pub asr: String,
+}

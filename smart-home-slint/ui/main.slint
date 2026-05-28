@@ -710,7 +710,10 @@ export component AppWindow inherits Window {
             if (active-tab == "home") : Rectangle {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -731,6 +734,10 @@ export component AppWindow inherits Window {
                     spacing: 10px;
                     for f[i] in favorites: FavoriteTile {
                         horizontal-stretch: 1;
+                        // Stagger the row entrance left-to-right.  60 ms
+                        // per tile keeps the whole wave under 360 ms
+                        // even with 6 favorites.
+                        appear-delay: i * 60ms;
                         name: f.name;
                         icon: f.icon;
                         value-text: f.value-text;
@@ -811,6 +818,7 @@ export component AppWindow inherits Window {
                             if (chunk * 3 + 0 < current-devices.length): DeviceCard {
                                 horizontal-stretch: 1;
                                 height: 128px;
+                                appear-delay: min((chunk * 3 + 0) * 50ms, 360ms);
                                 name: current-devices[chunk * 3 + 0].name;
                                 icon: current-devices[chunk * 3 + 0].icon;
                                 is-on: current-devices[chunk * 3 + 0].is-on;
@@ -822,6 +830,7 @@ export component AppWindow inherits Window {
                             if (chunk * 3 + 1 < current-devices.length): DeviceCard {
                                 horizontal-stretch: 1;
                                 height: 128px;
+                                appear-delay: min((chunk * 3 + 1) * 50ms, 360ms);
                                 name: current-devices[chunk * 3 + 1].name;
                                 icon: current-devices[chunk * 3 + 1].icon;
                                 is-on: current-devices[chunk * 3 + 1].is-on;
@@ -833,6 +842,7 @@ export component AppWindow inherits Window {
                             if (chunk * 3 + 2 < current-devices.length): DeviceCard {
                                 horizontal-stretch: 1;
                                 height: 128px;
+                                appear-delay: min((chunk * 3 + 2) * 50ms, 360ms);
                                 name: current-devices[chunk * 3 + 2].name;
                                 icon: current-devices[chunk * 3 + 2].icon;
                                 is-on: current-devices[chunk * 3 + 2].is-on;
@@ -852,7 +862,10 @@ export component AppWindow inherits Window {
                 // One-shot fade-in + slide-up on tab mount.
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -903,7 +916,10 @@ export component AppWindow inherits Window {
                 // One-shot fade-in + slide-up on tab mount.
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -955,7 +971,10 @@ export component AppWindow inherits Window {
                 // One-shot fade-in + slide-up on tab mount.
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -978,7 +997,10 @@ export component AppWindow inherits Window {
                 // One-shot fade-in + slide-up on tab mount.
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -1009,7 +1031,10 @@ export component AppWindow inherits Window {
             if (active-tab == "sensor") : VerticalLayout {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
                 horizontal-stretch: 1;
@@ -1090,7 +1115,10 @@ export component AppWindow inherits Window {
             if (active-tab == "xiaomi") : Rectangle {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -1107,7 +1135,10 @@ export component AppWindow inherits Window {
             if (active-tab == "mqtt") : Rectangle {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
@@ -1128,7 +1159,10 @@ export component AppWindow inherits Window {
             if (active-tab == "settings") : Rectangle {
                 property <float> mount-t: 0;
                 init => { mount-t = 1; }
-                animate mount-t { duration: 220ms; easing: ease-out; }
+                animate mount-t {
+                    duration: Theme.tab-fade-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
                 opacity: mount-t;
                 vertical-stretch: 1;
 
