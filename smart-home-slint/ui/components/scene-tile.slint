@@ -21,9 +21,9 @@ export component SceneTile inherits Rectangle {
     property <float> appear-t: 0;
     init => { appear-t = 1.0; }
     animate appear-t {
-        duration: 180ms;
+        duration: 280ms;
         delay: appear-delay;
-        easing: cubic-bezier(0.16, 1, 0.3, 1);
+        easing: cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     border-radius: Theme.r-md;
@@ -70,7 +70,7 @@ export component SceneTile inherits Rectangle {
     // Bigger displacement + spring easing to match DeviceCard.  The
     // entrance slide-up is composed into y so press and entrance
     // motions don't fight.
-    y: (ta.pressed ? 3px : 0px) + (1.0 - appear-t) * 6px;
+    y: (ta.pressed ? 3px : 0px) + (1.0 - appear-t) * 3px;
     opacity: appear-t * (ta.pressed ? 0.88 : 1.0);
     animate y {
         duration: Theme.press-duration;

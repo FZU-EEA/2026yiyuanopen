@@ -29,9 +29,9 @@ export component DeviceCard inherits Rectangle {
     property <float> appear-t: 0;
     init => { appear-t = 1.0; }
     animate appear-t {
-        duration: 180ms;
+        duration: 280ms;
         delay: appear-delay;
-        easing: cubic-bezier(0.16, 1, 0.3, 1);
+        easing: cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     // cache-rendering-hint REMOVED in the Skia switch.  It existed to
@@ -201,7 +201,7 @@ export component DeviceCard inherits Rectangle {
     // The first-paint slide-up (8 px while appear-t goes 0 → 1) is
     // composed into y so the two motions don't fight.
     y: (ta.pressed ? 4px : (ta.has-hover ? -3px : 0px))
-       + (1.0 - appear-t) * 8px;
+       + (1.0 - appear-t) * 4px;
     opacity: appear-t * (ta.pressed ? 0.88 : 1.0);
     animate y {
         duration: Theme.press-duration;
