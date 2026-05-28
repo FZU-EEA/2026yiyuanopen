@@ -348,43 +348,11 @@ export component MqttPage inherits Rectangle {
     VerticalLayout {
         spacing: 14px;
 
-        // ---- Header ----
-        HorizontalLayout {
-            vertical-stretch: 0;
-            spacing: 10px;
-            alignment: start;
-            Text {
-                text: "MQTT";
-                font-size: 24px;
-                font-weight: 800;
-                color: Theme.text1;
-                vertical-alignment: bottom;
-            }
-            Rectangle { width: 4px; }
-            HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                y: 6px;
-                Rectangle {
-                    width: 8px;
-                    height: 8px;
-                    border-radius: 4px;
-                    background: connected
-                        ? Theme.green
-                        : (broker-status == "connecting" ? Theme.warm : Theme.text4);
-                    y: (parent.height - self.height) / 2;
-                }
-                Text {
-                    text: connected
-                        ? (lamps.length + " 盏灯")
-                        : (broker-status == "connecting" ? "连接中…" : "Broker 离线");
-                    font-size: 13px;
-                    color: Theme.text3;
-                    vertical-alignment: center;
-                }
-            }
-            Rectangle { horizontal-stretch: 1; }
-        }
+        // NOTE: page title ("MQTT") and broker-status subtitle moved up
+        // to main.slint's shared 38px header (line ~697).  Removing the
+        // duplicate keeps a single tab-aware page title and avoids the
+        // earlier 38px + 24px stacked-title look that prompted the
+        // "标签和主页的不一样" feedback.
 
         // ---- Empty / offline state ----
         if (lamps.length == 0) : GlassCard {

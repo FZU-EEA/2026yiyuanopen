@@ -338,13 +338,8 @@ export component SettingsPage inherits Rectangle {
             spacing: 16px;
             alignment: start;
 
-            // ---- Page title ----
-            Text {
-                text: "设置";
-                font-size: 24px;
-                font-weight: 800;
-                color: Theme.text1;
-            }
+            // NOTE: "设置" page title moved up to main.slint's shared
+            // 38px header.  See mqtt-page.slint for refactor rationale.
 
             // ============ WiFi / 网络 SECTION ============
             WifiSection {

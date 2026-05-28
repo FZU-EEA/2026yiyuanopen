@@ -8,6 +8,7 @@ import "../assets/MaterialIcons-Regular.otf";
 import { Theme } from "theme.slint";
 import { GlassCard } from "components/glass-card.slint";
 import { DeviceCard } from "components/device-card.slint";
+import { DeviceTile, TileSize } from "components/device-tile.slint";
 import { SensorCard } from "components/sensor-card.slint";
 import { RoomRow } from "components/room-row.slint";
 import { SceneTile } from "components/scene-tile.slint";
@@ -156,6 +157,29 @@ export component AppWindow inherits Window {
     // Timer sheet — show-timer-sheet toggles visibility; the device
     // fields give the sheet context.
     in-out property <bool> show-timer-sheet: false;
+    // Windows-tile edit mode for the home device grid.  Toggled by
+    // the wrench button in the room-hero header.  When true the
+    // tiles wobble + are draggable; tap on tile = no-op (drag), tap
+    // outside = exit.
+    in-out property <bool> home-edit-mode: false;
+
+    // SIDEBAR DRAWER STATE.
+    //   • Home tab: sidebar is always-resident (this flag ignored).
+    //   • Every other tab (activity / automations / security / energy /
+    //     sensor / mqtt / 米家 / 设置): sidebar is a slide-in drawer.
+    //     Edge-swipe from the left summons it; tap on the scrim or
+    //     switch tabs to dismiss.
+    //
+    // Earlier we had a `sidebar-applicable` predicate that gated
+    // `visible: false` on the system tabs.  That had two regressions:
+    //   1. Users couldn't pull the drawer on mqtt/米家/设置 at all
+    //      (the edge handle didn't exist there).
+    //   2. Toggling `visible: false → true` on a `cache-rendering-hint`
+    //      GlassCard left a stale cached layer; returning to home from
+    //      a system tab rendered the sidebar slot empty until next
+    //      forced redraw.
+    // Sidebar is now always in the tree — only its x animates.
+    in-out property <bool> sidebar-revealed: false;
     in property <string> timer-device-id;
     in property <string> timer-device-name;
     in property <bool> timer-device-is-on: false;
@@ -422,247 +446,20 @@ export component AppWindow inherits Window {
         padding-bottom: 88px;
         spacing: 20px;
 
-        // ============ SIDEBAR — single frosted panel ============
-        // Mirrors Flutter _Sidebar (main.dart ~750). Top clock block
-        // is fixed; middle rooms+scenes scroll; bottom BLE + family +
-        // music + connection line is fixed.
-        // `horizontal-stretch: 0` pins sidebar at 240px so all remaining
-        // horizontal space flows to main-col. Without this, Slint's
-        // default stretch: 1 on both children could evenly split the row
-        // and let the sidebar claim layout width even though its
-        // `width: 240` caps the rendered rectangle — leaving "ghost"
-        // empty space between sidebar and main-col.
-        sidebar-panel := GlassCard {
+        // ============ SIDEBAR LAYOUT PLACEHOLDER (home only) ============
+        // Sidebar itself moved out of HorizontalLayout to render as an
+        // absolute overlay (see `sidebar` block after this layout).
+        // On the home tab we reserve a 240px gap here so main-col gets
+        // squeezed exactly as before — the overlay then sits perfectly
+        // in this gap. On other tabs no placeholder, main-col claims
+        // the full row; the drawer slides over main-col when revealed.
+        if (active-tab == "home") : Rectangle {
             width: 240px;
             horizontal-stretch: 0;
-            cache-rendering-hint: true;
-            tint: Theme.glass-card;
-
-            VerticalLayout {
-                padding-left: 14px;
-                padding-right: 14px;
-                padding-top: 16px;
-                padding-bottom: 16px;
-                spacing: 0;
-
-                // -------- Top: clock block (fixed) --------
-                VerticalLayout {
-                    padding-left: 14px;
-                    padding-right: 4px;
-                    padding-top: 6px;
-                    spacing: 2px;
-                    alignment: start;
-                    Text {
-                        text: greeting;
-                        font-size: 13px;
-                        color: Theme.text4;
-                        letter-spacing: 0.5px;
-                    }
-                    Text {
-                        text: clock-time;
-                        font-size: 44px;
-                        font-weight: 700;
-                        color: Theme.text1;
-                    }
-                    Text {
-                        text: clock-date + (weekday-label != "" ? ("  ·  " + weekday-label) : "");
-                        font-size: 13px;
-                        color: Theme.text3;
-                    }
-                }
-                Rectangle { height: 16px; background: transparent;
-                    Rectangle { x: 0; y: 7px; width: parent.width; height: 1px; background: Theme.separator; }
-                }
-
-                // -------- Middle: rooms + scenes (scrollable) --------
-                sidebar-flick := Flickable {
-                    vertical-stretch: 1;
-                    viewport-width: sidebar-flick.width;
-                    viewport-height: sidebar-scroll.preferred-height;
-                    sidebar-scroll := VerticalLayout {
-                        spacing: 0;
-
-                        for r[i] in rooms: RoomRow {
-                            name: r.name;
-                            icon: r.icon;
-                            on-count: r.on-count;
-                            total-count: r.total-count;
-                            active: r.id == active-room-id;
-                            clicked => { root.room-selected(r.id); }
-                        }
-
-                        // Divider before scenes
-                        Rectangle { height: 16px; background: transparent;
-                            Rectangle { x: 0; y: 7px; width: parent.width; height: 1px; background: Theme.separator; }
-                        }
-
-                        Text {
-                            text: "场景";
-                            font-size: 13px;
-                            color: Theme.text3;
-                        }
-                        Rectangle { height: 6px; }
-
-                        // Vertical list of scenes. Mirrors Flutter
-                        // _SidebarSceneTile (main.dart:1037):
-                        //   • 38px pill + `EdgeInsets.symmetric(vertical: 3)` gap
-                        //   • Active bg tinted with the scene's own color
-                        //     (Flutter uses alphaBlend; Slint approximates
-                        //     with scene-color.with-alpha(0.22) on light bg)
-                        //   • Active border = scene-color 24%
-                        //   • Dot + 15px text
-                        for s[i] in scenes: Rectangle {
-                            // Outer wrapper adds 3px top/bottom margin so
-                            // adjacent tiles have a 6px visual gap.
-                            height: 44px;
-                            background: transparent;
-
-                            tile := Rectangle {
-                                x: 0;
-                                width: parent.width;
-                                height: 38px;
-                                border-radius: 12px;
-                                background: s.active
-                                    ? s.dot-color.with-alpha(0.22)
-                                    : Theme.pill-off.with-alpha(0.72);
-                                border-width: 1px;
-                                border-color: s.active
-                                    ? s.dot-color.with-alpha(0.32)
-                                    : transparent;
-                                animate background, border-color {
-                                    duration: 180ms;
-                                    easing: cubic-bezier(0.33, 1, 0.68, 1);
-                                }
-
-                                HorizontalLayout {
-                                    padding-left: 14px;
-                                    padding-right: 14px;
-                                    spacing: 10px;
-                                    alignment: start;
-                                    Rectangle {
-                                        horizontal-stretch: 0;
-                                        width: 10px;
-                                        height: 10px;
-                                        border-radius: 5px;
-                                        background: s.dot-color;
-                                        y: (parent.height - self.height) / 2;
-                                    }
-                                    Text {
-                                        horizontal-stretch: 1;
-                                        text: s.name;
-                                        font-size: 15px;
-                                        font-weight: s.active ? 600 : 500;
-                                        color: s.active ? Theme.text1 : Theme.text2;
-                                        vertical-alignment: center;
-                                        animate color { duration: 180ms; }
-                                    }
-                                }
-
-                                // Press feedback — subtle y offset.
-                                y: tile-ta.pressed ? 4px : 3px;
-                                animate y { duration: 150ms; easing: ease-out; }
-                            }
-
-                            tile-ta := TouchArea {
-                                clicked => { root.scene-activated(s.id); }
-                            }
-                        }
-                    }
-                }
-
-                // -------- Bottom: BLE + family + music + connection --------
-                Rectangle { height: 16px; background: transparent;
-                    Rectangle { x: 0; y: 7px; width: parent.width; height: 1px; background: Theme.separator; }
-                }
-
-                StatusPill {
-                    title: "FCM360 BLE";
-                    icon: icon-ble;
-                    status-text: ble-status-text;
-                    online: ble-online;
-                    accent: Theme.accent;
-                    clicked => { root.open-ble-detail(); }
-                }
-
-                Rectangle { height: 10px; }
-
-                FamilyStrip {
-                    members: family;
-                    toggle-presence(id) => { root.family-toggle(id); }
-                }
-
-                Rectangle { height: 10px; }
-
-                MusicCard {
-                    title: music-title;
-                    artist: music-artist;
-                    progress: music-progress;
-                    playing: music-playing;
-                    cover-color: music-cover-color;
-                    play-toggle => { root.music-toggle(); }
-                }
-
-                Rectangle { height: 10px; }
-
-                // Connection indicator row + weather line
-                HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 6px;
-                    spacing: 6px;
-                    alignment: start;
-                    Rectangle {
-                        width: 8px; height: 8px;
-                        border-radius: 4px;
-                        background: online ? Theme.green : Theme.text4;
-                        y: (parent.height - self.height) / 2;
-                    }
-                    Text {
-                        text: online ? "在线" : "离线";
-                        font-size: 13px;
-                        color: Theme.text4;
-                        vertical-alignment: center;
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    // Camera quick access + history — kept as tiny
-                    // Material-Icon buttons to match Flutter's history
-                    // shortcut + our existing camera entry point.
-                    Rectangle {
-                        width: 28px; height: 28px;
-                        border-radius: 14px;
-                        background: cam-ta.pressed ? rgba(0,0,0,0.08) : transparent;
-                        animate background { duration: 120ms; }
-                        Text {
-                            text: icon-camera;
-                            font-family: "Material Icons";
-                            font-size: 18px;
-                            color: Theme.text3;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        cam-ta := TouchArea {
-                            clicked => { root.open-camera("living"); }
-                        }
-                    }
-                    Rectangle {
-                        width: 28px; height: 28px;
-                        border-radius: 14px;
-                        background: hist-ta.pressed ? rgba(0,0,0,0.08) : transparent;
-                        animate background { duration: 120ms; }
-                        Text {
-                            text: icon-history;
-                            font-family: "Material Icons";
-                            font-size: 18px;
-                            color: Theme.text3;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        hist-ta := TouchArea {
-                            clicked => { root.tab-changed("automations"); }
-                        }
-                    }
-                }
-            }
+            background: transparent;
         }
+        // (Real sidebar is rendered as an absolute overlay after this
+        // HorizontalLayout closes — search for `sidebar-drawer :=`.)
 
         // ============ MAIN ============
         // padding-bottom (nav-bar clearance) is applied on the outer
@@ -688,8 +485,18 @@ export component AppWindow inherits Window {
                 // pay the offscreen-FBO cost without amortising.
                 spacing: 14px;
                 alignment: start;
+                // Title text switches by tab — single source of truth for
+                // the page title.  Sub-pages used to render their own
+                // 24px "MQTT" / "米家" / "设置" headers INSIDE the page
+                // body while this 38px header above kept showing
+                // `current-room-name`, producing two stacked titles and
+                // size mismatch.  Those internal headers were removed
+                // and replaced by this tab-aware binding.
                 Text {
-                    text: current-room-name;
+                    text: active-tab == "mqtt" ? "MQTT"
+                        : active-tab == "xiaomi" ? "米家"
+                        : active-tab == "settings" ? "设置"
+                        : current-room-name;
                     font-size: 38px;
                     font-weight: 800;
                     color: Theme.text1;
@@ -697,12 +504,66 @@ export component AppWindow inherits Window {
                 }
                 Rectangle { width: 4px; }
                 Text {
-                    text: current-on-count + " 个设备运行中";
+                    text: active-tab == "mqtt"
+                          ? (mqtt-broker-status == "online"
+                             ? (mqtt-lamps.length + " 盏灯")
+                             : (mqtt-broker-status == "connecting"
+                                ? "连接中…" : "Broker 离线"))
+                        : active-tab == "xiaomi"
+                          ? (xiaomi-bridge-online
+                             ? (xiaomi-devices.length + " 台设备")
+                             : "网桥离线")
+                        : active-tab == "settings"
+                          ? "系统设置"
+                          : (current-on-count + " 个设备运行中");
                     font-size: 15px;
                     color: Theme.text3;
                     vertical-alignment: bottom;
                 }
                 Rectangle { horizontal-stretch: 1; }
+
+                // ============ TILE EDIT TOGGLE (wrench / done) ============
+                // Visible only on the home tab. Off-state shows an edit
+                // pencil; ON-state is the accent-filled pill so it doubles
+                // as the "Done" button — mirrors Apple Home's wiggle mode.
+                // Tap on empty canvas in tiles-flick also exits, this is
+                // just the explicit affordance for ENTERING edit mode.
+                if (active-tab == "home") : Rectangle {
+                    horizontal-stretch: 0;
+                    width: 44px;
+                    height: 44px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 22px;
+                    background: root.home-edit-mode
+                        ? Theme.accent
+                        : (edit-toggle-ta.pressed ? Theme.accent-soft-2 : Theme.glass-card);
+                    border-width: 1px;
+                    border-color: root.home-edit-mode
+                        ? Theme.stroke-active
+                        : (edit-toggle-ta.pressed ? Theme.stroke-active : Theme.glass-stroke);
+                    animate background, border-color {
+                        duration: Theme.motion-mid;
+                        easing: Theme.standard-ease;
+                    }
+                    Text {
+                        // \u{e3c9} = edit (pencil), \u{e876} = done (check)
+                        text: root.home-edit-mode ? "\u{e876}" : "\u{e3c9}";
+                        font-family: "Material Icons";
+                        font-size: 22px;
+                        color: root.home-edit-mode ? Theme.on-accent : Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        animate color {
+                            duration: Theme.motion-mid;
+                            easing: Theme.standard-ease;
+                        }
+                    }
+                    edit-toggle-ta := TouchArea {
+                        clicked => {
+                            root.home-edit-mode = !root.home-edit-mode;
+                        }
+                    }
+                }
 
                 // ============ THEME TOGGLE (sun/moon) ============
                 // 点击切换 Theme.dark-mode 全局；所有引用 Theme.* 颜色的
@@ -853,50 +714,67 @@ export component AppWindow inherits Window {
                 // content preferred-width (here ~572px from 3×min-width 180
                 // + 2×16 spacing), leaving the right ~400px of the row
                 // empty — the "right-side blank space" problem.
-                devs-flick := Flickable {
+                // Windows-Metro tile grid — free-positioned DeviceTiles.
+                // Default layout: each tile starts as Wide (2x1) and the
+                // i-th device lands at col=(i%2)*2, row=(i/2).  Edit mode
+                // (wrench in the header) lets the user drag tiles around
+                // and double-tap to cycle size.  Lost on restart until
+                // a /api/tile-layout endpoint persists state Rust-side.
+                tiles-flick := Flickable {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
-                    viewport-width: devs-flick.width;
-                    viewport-height: dev-wrap.preferred-height;
-                    dev-wrap := VerticalLayout {
-                        spacing: 16px;
-                        for chunk[i] in [ 0, 1, 2, 3, 4, 5, 6, 7 ]: HorizontalLayout {
-                            spacing: 16px;
-                            if (chunk * 3 + 0 < current-devices.length): DeviceCard {
-                                horizontal-stretch: 1;
-                                height: 128px;
-                                appear-delay: min((chunk * 3 + 0) * 25ms, 180ms);
-                                name: current-devices[chunk * 3 + 0].name;
-                                icon: current-devices[chunk * 3 + 0].icon;
-                                is-on: current-devices[chunk * 3 + 0].is-on;
-                                value-label: current-devices[chunk * 3 + 0].value-label;
-                                toggled => { root.device-toggled(current-devices[chunk * 3 + 0].id); }
-                                timer-pressed => { root.open-timer-sheet(current-devices[chunk * 3 + 0].id); }
-                                details-pressed => { root.open-device-detail(current-devices[chunk * 3 + 0].id); }
+                    viewport-width: tiles-flick.width;
+                    viewport-height: 880px;
+                    tile-canvas := Rectangle {
+                        width: tiles-flick.viewport-width;
+                        height: tiles-flick.viewport-height;
+                        // Tap on empty canvas to exit edit mode.
+                        canvas-ta := TouchArea {
+                            clicked => {
+                                if (root.home-edit-mode) {
+                                    root.home-edit-mode = false;
+                                }
                             }
-                            if (chunk * 3 + 1 < current-devices.length): DeviceCard {
-                                horizontal-stretch: 1;
-                                height: 128px;
-                                appear-delay: min((chunk * 3 + 1) * 25ms, 180ms);
-                                name: current-devices[chunk * 3 + 1].name;
-                                icon: current-devices[chunk * 3 + 1].icon;
-                                is-on: current-devices[chunk * 3 + 1].is-on;
-                                value-label: current-devices[chunk * 3 + 1].value-label;
-                                toggled => { root.device-toggled(current-devices[chunk * 3 + 1].id); }
-                                timer-pressed => { root.open-timer-sheet(current-devices[chunk * 3 + 1].id); }
-                                details-pressed => { root.open-device-detail(current-devices[chunk * 3 + 1].id); }
-                            }
-                            if (chunk * 3 + 2 < current-devices.length): DeviceCard {
-                                horizontal-stretch: 1;
-                                height: 128px;
-                                appear-delay: min((chunk * 3 + 2) * 25ms, 180ms);
-                                name: current-devices[chunk * 3 + 2].name;
-                                icon: current-devices[chunk * 3 + 2].icon;
-                                is-on: current-devices[chunk * 3 + 2].is-on;
-                                value-label: current-devices[chunk * 3 + 2].value-label;
-                                toggled => { root.device-toggled(current-devices[chunk * 3 + 2].id); }
-                                timer-pressed => { root.open-timer-sheet(current-devices[chunk * 3 + 2].id); }
-                                details-pressed => { root.open-device-detail(current-devices[chunk * 3 + 2].id); }
+                        }
+                        // STABLE-SLOT ITERATION (critical for layout persistence):
+                        // Iterating `for d[i] in current-devices` recreated the
+                        // DeviceTile instances on EVERY backend WebSocket update
+                        // (toggling a light → backend pushes `set_current_devices`
+                        // → Slint tears down and rebuilds every tile → user's
+                        // drag-mutated grid-x / tile-size all reset to defaults).
+                        // Iterating a literal-constant array creates the tiles
+                        // exactly once.  Bindings to `current-devices[i]` still
+                        // re-evaluate when data changes, but the tile instance
+                        // (and its in-out grid-x / grid-y / tile-size) survives.
+                        // 12 = max supported home tiles; raise if needed.
+                        for i in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]: DeviceTile {
+                            // Slot is alive iff there's a device behind it.
+                            // The DeviceTile itself further gates rendering
+                            // based on its internal `hidden` flag (hidden
+                            // tiles render only in edit mode as a faded
+                            // "+" placeholder that can be tapped to restore).
+                            visible: i < current-devices.length;
+                            edit-mode: root.home-edit-mode;
+                            // 3-column Wide grid: each row is 3 tiles wide
+                            // (col 0, 2, 4) → spans 6 cells × 112px =
+                            // 672px wide canvas (with cell=100, gap=12),
+                            // comfortably fits the ~700px main column.
+                            initial-grid-x: mod(i, 3) * 2;
+                            initial-grid-y: floor(i / 3);
+                            initial-size: TileSize.Wide;
+                            // Skip the entrance stagger on hidden slots —
+                            // they never appear so the delay is wasted.
+                            appear-delay: i < current-devices.length
+                                ? min(i * 25ms, 180ms) : 0ms;
+                            name: i < current-devices.length ? current-devices[i].name : "";
+                            icon: i < current-devices.length ? current-devices[i].icon : "";
+                            is-on: i < current-devices.length && current-devices[i].is-on;
+                            value-label: i < current-devices.length
+                                ? current-devices[i].value-label : "";
+                            toggled => {
+                                if (i < current-devices.length) {
+                                    root.device-toggled(current-devices[i].id);
+                                }
                             }
                         }
                     }
@@ -1235,6 +1113,336 @@ export component AppWindow inherits Window {
         }
     }
 
+    // ============ SIDEBAR DRAWER OVERLAY ============
+    // Single sidebar instance, positioned absolutely so it can overlay
+    // main content on drawer tabs.  Three layout states:
+    //   • Home tab            → x=28 (always-resident, sits in the 240px
+    //                                   placeholder reserved inside the
+    //                                   HorizontalLayout above)
+    //   • Drawer tabs reveal=true → x=28 (slid in over main-col)
+    //   • Drawer tabs reveal=false → x=-260 (fully offscreen left)
+    //   • System tabs (mqtt/xiaomi/settings) → visible=false (gone)
+    //
+    // Z-order (later = on top): backdrop scrim → sidebar → edge handle.
+    // The scrim sits BELOW the sidebar so the sidebar receives no scrim
+    // touches; the edge handle sits ABOVE the sidebar but only exists
+    // when the drawer is closed (so the sidebar still receives all its
+    // own taps when open).
+
+    // Backdrop scrim — only when drawer is revealed on a non-home tab.
+    if (sidebar-revealed && active-tab != "home") : Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        // Semi-transparent black, slightly stronger in day mode for
+        // contrast against the warm white desktop.
+        background: Theme.dark-mode ? #00000066 : #00000033;
+        animate background {
+            duration: Theme.motion-mid;
+            easing: Theme.standard-ease;
+        }
+        TouchArea {
+            // Tap anywhere on the scrim to dismiss the drawer.
+            clicked => { root.sidebar-revealed = false; }
+        }
+    }
+
+    sidebar-drawer := GlassCard {
+        // Always-resident on home OR explicitly revealed elsewhere → x=28.
+        // Otherwise off-screen left.  Animation gives the slide effect.
+        // (No `visible: false` gate — see the property comment above for
+        // why we keep the sidebar permanently mounted.)
+        x: (active-tab == "home" || sidebar-revealed) ? 28px : -260px;
+        y: 28px;
+        width: 240px;
+        // Match the HorizontalLayout's vertical span (28 top + 88 bottom).
+        height: root.height - 28px - 88px;
+        cache-rendering-hint: true;
+        tint: Theme.glass-card;
+        animate x {
+            duration: 320ms;
+            easing: cubic-bezier(0.32, 1.06, 0.32, 1);
+        }
+
+        VerticalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 16px;
+            padding-bottom: 16px;
+            spacing: 0;
+
+            // -------- Top: clock block (fixed) --------
+            VerticalLayout {
+                padding-left: 14px;
+                padding-right: 4px;
+                padding-top: 6px;
+                spacing: 2px;
+                alignment: start;
+                Text {
+                    text: greeting;
+                    font-size: 13px;
+                    color: Theme.text4;
+                    letter-spacing: 0.5px;
+                }
+                Text {
+                    text: clock-time;
+                    font-size: 44px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                }
+                Text {
+                    text: clock-date + (weekday-label != "" ? ("  ·  " + weekday-label) : "");
+                    font-size: 13px;
+                    color: Theme.text3;
+                }
+            }
+            Rectangle { height: 16px; background: transparent;
+                Rectangle { x: 0; y: 7px; width: parent.width; height: 1px; background: Theme.separator; }
+            }
+
+            // -------- Middle: rooms + scenes (scrollable) --------
+            sidebar-flick := Flickable {
+                vertical-stretch: 1;
+                viewport-width: sidebar-flick.width;
+                viewport-height: sidebar-scroll.preferred-height;
+                sidebar-scroll := VerticalLayout {
+                    spacing: 0;
+
+                    for r[i] in rooms: RoomRow {
+                        name: r.name;
+                        icon: r.icon;
+                        on-count: r.on-count;
+                        total-count: r.total-count;
+                        active: r.id == active-room-id;
+                        clicked => { root.room-selected(r.id); }
+                    }
+
+                    Rectangle { height: 16px; background: transparent;
+                        Rectangle { x: 0; y: 7px; width: parent.width; height: 1px; background: Theme.separator; }
+                    }
+
+                    Text {
+                        text: "场景";
+                        font-size: 13px;
+                        color: Theme.text3;
+                    }
+                    Rectangle { height: 6px; }
+
+                    for s[i] in scenes: Rectangle {
+                        height: 44px;
+                        background: transparent;
+
+                        tile := Rectangle {
+                            x: 0;
+                            width: parent.width;
+                            height: 38px;
+                            border-radius: 12px;
+                            background: s.active
+                                ? s.dot-color.with-alpha(0.22)
+                                : Theme.pill-off.with-alpha(0.72);
+                            border-width: 1px;
+                            border-color: s.active
+                                ? s.dot-color.with-alpha(0.32)
+                                : transparent;
+                            animate background, border-color {
+                                duration: 180ms;
+                                easing: cubic-bezier(0.33, 1, 0.68, 1);
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                spacing: 10px;
+                                alignment: start;
+                                Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: 10px;
+                                    height: 10px;
+                                    border-radius: 5px;
+                                    background: s.dot-color;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: s.name;
+                                    font-size: 15px;
+                                    font-weight: s.active ? 600 : 500;
+                                    color: s.active ? Theme.text1 : Theme.text2;
+                                    vertical-alignment: center;
+                                    animate color { duration: 180ms; }
+                                }
+                            }
+
+                            y: tile-ta.pressed ? 4px : 3px;
+                            animate y { duration: 150ms; easing: ease-out; }
+                        }
+
+                        tile-ta := TouchArea {
+                            clicked => { root.scene-activated(s.id); }
+                        }
+                    }
+                }
+            }
+
+            // -------- Bottom: BLE + family + music + connection --------
+            Rectangle { height: 16px; background: transparent;
+                Rectangle { x: 0; y: 7px; width: parent.width; height: 1px; background: Theme.separator; }
+            }
+
+            StatusPill {
+                title: "FCM360 BLE";
+                icon: icon-ble;
+                status-text: ble-status-text;
+                online: ble-online;
+                accent: Theme.accent;
+                clicked => { root.open-ble-detail(); }
+            }
+
+            Rectangle { height: 10px; }
+
+            FamilyStrip {
+                members: family;
+                toggle-presence(id) => { root.family-toggle(id); }
+            }
+
+            Rectangle { height: 10px; }
+
+            MusicCard {
+                title: music-title;
+                artist: music-artist;
+                progress: music-progress;
+                playing: music-playing;
+                cover-color: music-cover-color;
+                play-toggle => { root.music-toggle(); }
+            }
+
+            Rectangle { height: 10px; }
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 6px;
+                spacing: 6px;
+                alignment: start;
+                Rectangle {
+                    width: 8px; height: 8px;
+                    border-radius: 4px;
+                    background: online ? Theme.green : Theme.text4;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: online ? "在线" : "离线";
+                    font-size: 13px;
+                    color: Theme.text4;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: 28px; height: 28px;
+                    border-radius: 14px;
+                    background: cam-ta.pressed ? rgba(0,0,0,0.08) : transparent;
+                    animate background { duration: 120ms; }
+                    Text {
+                        text: icon-camera;
+                        font-family: "Material Icons";
+                        font-size: 18px;
+                        color: Theme.text3;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    cam-ta := TouchArea {
+                        clicked => { root.open-camera("living"); }
+                    }
+                }
+                Rectangle {
+                    width: 28px; height: 28px;
+                    border-radius: 14px;
+                    background: hist-ta.pressed ? rgba(0,0,0,0.08) : transparent;
+                    animate background { duration: 120ms; }
+                    Text {
+                        text: icon-history;
+                        font-family: "Material Icons";
+                        font-size: 18px;
+                        color: Theme.text3;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    hist-ta := TouchArea {
+                        clicked => { root.tab-changed("automations"); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Edge swipe handle — present on every non-home tab while the
+    // drawer is closed.  Touch zone is invisible (24px strip on the
+    // left edge); a rightward pan >30px sets sidebar-revealed=true to
+    // summon the drawer.  Tall but excludes top 80 / bottom 80 so the
+    // edit-mode / theme buttons + nav bar don't accidentally pull it.
+    if (!sidebar-revealed && active-tab != "home") : TouchArea {
+        x: 0;
+        y: 80px;
+        width: 24px;
+        height: root.height - 160px;
+        moved => {
+            if (self.pressed && (self.mouse-x - self.pressed-x) > 30px) {
+                root.sidebar-revealed = true;
+            }
+        }
+    }
+
+    // Visible drawer-pull handle — small pill with a chevron pointing
+    // right.  Sits ON TOP of the invisible swipe area above (declared
+    // later → higher z) so taps inside the pill go to the handle's own
+    // TouchArea while pans starting above/below it still hit the swipe
+    // strip.  Disappears as soon as the drawer is open.
+    //
+    // Two reasons for this affordance vs the bare invisible swipe:
+    //   1. Discoverability — users on mqtt/设置 couldn't find the swipe
+    //      gesture and reported "无法呼出".
+    //   2. Touch-only access — a single tap on the pill summons the
+    //      drawer without needing to know the swipe distance.
+    handle-pill := Rectangle {
+        visible: !sidebar-revealed && active-tab != "home";
+        x: 6px;
+        y: (root.height - self.height) / 2;
+        width: 22px;
+        height: 64px;
+        border-radius: 11px;
+        background: handle-pill-ta.pressed
+            ? Theme.accent-soft-2
+            : Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: handle-pill-ta.pressed
+            ? Theme.stroke-active
+            : Theme.glass-stroke-hi;
+        // Slide the pill off-screen as the drawer enters so the two
+        // never visually collide mid-animation.
+        opacity: (!sidebar-revealed && active-tab != "home") ? 1.0 : 0.0;
+        animate background, border-color, opacity {
+            duration: Theme.motion-mid;
+            easing: Theme.standard-ease;
+        }
+        Text {
+            // \u{e5cc} = chevron_right (navigate_next).  Slight x bias
+            // to right-center the glyph inside the narrow pill.
+            text: "\u{e5cc}";
+            font-family: "Material Icons";
+            font-size: 18px;
+            color: handle-pill-ta.pressed ? Theme.accent : Theme.text2;
+            x: (parent.width - self.width) / 2 + 1px;
+            y: (parent.height - self.height) / 2;
+            animate color {
+                duration: Theme.motion-fast;
+                easing: Theme.standard-ease;
+            }
+        }
+        handle-pill-ta := TouchArea {
+            clicked => { root.sidebar-revealed = true; }
+        }
+    }
+
     // ============ BOTTOM NAV BAR (fixed, above content) ============
     BottomNavBar {
         // Full-width nav bar — matches Flutter's Positioned(left:0, right:0)
@@ -1248,7 +1456,13 @@ export component AppWindow inherits Window {
         height: 64px;
         items: bottom-nav-items;
         active-id: active-tab;
-        changed(id) => { root.tab-changed(id); }
+        changed(id) => {
+            // Auto-close the slide-in sidebar on any tab change so the
+            // drawer doesn't linger across navigation.  Home tab ignores
+            // this flag (always-resident), so it's a no-op there.
+            root.sidebar-revealed = false;
+            root.tab-changed(id);
+        }
     }
 
     // ============ OVERLAYS ============

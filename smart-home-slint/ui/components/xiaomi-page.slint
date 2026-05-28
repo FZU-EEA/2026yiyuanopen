@@ -215,41 +215,9 @@ export component XiaomiPage inherits Rectangle {
     VerticalLayout {
         spacing: 14px;
 
-        // ---- Header ----
-        HorizontalLayout {
-            vertical-stretch: 0;
-            spacing: 10px;
-            alignment: start;
-            Text {
-                text: "米家";
-                font-size: 24px;
-                font-weight: 800;
-                color: Theme.text1;
-                vertical-alignment: bottom;
-            }
-            Rectangle { width: 4px; }
-            HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                y: 6px;
-                Rectangle {
-                    width: 8px;
-                    height: 8px;
-                    border-radius: 4px;
-                    background: bridge-online ? Theme.green : Theme.text4;
-                    y: (parent.height - self.height) / 2;
-                }
-                Text {
-                    text: bridge-online
-                        ? (devices.length + " 台设备")
-                        : "网桥离线";
-                    font-size: 13px;
-                    color: Theme.text3;
-                    vertical-alignment: center;
-                }
-            }
-            Rectangle { horizontal-stretch: 1; }
-        }
+        // NOTE: page title ("米家") and bridge-status subtitle moved up
+        // to main.slint's shared 38px header for tab-style consistency.
+        // See mqtt-page.slint for the same refactor rationale.
 
         // ---- Empty state ----
         if (devices.length == 0) : GlassCard {
