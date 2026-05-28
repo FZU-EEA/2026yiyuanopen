@@ -18,7 +18,7 @@ Type=simple
 User=root
 WorkingDirectory=/opt/smart_home_slint
 # linuxkms backend + femtovg renderer for the board.
-Environment=SLINT_BACKEND=linuxkms-femtovg
+Environment=SLINT_BACKEND=linuxkms-skia
 Environment=SLINT_KMS_ROTATION=90
 # Loopback to the local backend.  MQTT_BROKER, XIAOMI_BRIDGE_URL,
 # SENSOR_URL, WIFI_IFACE, BT_SCAN_SECS — all of those used to live
