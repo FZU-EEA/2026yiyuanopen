@@ -2,13 +2,22 @@ import { Theme } from "../theme.slint";
 
 // Dynamic Island-style notification.
 //
-// Hidden entirely when idle. When Rust sets `visible-flag` the black
+// Hidden entirely when idle. When Rust sets `visible-flag` the dark
 // pill springs open from a compact capsule into the full island, and
 // fades out again when the 4 s Rust timer clears the flag. Swipe up
 // on the open island to dismiss it early.
 //
 // This component fills its parent transparently — only the centered
 // `island` pill is drawn, so the surrounding area stays click-through.
+//
+// THEME NOTE: the island stays a *dark* capsule in BOTH day and night
+// modes — that's the core iOS Dynamic Island visual identity.  We just
+// swap the exact dark tone:
+//   • Night: pure OLED #0B0B0F (matches Quiet Console bg1)
+//   • Day:   warm dark #1A1817 (= Daylight Theme.text1 — a coffee
+//            brown-black that reads "intentional" against the
+//            #FAFAF7 warm-white desktop, not the harsh #000 contrast)
+// Subtitle and accent dot follow the same logic.
 export component NotificationBanner inherits Rectangle {
     in property <bool> visible-flag: false;
     in property <string> title;
@@ -27,7 +36,14 @@ export component NotificationBanner inherits Rectangle {
         width: visible-flag ? 372px : 112px;
         height: visible-flag ? 60px : 28px;
         border-radius: self.height / 2;
-        background: #0b0b0c;
+        // Theme-aware dark: OLED black at night, warm coffee-brown
+        // black in day — both contrast strongly against their
+        // respective backdrops without being visually shouty.
+        background: Theme.dark-mode ? #0B0B0F : #1A1817;
+        animate background {
+            duration: Theme.motion-mid;
+            easing: Theme.standard-ease;
+        }
         clip: true;
         // Fully hidden when no notification is up; the small geometry
         // below is just the spring-morph start point.
@@ -66,7 +82,10 @@ export component NotificationBanner inherits Rectangle {
                     text: icon-emoji;
                     font-family: "Material Icons";
                     font-size: 22px;
-                    color: #ffffff;
+                    // Theme.on-accent is white in both modes — accent
+                    // hues (#D97757 / #E5A36B) are mid-tone enough
+                    // that white reads cleanly on either.
+                    color: Theme.on-accent;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -81,13 +100,23 @@ export component NotificationBanner inherits Rectangle {
                     text: title;
                     font-size: 15px;
                     font-weight: 800;
-                    color: #ffffff;
+                    // Always white — sitting on a dark island in both
+                    // modes, white reads crispest.
+                    color: #FFFFFF;
                     overflow: elide;
                 }
                 Text {
                     text: subtitle;
                     font-size: 12px;
-                    color: #9c9ca2;
+                    // Cool gray on OLED black at night (#9C9CA2),
+                    // warm gray on coffee-brown black in day
+                    // (#B5B2AC = Daylight Theme.text4) — matches the
+                    // underlying theme's grayscale temperature.
+                    color: Theme.dark-mode ? #9C9CA2 : #B5B2AC;
+                    animate color {
+                        duration: Theme.motion-mid;
+                        easing: Theme.standard-ease;
+                    }
                     overflow: elide;
                 }
             }
