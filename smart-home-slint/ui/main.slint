@@ -680,7 +680,12 @@ export component AppWindow inherits Window {
             HorizontalLayout {
                 vertical-stretch: 0;
                 height: 56px;
-                cache-rendering-hint: true;
+                // cache-rendering-hint dropped here: this header now
+                // contains the theme-toggle button whose pressed state
+                // animates background + border on every tap, AND the
+                // toggle itself flips Theme.dark-mode which invalidates
+                // every Theme-bound child anyway.  Caching would just
+                // pay the offscreen-FBO cost without amortising.
                 spacing: 14px;
                 alignment: start;
                 Text {
@@ -698,6 +703,48 @@ export component AppWindow inherits Window {
                     vertical-alignment: bottom;
                 }
                 Rectangle { horizontal-stretch: 1; }
+
+                // ============ THEME TOGGLE (sun/moon) ============
+                // 点击切换 Theme.dark-mode 全局；所有引用 Theme.* 颜色的
+                // 属性立刻 re-evaluate，整屏自动跟着重绘。日间显示太阳
+                // (light_mode \u{e518})、夜间显示月亮 (dark_mode \u{e51c})。
+                theme-toggle := Rectangle {
+                    horizontal-stretch: 0;
+                    width: 44px;
+                    height: 44px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 22px;
+                    background: theme-toggle-ta.pressed
+                        ? Theme.accent-soft-2
+                        : Theme.glass-card;
+                    border-width: 1px;
+                    border-color: theme-toggle-ta.pressed
+                        ? Theme.stroke-active
+                        : Theme.glass-stroke;
+                    animate background, border-color {
+                        duration: Theme.press-duration;
+                        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+                    }
+                    Text {
+                        // 当前模式的 icon：暗时月亮、亮时太阳。
+                        // 点击会切换到对面模式。
+                        text: Theme.dark-mode ? "\u{e51c}" : "\u{e518}";
+                        font-family: "Material Icons";
+                        font-size: 22px;
+                        color: Theme.dark-mode ? Theme.accent : Theme.warm;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        animate color {
+                            duration: Theme.motion-mid;
+                            easing: Theme.standard-ease;
+                        }
+                    }
+                    theme-toggle-ta := TouchArea {
+                        clicked => {
+                            Theme.dark-mode = !Theme.dark-mode;
+                        }
+                    }
+                }
             }
 
             // ============ HOME TAB ============

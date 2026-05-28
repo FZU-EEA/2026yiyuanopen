@@ -18,7 +18,7 @@ Type=simple
 User=root
 WorkingDirectory=/opt/smart_home_slint
 # linuxkms backend + femtovg renderer for the board.
-Environment=SLINT_BACKEND=linuxkms-skia
+# SLINT_BACKEND removed — only one backend (linuxkms) and one renderer (skia) compiled in; explicit selection just causes Slint to warn "unrecognized renderer".  Let it auto-pick.
 Environment=SLINT_KMS_ROTATION=90
 # Loopback to the local backend.  MQTT_BROKER, XIAOMI_BRIDGE_URL,
 # SENSOR_URL, WIFI_IFACE, BT_SCAN_SECS — all of those used to live
