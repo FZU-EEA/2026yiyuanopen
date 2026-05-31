@@ -19,9 +19,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .models import (
     ActivityEvent,
+    BluetoothPowerRequest,
     CreateTimerRequest,
     CreateTodoRequest,
     FamilyMember,
+    LampSetBrightnessRequest,
+    LampSetColorRequest,
+    LampSetEffectRequest,
+    LampSetPowerRequest,
     MusicCommandRequest,
     NowPlaying,
     SetAutomationEnabledRequest,
@@ -30,11 +35,23 @@ from .models import (
     SetTodoDoneRequest,
     SetValueRequest,
     Snapshot,
+    StripCmdRequest,
     Telemetry,
     Timer,
     Todo,
+    WifiConnectRequest,
+    WifiRadioRequest,
+    XiaomiActionRequest,
+    XiaomiPropRequest,
 )
 from .state import StateStore
+from .drivers import mqtt_dslamp as dslamp_mod
+from .drivers import xiaomi as xiaomi_mod
+from .drivers import wifi as wifi_mod
+from .drivers import bluetooth as bt_mod
+from .drivers import ec200u_sensor as ec_mod
+from .drivers.bluetooth import BluetoothError
+from .drivers.wifi import WifiError
 
 
 # State persistence path is configurable so tests can use /tmp.
@@ -47,15 +64,43 @@ PERSIST_PATH.parent.mkdir(parents=True, exist_ok=True)
 store = StateStore(PERSIST_PATH)
 store.load()
 
+# ---------------------------------------------------------------------------
+# Phase 8 drivers — owned by this process, each pushes WS frames through
+# the StateStore's broadcast helper so every UI subscriber sees them on
+# the existing /api/ws channel.  Each is request-driven except the MQTT
+# listener and the EC200U poller, which run their own background tasks
+# (started/stopped in `lifespan`).
+# ---------------------------------------------------------------------------
+dslamp = dslamp_mod.driver_from_env()
+xiaomi = xiaomi_mod.XiaomiDriver()
+wifi = wifi_mod.driver_from_env()
+bluetooth = bt_mod.driver_from_env()
+ec200u = ec_mod.driver_from_env()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Start the background telemetry simulator that drifts sensor
     # readings on a tick and broadcasts telemetry_update frames.
     store.start_simulator()
+    # Bring up every Phase 8 driver.  `_broadcast` is a single-underscore
+    # "subclass helper" rather than a strict private — passing it as
+    # the broadcast callback is the cleanest hand-off without duplicating
+    # the subscriber list here.
+    broadcast = store._broadcast  # noqa: SLF001
+    await dslamp.start(broadcast)
+    await xiaomi.start(broadcast)
+    await wifi.start(broadcast)
+    await bluetooth.start(broadcast)
+    await ec200u.start(broadcast)
     try:
         yield
     finally:
+        await ec200u.stop()
+        await bluetooth.stop()
+        await wifi.stop()
+        await xiaomi.stop()
+        await dslamp.stop()
         await store.stop_simulator()
 
 
@@ -230,6 +275,214 @@ async def set_family_presence(member_id: str, body: SetFamilyPresenceRequest) ->
 @app.get("/api/health")
 async def health():
     return {"status": "ok", "revision": store.snapshot().revision}
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: DSLamp (MQTT) endpoints
+# ---------------------------------------------------------------------------
+
+@app.get("/api/lamps")
+async def list_lamps():
+    return {
+        "broker": dslamp.broker,
+        "status": dslamp.status,
+        "lamps": dslamp.lamps(),
+    }
+
+
+@app.post("/api/lamps/{suffix}/power")
+async def lamp_set_power(suffix: str, body: LampSetPowerRequest):
+    await dslamp.set_power(suffix, body.on)
+    return {"ok": True}
+
+
+@app.post("/api/lamps/{suffix}/brightness")
+async def lamp_set_brightness(suffix: str, body: LampSetBrightnessRequest):
+    await dslamp.set_brightness(suffix, body.value)
+    return {"ok": True}
+
+
+@app.post("/api/lamps/{suffix}/color")
+async def lamp_set_color(suffix: str, body: LampSetColorRequest):
+    await dslamp.set_color(suffix, body.rgb)
+    return {"ok": True}
+
+
+@app.post("/api/lamps/{suffix}/effect")
+async def lamp_set_effect(suffix: str, body: LampSetEffectRequest):
+    await dslamp.set_effect(suffix, body.effect)
+    return {"ok": True}
+
+
+@app.post("/api/lamps/{suffix}/strip")
+async def lamp_strip_cmd(suffix: str, body: StripCmdRequest):
+    """Send a per-strip command. Only the fields that are set apply."""
+    if body.power is not None:
+        await dslamp.set_strip_power(suffix, body.strip, body.power)
+    if body.brightness is not None:
+        await dslamp.set_strip_brightness(suffix, body.strip, body.brightness)
+    if body.rgb is not None:
+        await dslamp.set_strip_color(suffix, body.strip, body.rgb)
+    if body.effect is not None:
+        await dslamp.set_strip_effect(suffix, body.strip, body.effect)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: Xiaomi (米家 / MIoT) endpoints
+# ---------------------------------------------------------------------------
+
+@app.get("/api/xiaomi/devices")
+async def xiaomi_list():
+    return {"devices": xiaomi.list_devices()}
+
+
+@app.get("/api/xiaomi/{did}/{prop}")
+async def xiaomi_get(did: str, prop: str):
+    if did not in {d["did"] for d in xiaomi.list_devices()}:
+        raise HTTPException(status_code=404, detail=f"unknown xiaomi {did}")
+    return {"result": xiaomi.get_prop(did, prop)}
+
+
+@app.post("/api/xiaomi/{did}/prop")
+async def xiaomi_set(did: str, body: XiaomiPropRequest):
+    ok = await xiaomi.set_prop(did, body.prop, body.value)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"unknown xiaomi {did}")
+    return {"ok": True}
+
+
+@app.post("/api/xiaomi/{did}/action")
+async def xiaomi_action(did: str, body: XiaomiActionRequest):
+    ok = await xiaomi.action(did, body.action)
+    if not ok:
+        raise HTTPException(status_code=400, detail=f"unknown xiaomi/action")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: WiFi endpoints
+# ---------------------------------------------------------------------------
+
+@app.get("/api/wifi/status")
+async def wifi_status():
+    try:
+        return await wifi.status()
+    except WifiError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/wifi/scan")
+async def wifi_scan():
+    try:
+        return {"networks": await wifi.scan()}
+    except WifiError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/wifi/connect")
+async def wifi_connect(body: WifiConnectRequest):
+    try:
+        await wifi.connect(body.ssid, body.password)
+    except WifiError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"ok": True}
+
+
+@app.post("/api/wifi/disconnect")
+async def wifi_disconnect():
+    try:
+        await wifi.disconnect()
+    except WifiError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"ok": True}
+
+
+@app.post("/api/wifi/radio")
+async def wifi_radio(body: WifiRadioRequest):
+    try:
+        await wifi.set_radio(body.on)
+    except WifiError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: Bluetooth endpoints
+# ---------------------------------------------------------------------------
+
+@app.get("/api/bluetooth/status")
+async def bt_status():
+    try:
+        return await bluetooth.status()
+    except BluetoothError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/bluetooth/scan")
+async def bt_scan():
+    try:
+        return {"devices": await bluetooth.scan()}
+    except BluetoothError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/bluetooth/paired")
+async def bt_paired():
+    try:
+        return {"devices": await bluetooth.paired()}
+    except BluetoothError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/bluetooth/power")
+async def bt_set_power(body: BluetoothPowerRequest):
+    try:
+        await bluetooth.set_power(body.on)
+    except BluetoothError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"ok": True}
+
+
+@app.post("/api/bluetooth/{mac}/pair")
+async def bt_pair(mac: str):
+    try:
+        await bluetooth.pair(mac)
+    except BluetoothError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"ok": True}
+
+
+@app.post("/api/bluetooth/{mac}/connect")
+async def bt_connect(mac: str):
+    try:
+        await bluetooth.connect(mac)
+    except BluetoothError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"ok": True}
+
+
+@app.post("/api/bluetooth/{mac}/disconnect")
+async def bt_disconnect(mac: str):
+    try:
+        await bluetooth.disconnect(mac)
+    except BluetoothError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: EC200U cloud sensor endpoints (UI now reads this from us
+# instead of polling the cloud directly).
+# ---------------------------------------------------------------------------
+
+@app.get("/api/sensor/ec200u")
+async def sensor_ec200u():
+    return {
+        "has_data": ec200u.has_data(),
+        "latest": ec200u.latest_metrics(),
+        "asr": ec200u.asr_text(),
+    }
 
 
 # ---------------------------------------------------------------------------

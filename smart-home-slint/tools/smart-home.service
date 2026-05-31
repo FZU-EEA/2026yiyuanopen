@@ -1,8 +1,15 @@
 [Unit]
 Description=Smart Home Slint UI
 Documentation=file:///opt/smart_home_slint/
-After=network-online.target cam-mjpeg.service
-Wants=network-online.target
+# Phase 8 — UI talks to ONLY the local FastAPI backend on :8765 (which
+# in turn owns mosquitto, NetworkManager, BlueZ, MIoT, the EC200U
+# poller).  We just need the backend up before the UI launches.
+#
+# Deploy NOTE: also copy tools/mali-perf.conf to /etc/tmpfiles.d/ —
+# Mali G52 simple_ondemand governor underclocks under femtovg's GLES
+# load and drops fps from 64 → ~50.  The tmpfile pin runs at boot.
+After=network-online.target cam-mjpeg.service smart-home-backend.service systemd-tmpfiles-setup.service
+Wants=network-online.target smart-home-backend.service
 # GT911 polling service conflicts with Slint's direct input reading.
 Conflicts=gt911-touch.service
 
@@ -10,10 +17,14 @@ Conflicts=gt911-touch.service
 Type=simple
 User=root
 WorkingDirectory=/opt/smart_home_slint
-Environment=SLINT_BACKEND=linuxkms-noseat
+# linuxkms backend + femtovg renderer for the board.
+Environment=SLINT_BACKEND=linuxkms-femtovg
 Environment=SLINT_KMS_ROTATION=90
-Environment=BACKEND_URL=http://192.168.6.187:8765
-Environment=SENSOR_URL=http://106.126.2.127:5000
+# Loopback to the local backend.  MQTT_BROKER, XIAOMI_BRIDGE_URL,
+# SENSOR_URL, WIFI_IFACE, BT_SCAN_SECS — all of those used to live
+# here and are NOW consumed by the Python backend (see
+# smart-home-backend.service).  Do NOT add them back to this unit.
+Environment=BACKEND_URL=http://127.0.0.1:8765
 Environment=IDLE_SECS=60
 Environment=CAM_URL=http://127.0.0.1:8090/stream
 ExecStart=/opt/smart_home_slint/smart_home

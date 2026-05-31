@@ -57,6 +57,16 @@ export global Theme {
     out property <duration> motion-fast: 200ms;
     out property <duration> motion-mid:  350ms;
     out property <duration> motion-slow: 500ms;
+    // Press-feedback timing — short snap with subtle overshoot for the
+    // "rubbery" tactile feel.  Same easing as the toggle thumb.
+    out property <duration> press-duration: 220ms;
+    // Tab cross-fade — bigger than motion-fast because the page swap
+    // covers more screen area; ease-out so content settles softly.
+    out property <duration> tab-fade-duration: 260ms;
+    // (A continuous animation-tick-driven `pulse-period` lived here
+    // briefly; removed because it forced lazy-mode to redraw at full
+    // vsync on any device-card with is-on=true.  Static halo + toggle
+    // transition gives the visual cue without the power cost.)
 
     // Font
     out property <length> text-xs: 10px;

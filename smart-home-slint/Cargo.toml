@@ -5,15 +5,20 @@ edition = "2021"
 description = "Slint port of the QSM368ZP smart home Flutter UI"
 
 [dependencies]
+# Base Slint features common to every platform.  Platform-specific
+# backend + renderer features are added in the [target.*] sections
+# below so the same Cargo.toml builds both the RK3568 board
+# (linuxkms + femtovg, no X11/Wayland → no fontconfig drag-in) and a
+# Windows dev host (winit + software renderer).
 slint = { version = "1.8", default-features = false, features = [
-  "backend-linuxkms-noseat",  # DRM+KMS for flutter-pi replacement on board
-  "backend-winit",            # desktop dev
-  "renderer-femtovg",         # OpenGL ES 2.0, ideal for Mali G52
   "std",
   "compat-1-2",
 ] }
 anyhow = "1"
-tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "process"] }
+# Phase 8 dropped the `process` feature — nmcli / bluetoothctl
+# subprocesses moved to the Python backend.  `io-util` is no longer
+# strictly required either but kept until cargo unused-deps confirms.
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -27,11 +32,47 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # bytes crate is already an indirect dep via reqwest; used explicitly
 # in the MJPEG parser to slice frame chunks without extra copies.
 bytes = "1"
-# MQTT client for the DSLamp / "MQTT" tab (Team 4). Pure-Rust, tokio-
-# native async client; no C deps, integrates with the existing
-# multi-thread tokio runtime. `url` feature is NOT needed — we build
-# MqttOptions directly from host:port.
-rumqttc = "0.24"
+# Phase 8 dropped rumqttc — the DSLamp MQTT client now lives in the
+# Python backend (drivers/mqtt_dslamp.py).  The Rust UI talks to
+# /api/lamps over REST + receives lamps_update frames on /api/ws.
+
+# ---- Platform-specific Slint backend + renderer ----
+# Cargo unions features across these and the base [dependencies] entry.
+#
+# RK3568 board (Linux/aarch64 — both this build server and the device
+# are Linux): DRM+KMS direct rendering via the Mali G52 GPU.
+#
+# Renderer choice (2026-05-28): renderer-skia, not renderer-femtovg.
+# femtovg is a GLES-2.0-era design that does ALL path tessellation +
+# text shaping on the CPU and only uses the GPU for the final raster
+# pass — burn-in showed the main thread saturating at 39% CPU
+# (Mali G52 only ~10% busy) and dropping frames during home-page
+# bursts.  Mali G52 actually exposes GLES 3.2 (libmali strings confirm
+# `OpenGL ES 3.2`), so we can use Skia, which on GLES 3 does path
+# rendering via stencil-and-cover — tessellation moves onto the GPU
+# and CPU just records draw commands.  Cost: bigger binary (~+10 MB),
+# slower first build, extra C/C++ build deps (clang, llvm, python3,
+# ninja).  Worth it on this hardware.
+#
+# Runtime backend stays the same: SLINT_BACKEND=linuxkms-femtovg is
+# the env var name we kept in smart-home.service, but at this point
+# "femtovg" in the env value is just a historical label — the actual
+# renderer is selected at build time by the feature below.  Slint
+# will warn if the name doesn't match an available renderer; safe to
+# update to SLINT_BACKEND=linuxkms-skia at deploy time.
+[target.'cfg(unix)'.dependencies]
+slint = { version = "1.8", default-features = false, features = [
+  "backend-linuxkms-noseat",
+  "renderer-skia",
+] }
+
+# Windows dev host: no GPU OpenGL in a remote-desktop session, so use
+# the CPU software renderer with the winit backend.
+[target.'cfg(windows)'.dependencies]
+slint = { version = "1.8", default-features = false, features = [
+  "backend-winit",
+  "renderer-software",
+] }
 
 [build-dependencies]
 slint-build = "1.8"

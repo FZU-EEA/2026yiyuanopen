@@ -4,7 +4,7 @@ Kept deliberately small and JSON-friendly so the Flutter client can
 deserialize them into Dart classes one-to-one.
 """
 from __future__ import annotations
-from typing import List, Literal, Optional
+from typing import Any, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -298,6 +298,58 @@ class SetTodoDoneRequest(BaseModel):
 
 class SetFamilyPresenceRequest(BaseModel):
     present: bool
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: DSLamp / Xiaomi / WiFi / Bluetooth request bodies
+# ---------------------------------------------------------------------------
+
+class LampSetPowerRequest(BaseModel):
+    on: bool
+
+
+class LampSetBrightnessRequest(BaseModel):
+    value: float  # 0.0..=1.0
+
+
+class LampSetColorRequest(BaseModel):
+    rgb: list[int]  # exactly 3 ints, 0..=255
+
+
+class LampSetEffectRequest(BaseModel):
+    effect: str  # static | rainbow_cycle | rainbow_chase | breath | off
+
+
+class StripCmdRequest(BaseModel):
+    """Per-strip command. `strip` is the 0..=4 strip index. Fields are
+    optional — only the set ones apply, matching the wire protocol."""
+    strip: int
+    power: Optional[bool] = None
+    brightness: Optional[float] = None
+    rgb: Optional[list[int]] = None
+    effect: Optional[str] = None
+
+
+class XiaomiPropRequest(BaseModel):
+    prop: str
+    value: Optional[Any] = None
+
+
+class XiaomiActionRequest(BaseModel):
+    action: str  # key_up / key_down / ... see drivers.xiaomi.REMOTE_KEYS
+
+
+class WifiConnectRequest(BaseModel):
+    ssid: str
+    password: str = ""   # empty for open networks
+
+
+class WifiRadioRequest(BaseModel):
+    on: bool
+
+
+class BluetoothPowerRequest(BaseModel):
+    on: bool
 
 
 # ---------------------------------------------------------------------------
