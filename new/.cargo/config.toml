@@ -1,0 +1,42 @@
+[target.aarch64-unknown-linux-gnu]
+linker = "aarch64-linux-gnu-gcc"
+ar = "aarch64-linux-gnu-ar"
+rustflags = [
+  # Link against Ubuntu 22.04 arm64 sysroot so binary runs on board (glibc 2.35)
+  "-C", "link-arg=--sysroot=/opt/sysroot-jammy-arm64",
+  # mold doesn't walk sysroot like bfd — point it explicitly at arm64 libs
+  "-C", "link-arg=-L/opt/sysroot-jammy-arm64/usr/lib/aarch64-linux-gnu",
+  "-C", "link-arg=-L/opt/sysroot-jammy-arm64/lib/aarch64-linux-gnu",
+  "-C", "link-arg=-Wl,-rpath-link=/opt/sysroot-jammy-arm64/lib/aarch64-linux-gnu",
+  "-C", "link-arg=-Wl,-rpath-link=/opt/sysroot-jammy-arm64/usr/lib/aarch64-linux-gnu",
+  "-C", "link-arg=-B/usr/libexec/mold",
+]
+
+# x86_64 host uses mold for fast dev builds
+[target.x86_64-unknown-linux-gnu]
+rustflags = [ "-C", "link-arg=-fuse-ld=mold" ]
+
+[build]
+jobs = 40
+
+# Use sccache if available to cache compilations across builds
+# rustc-wrapper = "sccache"
+
+[env]
+CC_aarch64_unknown_linux_gnu = "aarch64-linux-gnu-gcc"
+CXX_aarch64_unknown_linux_gnu = "aarch64-linux-gnu-g++"
+AR_aarch64_unknown_linux_gnu = "aarch64-linux-gnu-ar"
+# Tell build scripts to compile C code against the Jammy sysroot too
+CFLAGS_aarch64_unknown_linux_gnu = "--sysroot=/opt/sysroot-jammy-arm64"
+CXXFLAGS_aarch64_unknown_linux_gnu = "--sysroot=/opt/sysroot-jammy-arm64"
+PKG_CONFIG_ALLOW_CROSS = "1"
+# pkg-config vars MUST be target-suffixed. The non-suffixed
+# PKG_CONFIG_SYSROOT_DIR / PKG_CONFIG_LIBDIR also apply to the HOST
+# (x86_64) build — that made native deps (fontconfig/drm/gbm/...)
+# resolve to the aarch64 sysroot, so the desktop link pulled in
+# /opt/sysroot-jammy-arm64/.../libc.so.6 (ARM64) and failed. The
+# `_aarch64_unknown_linux_gnu` suffix scopes these to the cross
+# target only; the pkg-config crate honours the suffixed form.
+PKG_CONFIG_SYSROOT_DIR_aarch64_unknown_linux_gnu = "/opt/sysroot-jammy-arm64"
+PKG_CONFIG_PATH_aarch64_unknown_linux_gnu = "/opt/sysroot-jammy-arm64/usr/lib/aarch64-linux-gnu/pkgconfig:/opt/sysroot-jammy-arm64/usr/share/pkgconfig"
+PKG_CONFIG_LIBDIR_aarch64_unknown_linux_gnu = "/opt/sysroot-jammy-arm64/usr/lib/aarch64-linux-gnu/pkgconfig:/opt/sysroot-jammy-arm64/usr/share/pkgconfig"

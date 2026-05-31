@@ -17,6 +17,15 @@ Environment=GDK_SCALE=1
 Environment=GDK_DPI_SCALE=1
 Environment=QT_AUTO_SCREEN_SCALE_FACTOR=0
 Environment=QT_SCALE_FACTOR=1
+# Phase 9 — smart-home gateway link. GATEWAY_URL points at the qsm368zp
+# backend (FastAPI bound on 0.0.0.0:8765 with Bearer-token gate). The
+# matching AR_TOKEN lives in the EnvironmentFile below, kept out of
+# this unit so it can be regenerated on the gateway without re-flashing
+# the eyewear's service. Leading dash on EnvironmentFile makes the file
+# optional — first-boot deploys still come up; they just won't connect
+# to the gateway until the token file is provisioned.
+Environment=GATEWAY_URL=http://192.168.3.200:8765
+EnvironmentFile=-/etc/ar-hud/env
 ExecStart=/usr/local/bin/ar-hud --demo
 # /usr/local/bin/ar-hud-fullscreen is a tiny wmctrl/xdotool helper that
 # moves the winit window to fullscreen on DP-1 after it appears. It's

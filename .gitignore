@@ -2,3 +2,42 @@ app/build/
 .gradle/
 *.hprof
 .omc/
+
+# Rust build artifacts (sub-crates: ar-hud-slint, ar-mode-switcher, smart_home_slint_a7z, new)
+**/target/
+**/Cargo.lock.bak
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Vendored JDK (700+MB; re-download via AR_linux_a7z/tools/build_jinjing_mbtiles.ps1)
+AR_linux_a7z/tools/jdk21/
+AR_linux_a7z/tools/jdk21.zip
+
+# OSM pipeline intermediates (regeneratable)
+AR_linux_a7z/tools/planetiler.jar
+AR_linux_a7z/tools/*.osm.pbf
+AR_linux_a7z/tools/data/
+AR_linux_a7z/tools/tile-samples/
+
+# Debug debris from bring-up
+AR_linux_a7z/tools/intercept*.log
+AR_linux_a7z/tools/recover.log
+AR_linux_a7z/tools/recover.err
+AR_linux_a7z/tools/boot*.log
+AR_linux_a7z/tools/boot*.txt
+AR_linux_a7z/_bsp/kernel-archive/
+
+# Gateway Bearer-token mirror — canonical copy is on the gateway at
+# /etc/smart-home-backend.env (chmod 600); local cache is for deploy
+# scripts only and MUST stay out of git.
+**/.ar_token
+
+# Editor / OS noise
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

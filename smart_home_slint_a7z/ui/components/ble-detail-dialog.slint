@@ -1,0 +1,276 @@
+import { Theme } from "../theme.slint";
+
+// Single entry in the BLE message history list.
+export struct BleMessageData {
+    direction: string,     // "rx" | "tx"
+    data: string,          // hex or ASCII
+    time-label: string,    // HH:MM:SS
+}
+
+// BLE bridge inspector dialog. Mirrors Flutter _BleDetailDialog.
+export component BleDetailDialog inherits Rectangle {
+    in property <bool> show-flag: false;
+    in property <bool> connected: false;
+    in property <int> rx-count: 0;
+    in property <int> tx-count: 0;
+    in property <string> last-rx-hex: "";
+    in property <[BleMessageData]> messages: [];
+
+    callback closed();
+    callback send(string /*raw command*/);
+
+    in-out property <string> cmd: "";
+
+    // Mount animation — scrim fade + card rise-in.
+    property <float> mount-t: 0;
+    init => { mount-t = 1; }
+    animate mount-t { duration: 240ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+    visible: show-flag;
+    background: rgba(0,0,0,0.5);
+    opacity: mount-t;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.closed(); }
+    }
+
+    card := Rectangle {
+        width: 560px;
+        height: min(640px, parent.height - 40px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (1 - mount-t) * 16px;
+        opacity: mount-t;
+
+        TouchArea { }
+
+        // Card body is static except for the message list + rx counters.
+        // We cache here and rely on the counter text bindings to
+        // invalidate only their own regions.
+        cache-rendering-hint: true;
+        border-radius: Theme.r-xl;
+        background: Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: connected
+            ? Theme.stroke-active
+            : Theme.glass-stroke-hi;
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+
+            // Header
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    background: (connected ? Theme.accent : Theme.text4)
+                        .with-alpha(0.22);
+                    Text {
+                        text: "📡";
+                        font-size: 20px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: "FCM360-SH";
+                        font-size: 19px;
+                        font-weight: 800;
+                        color: Theme.text1;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 4px;
+                            background: connected ? Theme.green : Theme.text4;
+                        }
+                        Text {
+                            text: connected ? "BLE 已连接" : "离线 · 自动重连中";
+                            font-size: 12px;
+                            color: connected ? Theme.text3 : Theme.warm;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: "RX:" + rx-count + "  TX:" + tx-count;
+                            font-size: 11px;
+                            color: Theme.text4;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    y: 4px;
+                    border-radius: 18px;
+                    background: close-ta.pressed
+                        ? rgba(0,0,0,0.10)
+                        : rgba(0,0,0,0.05);
+                    animate background { duration: 150ms; }
+                    Text {
+                        text: "×";
+                        font-size: 20px;
+                        color: Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    close-ta := TouchArea { clicked => { root.closed(); } }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.glass-stroke; }
+
+            Text {
+                text: "消息记录";
+                font-size: 12.5px;
+                font-weight: 700;
+                color: Theme.text2;
+            }
+
+            // Message history (scrollable).
+            Flickable {
+                horizontal-stretch: 1;
+                vertical-stretch: 1;
+                viewport-height: msg-col.preferred-height;
+                msg-col := VerticalLayout {
+                    spacing: 4px;
+                    if (messages.length == 0) : Rectangle {
+                        height: 60px;
+                        Text {
+                            text: "暂无消息";
+                            font-size: 12px;
+                            color: Theme.text4;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    for m[i] in messages : Rectangle {
+                        height: 32px;
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            spacing: 10px;
+                            alignment: start;
+                            Text {
+                                text: m.direction == "tx" ? "↑" : "↓";
+                                font-size: 14px;
+                                color: m.direction == "tx"
+                                    ? Theme.warm
+                                    : Theme.accent;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: m.data;
+                                horizontal-stretch: 1;
+                                font-size: 12px;
+                                font-family: "monospace";
+                                color: Theme.text1;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: m.time-label;
+                                font-size: 10px;
+                                color: Theme.text4;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.glass-stroke; }
+
+            // Command input row
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 44px;
+                    border-radius: 12px;
+                    background: rgba(0,0,0,0.05);
+                    border-width: 1px;
+                    border-color: input-ti.has-focus
+                        ? Theme.stroke-active
+                        : Theme.separator;
+                    animate border-color { duration: Theme.motion-fast; }
+
+                    // Placeholder shown while empty.
+                    if (cmd == "") : Text {
+                        x: 14px;
+                        text: connected
+                            ? "输入命令发送到 FCM360..."
+                            : "BLE 未连接";
+                        font-size: 13px;
+                        color: Theme.text4;
+                        vertical-alignment: center;
+                    }
+
+                    input-ti := TextInput {
+                        x: 14px;
+                        width: parent.width - 28px;
+                        height: parent.height;
+                        text <=> cmd;
+                        font-size: 13px;
+                        color: Theme.text1;
+                        vertical-alignment: center;
+                        single-line: true;
+                        read-only: !connected;
+                        accepted => {
+                            if (connected && cmd != "") {
+                                root.send(cmd);
+                                cmd = "";
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 96px;
+                    height: 44px;
+                    border-radius: 12px;
+                    background: connected ? Theme.accent : Theme.text4;
+                    opacity: send-ta.pressed ? 0.85 : 1.0;
+                    animate opacity { duration: 120ms; }
+                    Text {
+                        text: "发送";
+                        font-size: 13px;
+                        font-weight: 700;
+                        color: white;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    send-ta := TouchArea {
+                        clicked => {
+                            if (connected && cmd != "") {
+                                root.send(cmd);
+                                cmd = "";
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Last-RX quick info (Flutter shows last_data at top too).
+            if (last-rx-hex != "") : Text {
+                text: "最近接收：" + last-rx-hex;
+                font-size: 10.5px;
+                font-family: "monospace";
+                color: Theme.text3;
+                overflow: elide;
+            }
+        }
+    }
+}

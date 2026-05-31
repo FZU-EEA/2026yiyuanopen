@@ -1,0 +1,28 @@
+[package]
+name = "ar-mode-switcher"
+version = "0.1.0"
+edition = "2021"
+description = "Radxa A7Z BLE-driven mode switcher: arbitrates ar-hud.service vs smart-home.service based on which peripheral (200helmet / qsm368_home) is advertising"
+
+[[bin]]
+name = "ar-mode-switcher"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# BlueZ via pure-Rust zbus — same feature shape as ar-hud-slint so the
+# arm64 sysroot build doesn't need libdbus-1-dev / libbluetooth-dev.
+bluer = { version = "0.17", default-features = false, features = ["bluetoothd"] }
+
+# rt + macros for #[tokio::main], time for sleeps, sync for cancel
+# notifications, process for systemctl invocation, signal for SIGTERM trap.
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "time", "sync", "process", "signal"] }
+futures = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = false
+strip = true

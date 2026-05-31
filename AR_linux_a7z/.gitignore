@@ -21,3 +21,6 @@ _bsp/kernel-archive/
 # Python cache
 __pycache__/
 *.pyc
+
+# Gateway token cache (regenerable on the board)
+.ar_token

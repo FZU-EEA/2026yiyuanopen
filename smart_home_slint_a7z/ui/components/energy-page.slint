@@ -1,0 +1,318 @@
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+import { PowerCurve } from "power-curve.slint";
+import { RoomBar } from "room-bar.slint";
+import { DeviceUsageRow } from "device-usage-row.slint";
+
+export struct RoomBarData {
+    name: string,
+    power-text: string,
+    ratio: float,
+}
+
+export struct DeviceUsageData {
+    name: string,
+    icon: string,
+    time-text: string,
+    share: float,
+}
+
+// Full energy tab: hero strip + 24h power-curve + room breakdown + top5.
+// Static chrome (titles, frames) is cached. Dynamic pieces (curve path,
+// bar ratios, usage list) are left uncached so they pick up updates.
+export component EnergyPage inherits Rectangle {
+    // Hero metrics.
+    in property <string> today-kwh-text: "—";
+    in property <string> today-yuan-text: "—";
+    in property <string> today-co2-text: "—";
+    in property <string> total-power-text: "—";
+
+    // 24h curve.
+    in property <string> power-curve-commands;
+    in property <string> power-curve-max-label;
+    in property <string> power-curve-mid-label;
+    in property <string> power-curve-low-label;
+    in property <string> power-curve-x-first;
+    in property <string> power-curve-x-mid;
+    in property <string> power-curve-x-last;
+    in property <bool> power-curve-has-data: false;
+
+    // Room breakdown.
+    in property <[RoomBarData]> room-bars: [];
+
+    // Top 5 device usage.
+    in property <[DeviceUsageData]> top-usage: [];
+
+    // Scrollable container — the energy page's content (hero strip 118 +
+    // 24h curve min 272 + top-5 list min 360 + spacings ≈ 780+) overflows
+    // a 600px viewport. Without a Flickable the bottom of the top-5 card
+    // was being pushed past the main-col bottom and collided visually
+    // with the floating bottom-nav bar ("今日使用时长 TOP 5" overlap).
+    energy-flick := Flickable {
+        viewport-width: energy-flick.width;
+        viewport-height: energy-content.preferred-height;
+
+        energy-content := VerticalLayout {
+            spacing: 14px;
+
+        // Hero strip — 3 metric cards. Static frame/labels cached;
+        // the numeric text re-renders on state push but is tiny text
+        // invalidation.
+        Rectangle {
+            cache-rendering-hint: true;
+            height: 118px;
+            HorizontalLayout {
+                spacing: 12px;
+                // Realtime total power.
+                GlassCard {
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        padding: 18px;
+                        spacing: 14px;
+                        alignment: start;
+                        Rectangle {
+                            width: 52px;
+                            height: 52px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 16px;
+                            background: Theme.purple.with-alpha(0.18);
+                            Text {
+                                text: "⚡";
+                                font-size: 26px;
+                                color: Theme.purple;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: "全屋实时功耗";
+                                font-size: 11.5px;
+                                color: Theme.text3;
+                            }
+                            Text {
+                                text: total-power-text;
+                                font-size: 24px;
+                                font-weight: 800;
+                                color: Theme.text1;
+                            }
+                            Text {
+                                text: "累计 " + today-kwh-text;
+                                font-size: 11px;
+                                color: Theme.text4;
+                            }
+                        }
+                    }
+                }
+                // Today cost.
+                GlassCard {
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        padding: 18px;
+                        spacing: 14px;
+                        alignment: start;
+                        Rectangle {
+                            width: 52px;
+                            height: 52px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 16px;
+                            background: Theme.warm.with-alpha(0.18);
+                            Text {
+                                text: "💴";
+                                font-size: 24px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: "今日电费";
+                                font-size: 11.5px;
+                                color: Theme.text3;
+                            }
+                            Text {
+                                text: today-yuan-text;
+                                font-size: 24px;
+                                font-weight: 800;
+                                color: Theme.text1;
+                            }
+                            Text {
+                                text: "居民阶梯电价估算";
+                                font-size: 11px;
+                                color: Theme.text4;
+                            }
+                        }
+                    }
+                }
+                // CO2.
+                GlassCard {
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        padding: 18px;
+                        spacing: 14px;
+                        alignment: start;
+                        Rectangle {
+                            width: 52px;
+                            height: 52px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 16px;
+                            background: Theme.green.with-alpha(0.18);
+                            Text {
+                                text: "🌱";
+                                font-size: 24px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: "碳排放估算";
+                                font-size: 11.5px;
+                                color: Theme.text3;
+                            }
+                            Text {
+                                text: today-co2-text;
+                                font-size: 24px;
+                                font-weight: 800;
+                                color: Theme.text1;
+                            }
+                            Text {
+                                text: "系数 0.5366 kg/kWh";
+                                font-size: 11px;
+                                color: Theme.text4;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Middle row: 24h curve (left, ~60%) + room breakdown (right, ~40%).
+        HorizontalLayout {
+            spacing: 12px;
+            vertical-stretch: 1;
+            GlassCard {
+                horizontal-stretch: 6;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
+                    // Static header — cache.
+                    Rectangle {
+                        cache-rendering-hint: true;
+                        height: 28px;
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 10px;
+                            Text {
+                                text: "24 小时功耗趋势";
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: Theme.text1;
+                            }
+                            Text {
+                                text: "10 分钟采样 · 全屋合计";
+                                font-size: 11px;
+                                color: Theme.text4;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    PowerCurve {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        commands: power-curve-commands;
+                        y-label-max: power-curve-max-label;
+                        y-label-mid: power-curve-mid-label;
+                        y-label-low: power-curve-low-label;
+                        x-label-first: power-curve-x-first;
+                        x-label-mid: power-curve-x-mid;
+                        x-label-last: power-curve-x-last;
+                        has-data: power-curve-has-data;
+                    }
+                }
+            }
+            GlassCard {
+                horizontal-stretch: 4;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
+                    Rectangle {
+                        cache-rendering-hint: true;
+                        height: 28px;
+                        Text {
+                            text: "各房间功耗";
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: Theme.text1;
+                            vertical-alignment: center;
+                        }
+                    }
+                    for r[i] in room-bars : RoomBar {
+                        name: r.name;
+                        power-text: r.power-text;
+                        ratio: r.ratio;
+                        accent: Theme.purple;
+                    }
+                    if (room-bars.length == 0) : Rectangle {
+                        height: 60px;
+                        Text {
+                            text: "暂无数据";
+                            font-size: 12px;
+                            color: Theme.text4;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Top 5 device usage.
+        GlassCard {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                Rectangle {
+                    cache-rendering-hint: true;
+                    height: 28px;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 10px;
+                        Text {
+                            text: "今日使用时长 TOP 5";
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: Theme.text1;
+                        }
+                    }
+                }
+                for d[i] in top-usage : DeviceUsageRow {
+                    name: d.name;
+                    icon: d.icon;
+                    time-text: d.time-text;
+                    share: d.share;
+                }
+                if (top-usage.length == 0) : Rectangle {
+                    height: 60px;
+                    Text {
+                        text: "暂无设备使用记录";
+                        font-size: 12px;
+                        color: Theme.text4;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        }
+    }
+}

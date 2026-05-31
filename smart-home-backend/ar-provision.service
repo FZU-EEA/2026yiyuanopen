@@ -1,0 +1,22 @@
+[Unit]
+Description=AR glasses BLE provision / heartbeat side-channel
+Documentation=file:///opt/ar-provision/bringup.sh
+After=bluetooth.service network-online.target
+Requires=bluetooth.service
+# Don't fight the main backend over BlueZ — wait until BlueZ has
+# initialised the adapter before we start poking hciconfig.
+
+[Service]
+Type=simple
+User=root
+ExecStart=/opt/ar-provision/bringup.sh
+# Allow ~3 s for the heartbeat sleep to break out cleanly on stop.
+KillSignal=SIGTERM
+TimeoutStopSec=5
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/var/log/ar-provision.log
+StandardError=append:/var/log/ar-provision.log
+
+[Install]
+WantedBy=multi-user.target

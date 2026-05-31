@@ -1,0 +1,64 @@
+import { Theme } from "../theme.slint";
+
+// Single row in the activity timeline. Category maps to a color;
+// icon comes from the backend ActivityEntry.icon string (light, ac,
+// scene, auto, info, power, etc.).
+export component ActivityRow inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> relative-time;
+    in property <string> icon-emoji;
+    in property <color> accent;
+
+    height: 56px;
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+        alignment: start;
+
+        // Category icon chip
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 10px;
+            background: accent.with-alpha(0.18);
+            Text {
+                text: icon-emoji;
+                font-family: "Material Icons";
+                font-size: 18px;
+                color: accent;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+            Text {
+                text: title;
+                font-size: 13.5px;
+                font-weight: 600;
+                color: Theme.text1;
+                overflow: elide;
+            }
+            Text {
+                text: subtitle;
+                font-size: 11.5px;
+                color: Theme.text3;
+                overflow: elide;
+            }
+        }
+
+        // Relative time ("2 分钟前")
+        Text {
+            text: relative-time;
+            font-size: 10.5px;
+            color: Theme.text4;
+            vertical-alignment: center;
+        }
+    }
+}

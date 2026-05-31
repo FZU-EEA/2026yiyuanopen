@@ -8,12 +8,17 @@
 //! and pushes HudData into the window properties via Weak upgrade.
 
 mod ble;
+mod ctl_bridge;
+mod ctl_input;
 mod data;
 #[allow(dead_code)] // legacy --demo fallback for headless smoke tests
 mod demo;
+mod gateway_client;
+mod gateway_data;
 mod gps_sim;
 mod mbtiles_map;
 mod projection;
+mod wifi_provision;
 
 slint::include_modules!();
 
@@ -70,12 +75,92 @@ fn main() -> anyhow::Result<()> {
         ble::run(tx);
     }
 
+    // Phase 9 — optional smart-home gateway link. Enabled when
+    // GATEWAY_URL is set (e.g. http://192.168.3.200:8765); GATEWAY_TOKEN
+    // is forwarded as Bearer (HTTP) / ?token= (WS). With no GATEWAY_URL
+    // the eyewear keeps running as a pure bike HUD, so this layer is
+    // strictly additive and cannot break existing deploys.
+    let (gw_tx, gw_rx) = mpsc::channel::<gateway_data::GatewayMsg>();
+    let (ctl_tx, ctl_rx) = mpsc::channel::<gateway_data::CtlCmd>();
+    // Stage 4 — BLE side-channel scanner. The scanner is fire-and-forget
+    // (single 30 s scan at startup); we keep the rx end to ingest the
+    // final BleProvState into the UI and stop polling after.
+    let (ble_tx, ble_rx) = mpsc::channel::<wifi_provision::BleProvState>();
+    match read_gateway_config() {
+        Some(cfg) => {
+            info!(
+                url = %cfg.base_url,
+                has_token = !cfg.token.is_empty(),
+                "gateway client enabled"
+            );
+            gateway_client::spawn(cfg.clone(), gw_tx);
+            ctl_bridge::spawn(cfg.clone(), ctl_rx);
+            // Stage 4 — BLE provision scanner; runs once for SCAN_WINDOW
+            // (30 s) then the thread exits and the adapter is free for
+            // ble.rs to (re)connect to the bike sensor.
+            wifi_provision::spawn(ble_tx);
+            // Stage 3 — auto-demo loop emits one CtlCmd every 6 s so the
+            // closed-loop control path can be validated without a keyboard
+            // or touch surface. Disable for production by unsetting the env.
+            if std::env::var("CTL_AUTO_DEMO").ok().as_deref() == Some("1") {
+                info!("ctl_input auto-demo enabled (set CTL_AUTO_DEMO=0 to disable)");
+                ctl_input::spawn_demo(ctl_tx.clone());
+            }
+            // Wire Slint callbacks → ctl_bridge. focus-next / focus-prev
+            // are local-only nudges (Stage 4 will own them once a real
+            // input surface lands); declared in the .slint file so the
+            // generated binding compiles, but not connected here.
+            {
+                let tx = ctl_tx.clone();
+                window.on_gw_on_device_toggle(move |id| {
+                    if let Err(e) = tx.send(gateway_data::CtlCmd::DeviceToggle(id.to_string())) {
+                        warn!("ctl_tx send (device_toggle) failed: {e}");
+                    }
+                });
+            }
+            {
+                let tx = ctl_tx.clone();
+                window.on_gw_on_scene_activate(move |id| {
+                    if let Err(e) = tx.send(gateway_data::CtlCmd::Scene(id.to_string())) {
+                        warn!("ctl_tx send (scene) failed: {e}");
+                    }
+                });
+            }
+            {
+                let tx = ctl_tx.clone();
+                window.on_gw_on_security_mode(move |mode| {
+                    if let Err(e) = tx.send(gateway_data::CtlCmd::SecurityMode(mode.to_string())) {
+                        warn!("ctl_tx send (security_mode) failed: {e}");
+                    }
+                });
+            }
+            {
+                let tx = ctl_tx.clone();
+                window.on_gw_on_alert_ack(move || {
+                    if let Err(e) = tx.send(gateway_data::CtlCmd::AlertAck) {
+                        warn!("ctl_tx send (alert_ack) failed: {e}");
+                    }
+                });
+            }
+        }
+        None => info!("gateway disabled (set GATEWAY_URL=http://host:8765 to enable)"),
+    }
+    // Keep ctl_tx alive past this match arm so future stages (UART /
+    // ASR command source) can still send through it. Drop the sentinel
+    // by using `let _ = ctl_tx;`.
+    let _ = ctl_tx;
+
     let t0 = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs_f64();
 
     let weak = window.as_weak();
+    // Local mirror of the latest gateway state — kept on the timer
+    // closure so we can re-render the status line after each delta
+    // without re-snapshotting the whole UI.
+    let mut gw_state = GwState::default();
+    let mut ble_state = wifi_provision::BleProvState::Idle;
 
     // Vector mbtiles (single-colour tactical, heading-up rotation).
     let mbtiles = mbtiles_map::MbtilesMap::open(std::path::Path::new(MBTILES_PATH))
@@ -205,9 +290,243 @@ fn main() -> anyhow::Result<()> {
             // kept for future per-vehicle stacking (Requirements §4 E1).
             let _empty: ModelRc<i32> = ModelRc::new(VecModel::from(Vec::<i32>::new()));
         }
+
+        // ----- Phase 9: drain gateway messages -----
+        let mut gw_dirty = false;
+        while let Ok(msg) = gw_rx.try_recv() {
+            apply_gateway_msg(&mut gw_state, msg);
+            gw_dirty = true;
+        }
+        // Drain BLE provision-scan state transitions (Idle→Scanning→Found/Timeout).
+        while let Ok(state) = ble_rx.try_recv() {
+            ble_state = state;
+            gw_dirty = true;
+        }
+        if gw_dirty {
+            ui.set_gw_link_state(gw_state.link.code());
+            ui.set_gw_security_mode(SharedString::from(gw_state.security_mode.clone()));
+            ui.set_gw_rooms_text(render_rooms_text(&gw_state));
+            ui.set_gw_devices_text(render_devices_text(&gw_state));
+            ui.set_gw_scenes_text(render_scenes_text(&gw_state));
+            ui.set_gw_revision_text(render_revision_text(&gw_state));
+            ui.set_gw_alert_active(gw_state.alert.is_some());
+            if let Some(a) = gw_state.alert.as_ref() {
+                ui.set_gw_alert_severity(SharedString::from(a.severity.clone()));
+                ui.set_gw_alert_text(SharedString::from(a.text.clone()));
+            }
+            ui.set_gw_asr_text(SharedString::from(gw_state.last_asr.clone()));
+            ui.set_gw_ble_state(ble_state.code());
+        }
     });
 
     window.run()?;
     drop(timer); // explicit ordering — timer holds the weak handle
     Ok(())
+}
+
+
+// ---------------------------------------------------------------------------
+// Phase 9: smart-home gateway helpers
+// ---------------------------------------------------------------------------
+
+#[derive(Default)]
+struct GwState {
+    snapshot: Option<gateway_data::ArSnapshot>,
+    link: gateway_data::LinkState,
+    security_mode: String,
+    last_asr: String,
+    alert: Option<UiAlert>,
+    focused_device_idx: usize,
+    focused_scene_idx: i32, // -1 = none
+}
+
+struct UiAlert {
+    severity: String,
+    text: String,
+}
+
+/// Cap on rows shown in the panel — keeps the rectangle bounded so
+/// long device lists don't overflow into the lane bars.
+const PANEL_MAX_DEVICES: usize = 5;
+const PANEL_MAX_SCENES: usize = 3;
+
+fn read_gateway_config() -> Option<gateway_client::GatewayConfig> {
+    let url = std::env::var("GATEWAY_URL").ok()?.trim().to_string();
+    if url.is_empty() {
+        return None;
+    }
+    let token = std::env::var("GATEWAY_TOKEN").unwrap_or_default().trim().to_string();
+    Some(gateway_client::GatewayConfig { base_url: url, token })
+}
+
+/// Fold one inbound gateway message into the local cache.
+///
+/// Stage 1 only renders a single status line, so most variants just
+/// update the snapshot in place (Alert / SecurityMode / SceneActivated
+/// land here for future stages). `Link` updates the link-state badge.
+fn apply_gateway_msg(s: &mut GwState, msg: gateway_data::GatewayMsg) {
+    use gateway_data::GatewayMsg::*;
+    match msg {
+        Snapshot(snap) => {
+            s.snapshot = Some(snap);
+        }
+        Device(d) => {
+            if let Some(snap) = s.snapshot.as_mut() {
+                if let Some(slot) = snap.devices.iter_mut().find(|x| x.id == d.id) {
+                    *slot = d;
+                } else {
+                    snap.devices.push(d);
+                }
+            }
+        }
+        Telemetry(rooms) => {
+            if let Some(snap) = s.snapshot.as_mut() {
+                for new_r in rooms {
+                    if let Some(slot) =
+                        snap.rooms.iter_mut().find(|x| x.room_id == new_r.room_id)
+                    {
+                        *slot = new_r;
+                    } else {
+                        snap.rooms.push(new_r);
+                    }
+                }
+            }
+        }
+        Alert(a) => {
+            s.alert = Some(UiAlert {
+                severity: a.severity.clone(),
+                text: if a.subtitle.is_empty() {
+                    a.title.clone()
+                } else {
+                    format!("{} · {}", a.title, a.subtitle)
+                },
+            });
+        }
+        SecurityMode(mode) => {
+            s.security_mode = mode.clone();
+            if let Some(snap) = s.snapshot.as_mut() {
+                snap.security_mode = mode;
+            }
+        }
+        SceneActivated(_id) => {
+            // Stage 3 — clear pending highlight on the focused scene tile.
+            // For Stage 2 the snapshot rehydrate also carries the new
+            // activation state, so no extra book-keeping needed.
+        }
+        Asr(text) => {
+            s.last_asr = text;
+        }
+        Link(state) => {
+            s.link = state;
+        }
+    }
+    // Keep the displayed security mode in sync with any snapshot updates.
+    if let Some(snap) = s.snapshot.as_ref() {
+        if s.security_mode.is_empty() {
+            s.security_mode = snap.security_mode.clone();
+        }
+    }
+}
+
+fn render_rooms_text(s: &GwState) -> SharedString {
+    let Some(snap) = s.snapshot.as_ref() else {
+        return SharedString::from(match s.link {
+            gateway_data::LinkState::Up => "网关已连接(等待快照)",
+            gateway_data::LinkState::Connecting => "正在连接网关…",
+            gateway_data::LinkState::Down => "网关离线",
+        });
+    };
+    if snap.rooms.is_empty() {
+        return SharedString::from("(无房间数据)");
+    }
+    let lines: Vec<String> = snap
+        .rooms
+        .iter()
+        .map(|r| {
+            format!(
+                "  {:<6}  {:>5.1}°C   {:>4.0}%",
+                truncate_cjk(&r.name, 6),
+                r.temperature,
+                r.humidity
+            )
+        })
+        .collect();
+    SharedString::from(lines.join("\n"))
+}
+
+fn render_devices_text(s: &GwState) -> SharedString {
+    let Some(snap) = s.snapshot.as_ref() else {
+        return SharedString::from(" ");
+    };
+    if snap.devices.is_empty() {
+        return SharedString::from("(无设备)");
+    }
+    let focus = s.focused_device_idx.min(snap.devices.len().saturating_sub(1));
+    let lines: Vec<String> = snap
+        .devices
+        .iter()
+        .take(PANEL_MAX_DEVICES)
+        .enumerate()
+        .map(|(i, d)| {
+            let cursor = if i == focus { "▶ " } else { "  " };
+            let mark = if d.on { "●" } else { "○" };
+            let state = if d.on { "ON " } else { "OFF" };
+            format!(
+                "{}{} {:<10} {}",
+                cursor,
+                mark,
+                truncate_cjk(&d.name, 10),
+                state
+            )
+        })
+        .collect();
+    let extra = snap.devices.len().saturating_sub(PANEL_MAX_DEVICES);
+    let mut joined = lines.join("\n");
+    if extra > 0 {
+        joined.push_str(&format!("\n   … 还有 {extra} 个"));
+    }
+    SharedString::from(joined)
+}
+
+fn render_scenes_text(s: &GwState) -> SharedString {
+    let Some(snap) = s.snapshot.as_ref() else {
+        return SharedString::from(" ");
+    };
+    if snap.scenes.is_empty() {
+        return SharedString::from("(无场景)");
+    }
+    let lines: Vec<String> = snap
+        .scenes
+        .iter()
+        .take(PANEL_MAX_SCENES)
+        .enumerate()
+        .map(|(i, sc)| {
+            let cursor = if i as i32 == s.focused_scene_idx { "▶ " } else { "  " };
+            format!("{}{}", cursor, truncate_cjk(&sc.name, 14))
+        })
+        .collect();
+    SharedString::from(lines.join("\n"))
+}
+
+fn render_revision_text(s: &GwState) -> SharedString {
+    match s.snapshot.as_ref() {
+        Some(snap) => SharedString::from(format!("rev={}", snap.revision)),
+        None => SharedString::from("rev=—"),
+    }
+}
+
+/// Truncate a string to `max_chars` *characters* (not bytes), padding
+/// with spaces if shorter. Used for column alignment in the panel —
+/// `format!("{:<6}")` counts bytes, which mangles CJK.
+fn truncate_cjk(s: &str, max_chars: usize) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() >= max_chars {
+        chars[..max_chars].iter().collect()
+    } else {
+        let mut out: String = chars.iter().collect();
+        for _ in chars.len()..max_chars {
+            out.push(' ');
+        }
+        out
+    }
 }

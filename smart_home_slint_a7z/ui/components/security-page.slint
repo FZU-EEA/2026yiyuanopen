@@ -1,0 +1,366 @@
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+import { ActivityRow } from "activity-row.slint";
+
+// One motion event row for the security feed (mirrors Flutter _MotionFeedCard).
+export struct MotionEventData {
+    id: int,
+    room: string,
+    zone: string,
+    kind: string,          // "motion" | "doorbell" | "door_open"
+    relative-time: string,
+    icon-emoji: string,
+}
+
+// Single camera tile — image + LIVE/OFFLINE chrome. Reused for both
+// the primary (local CSI) and secondary (MaixCam relay) streams on
+// the security page. Image repaints every frame, so `cache-rendering-hint`
+// covers only the chrome (badge/label) — not the Image itself.
+component CameraTile inherits GlassCard {
+    in property <image> frame;
+    in property <bool> online: false;
+    in property <string> label: "摄像头";
+
+    cache-rendering-hint: true;
+    clip: true;
+    radius: 20px;
+
+    Image {
+        x: 0; y: 0;
+        width: parent.width;
+        height: parent.height;
+        source: frame;
+        image-fit: cover;
+    }
+
+    if (!online) : Rectangle {
+        x: 0; y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.pill-off.with-alpha(0.92);
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            Text {
+                text: "\u{f48b}";  // videocam_off_outlined
+                font-family: "Material Icons";
+                font-size: 48px;
+                color: Theme.text4;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: label + " · 离线";
+                font-size: 12px;
+                color: Theme.text3;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    if (online) : Rectangle {
+        x: 0; y: 0;
+        width: parent.width;
+        height: 42px;
+        background: @linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0) 100%);
+    }
+
+    Rectangle {
+        x: 14px; y: 12px;
+        height: 22px;
+        min-width: 58px;
+        border-radius: 6px;
+        background: (online ? Theme.green : Theme.text4).with-alpha(0.22);
+        HorizontalLayout {
+            padding-left: 8px; padding-right: 8px;
+            padding-top: 3px;  padding-bottom: 3px;
+            spacing: 5px;
+            Rectangle {
+                width: 6px; height: 6px;
+                border-radius: 3px;
+                background: online ? Theme.green : Theme.text4;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                text: online ? "LIVE" : "OFFLINE";
+                font-size: 10px;
+                font-weight: 700;
+                color: online ? Theme.green : Theme.text4;
+                letter-spacing: 0.5px;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    if (online) : Rectangle {
+        x: 14px;
+        y: parent.height - 28px;
+        width: parent.width - 28px;
+        height: 20px;
+        background: transparent;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            Text {
+                text: "\u{f48c}";  // videocam_outlined
+                font-family: "Material Icons";
+                font-size: 14px;
+                color: white;
+                vertical-alignment: center;
+            }
+            Text {
+                text: label;
+                font-size: 12px;
+                font-weight: 600;
+                color: white;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// Mode pill used by the hero row. Props match the 4-mode layout.
+component ModeTile inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <color> accent;
+    in property <bool> active;
+    callback clicked();
+
+    height: 92px;
+    border-radius: 18px;
+    background: active ? accent.with-alpha(0.22) : rgba(0,0,0,0.04);
+    border-width: active ? 2px : 1px;
+    border-color: active ? accent.with-alpha(0.55) : Theme.glass-stroke;
+    animate background, border-color, border-width { duration: Theme.motion-mid; }
+
+    opacity: ta.pressed ? 0.82 : 1.0;
+    animate opacity { duration: 120ms; }
+
+    VerticalLayout {
+        padding: 10px;
+        alignment: center;
+        spacing: 4px;
+        Text {
+            text: icon;
+            font-size: 22px;
+            color: active ? accent : Theme.text2;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: label;
+            font-size: 13px;
+            font-weight: 700;
+            color: active ? accent : Theme.text2;
+            horizontal-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SecurityPage inherits Rectangle {
+    in property <string> security-mode: "disarm";
+    in property <[MotionEventData]> motion-events: [];
+    // Live MJPEG frame from the security tab's camera task (fed by
+    // `camera::run_mjpeg` when the user is on this tab). `camera-online`
+    // toggles the offline placeholder; `camera-label` is the small
+    // caption in the bottom-left of the card.
+    in property <image> camera-frame;
+    in property <bool> camera-online: false;
+    in property <string> camera-label: "客厅摄像头";
+    // Secondary camera (stacked under the primary on the left column).
+    // Fed by a second `camera::run_mjpeg` task pointing at the MaixCam
+    // RTSP→MJPEG relay (localhost:8091).
+    in property <image> camera2-frame;
+    in property <bool> camera2-online: false;
+    in property <string> camera2-label: "MaixCam 云端";
+    callback mode-selected(string);
+
+    // Description helper matches Flutter _modeDescriptionFor().
+    property <string> mode-desc:
+        security-mode == "home"  ? "在家模式 · 门窗触发即录像，内部移动忽略"
+      : security-mode == "away"  ? "离家模式 · 任何移动都会触发报警"
+      : security-mode == "sleep" ? "睡眠模式 · 外围警戒，夜间起夜不触发"
+                                 : "当前已撤防，所有传感器仅记录不报警";
+
+    // Header badge color.
+    property <color> badge-color:
+        security-mode == "home"  ? Theme.green
+      : security-mode == "away"  ? Theme.warm
+      : security-mode == "sleep" ? Theme.purple
+                                 : Theme.text3;
+
+    property <string> badge-label:
+        security-mode == "home"  ? "在家"
+      : security-mode == "away"  ? "离家"
+      : security-mode == "sleep" ? "睡眠"
+                                 : "撤防";
+
+    VerticalLayout {
+        spacing: 16px;
+
+        // Hero: title + current-mode badge — cache; recolors only on mode change.
+        GlassCard {
+            cache-rendering-hint: true;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 10px;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 14px;
+                    Text {
+                        text: "安防中心";
+                        font-size: 26px;
+                        font-weight: 800;
+                        color: Theme.text1;
+                    }
+                    Rectangle {
+                        width: 68px;
+                        height: 28px;
+                        y: 6px;
+                        border-radius: 14px;
+                        background: badge-color.with-alpha(0.22);
+                        border-width: 1px;
+                        border-color: badge-color.with-alpha(0.55);
+                        Text {
+                            text: badge-label;
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: badge-color;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Text {
+                    text: mode-desc;
+                    font-size: 12.5px;
+                    color: Theme.text3;
+                }
+            }
+        }
+
+        // 4 mode tiles row. Not cached — `active` flips on tap, and the
+        // glow animation means it repaints anyway for a moment.
+        HorizontalLayout {
+            spacing: 12px;
+            ModeTile {
+                horizontal-stretch: 1;
+                label: "撤防";
+                icon: "🔓";
+                accent: Theme.text3;
+                active: security-mode == "disarm";
+                clicked => { root.mode-selected("disarm"); }
+            }
+            ModeTile {
+                horizontal-stretch: 1;
+                label: "在家";
+                icon: "🏠";
+                accent: Theme.green;
+                active: security-mode == "home";
+                clicked => { root.mode-selected("home"); }
+            }
+            ModeTile {
+                horizontal-stretch: 1;
+                label: "离家";
+                icon: "🚶";
+                accent: Theme.warm;
+                active: security-mode == "away";
+                clicked => { root.mode-selected("away"); }
+            }
+            ModeTile {
+                horizontal-stretch: 1;
+                label: "睡眠";
+                icon: "🌙";
+                accent: Theme.purple;
+                active: security-mode == "sleep";
+                clicked => { root.mode-selected("sleep"); }
+            }
+        }
+
+        // Bottom row — left column (two stacked cameras) + motion feed
+        // on the right. The left column stacks the local CSI camera on
+        // top and the MaixCam cloud relay below so both feeds are
+        // visible without switching tabs.
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+
+            VerticalLayout {
+                horizontal-stretch: 6;
+                spacing: 10px;
+
+                CameraTile {
+                    vertical-stretch: 1;
+                    frame: camera-frame;
+                    online: camera-online;
+                    label: camera-label;
+                }
+                CameraTile {
+                    vertical-stretch: 1;
+                    frame: camera2-frame;
+                    online: camera2-online;
+                    label: camera2-label;
+                }
+            }
+
+            // Motion feed — cache the outer card; the row list invalidates
+            // only when a new motion event arrives.
+            GlassCard {
+                cache-rendering-hint: true;
+                horizontal-stretch: 4;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 10px;
+                    Text {
+                        text: "最近警报";
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: Theme.text1;
+                    }
+                    Text {
+                        text: motion-events.length + " 条事件";
+                        font-size: 11.5px;
+                        color: Theme.text3;
+                    }
+                    Rectangle { height: 1px; background: Theme.glass-stroke; }
+
+                    Flickable {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        viewport-height: feed-col.preferred-height;
+                        feed-col := VerticalLayout {
+                            spacing: 2px;
+                            if (motion-events.length == 0) : Rectangle {
+                                height: 80px;
+                                Text {
+                                    text: "暂无警报";
+                                    font-size: 12.5px;
+                                    color: Theme.text3;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            for e[i] in motion-events : ActivityRow {
+                                title: e.kind == "doorbell"
+                                    ? "门铃 · " + e.room
+                                    : e.kind == "door_open"
+                                    ? "门窗 · " + e.room + " " + e.zone
+                                    : "移动 · " + e.room + " " + e.zone;
+                                subtitle: e.zone;
+                                relative-time: e.relative-time;
+                                icon-emoji: e.icon-emoji;
+                                accent: e.kind == "doorbell"
+                                    ? Theme.warm
+                                    : (e.kind == "door_open" ? Theme.rose : Theme.accent);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

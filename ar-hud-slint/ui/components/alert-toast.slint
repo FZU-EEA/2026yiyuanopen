@@ -1,0 +1,50 @@
+// Phase 9 — promoted alert/activity event surfaced at top of the HUD.
+//
+// Hidden when `active` is false; otherwise renders with severity-mapped
+// fill + border. The severity literal must be one of "critical" | "warn"
+// | "info" — anything else falls through to the info palette.
+
+import { Theme } from "../theme.slint";
+
+export component AlertToast inherits Rectangle {
+    in property <bool>   active: false;
+    in property <string> severity: "info";
+    in property <string> text: "";
+
+    visible: root.active;
+    background: root.severity == "critical" ? rgba(255, 59, 48, 0.30)
+              : root.severity == "warn"     ? rgba(255, 176, 32, 0.25)
+                                            : rgba(123, 255, 89, 0.18);
+    border-radius: 6px;
+    border-width: 1.5px;
+    border-color: root.severity == "critical" ? Theme.danger
+                : root.severity == "warn"     ? Theme.warn
+                                              : Theme.primary;
+
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.severity == "critical" ? "⚠"
+                    : root.severity == "warn"     ? "!"
+                                                  : "•";
+                font-family: Theme.font;
+                font-size: Theme.fs-heading-md;
+                color: root.severity == "critical" ? Theme.danger
+                     : root.severity == "warn"     ? Theme.warn
+                                                   : Theme.primary;
+            }
+        }
+        Text {
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            text: root.text;
+            font-family: Theme.font;
+            font-size: Theme.fs-body-md;
+            color: Theme.text-100;
+        }
+    }
+}

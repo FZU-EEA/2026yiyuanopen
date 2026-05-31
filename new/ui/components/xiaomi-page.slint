@@ -1,0 +1,265 @@
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+
+// One Xiaomi device row as exported to Rust. Mirrors the shape of
+// `XiaomiDevice` in src/xiaomi.rs (only UI-relevant fields).
+export struct XiaomiDeviceData {
+    did: string,
+    name: string,
+    // Material-Icon glyph char, resolved by Rust.
+    icon: string,
+    is-on: bool,
+    value-label: string,
+    // True when this device exposes TV-remote-style key actions.
+    remote: bool,
+}
+
+// Compact d-pad / volume key. Shared shell; label + accent come from
+// props. Press feedback = brief opacity dip.
+component MiKey inherits Rectangle {
+    in property <string> label;
+    in property <color> accent: Theme.text2;
+    in property <length> tile-w: 48px;
+    in property <length> tile-h: 40px;
+    // When true, `label` holds a Material Icons glyph char and is
+    // rendered with the icon font. Plain text labels keep `is-icon`
+    // false so they use the default UI font.
+    in property <bool> is-icon: false;
+    callback clicked();
+
+    width: tile-w;
+    height: tile-h;
+    border-radius: 12px;
+    background: rgba(0,0,0,0.05);
+    border-width: 1px;
+    border-color: Theme.separator;
+    opacity: ta.pressed ? 0.75 : 1.0;
+    animate opacity { duration: 110ms; }
+
+    Text {
+        text: label;
+        font-family: is-icon ? "Material Icons" : "";
+        font-size: is-icon ? 20px : 14px;
+        font-weight: 700;
+        color: accent;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A single Xiaomi device card: icon + name + state line, a power
+// toggle, and — for `remote` devices — an inline mini TV remote
+// (power / d-pad / volume).
+component XiaomiCard inherits GlassCard {
+    in property <XiaomiDeviceData> device;
+    callback toggled(string /*did*/);
+    callback remote-key(string /*did*/, string /*key*/);
+
+    cache-rendering-hint: true;
+    tint: Theme.glass-card;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        // ---- Header: icon + name + toggle ----
+        HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 14px;
+                background: device.is-on
+                    ? Theme.accent.with-alpha(0.18)
+                    : Theme.pill-off;
+                animate background { duration: 180ms; }
+                Text {
+                    text: device.icon;
+                    font-family: "Material Icons";
+                    font-size: 22px;
+                    color: device.is-on ? Theme.accent : Theme.text3;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: device.name;
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                    overflow: elide;
+                }
+                Text {
+                    text: device.value-label != ""
+                        ? device.value-label
+                        : (device.is-on ? "已开启" : "已关闭");
+                    font-size: 12px;
+                    color: Theme.text3;
+                }
+            }
+            // Power toggle pill.
+            toggle := Rectangle {
+                width: 52px;
+                height: 30px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 15px;
+                background: device.is-on ? Theme.green : Theme.pill-off;
+                animate background { duration: 180ms; }
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 12px;
+                    background: white;
+                    y: 3px;
+                    x: device.is-on ? parent.width - self.width - 3px : 3px;
+                    animate x { duration: 180ms; easing: ease-in-out; }
+                }
+                TouchArea {
+                    clicked => { root.toggled(device.did); }
+                }
+            }
+        }
+
+        // ---- Inline TV remote (only for remote-capable devices) ----
+        if (device.remote) : VerticalLayout {
+            spacing: 6px;
+
+            Rectangle { height: 1px; background: Theme.separator; }
+
+            // power + ok row
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: center;
+                MiKey {
+                    tile-w: 72px;
+                    label: "电源";
+                    accent: Theme.rose;
+                    clicked => { root.remote-key(device.did, "key_power"); }
+                }
+                MiKey {
+                    tile-w: 72px;
+                    label: "OK";
+                    accent: Theme.accent;
+                    clicked => { root.remote-key(device.did, "key_ok"); }
+                }
+            }
+
+            // up — `keyboard_arrow_up` glyph (was literal "▲" → tofu)
+            HorizontalLayout {
+                alignment: center;
+                MiKey {
+                    is-icon: true;
+                    label: "\u{e316}";
+                    clicked => { root.remote-key(device.did, "key_up"); }
+                }
+            }
+            // left / right — `keyboard_arrow_left/right` glyphs
+            HorizontalLayout {
+                spacing: 56px;
+                alignment: center;
+                MiKey {
+                    is-icon: true;
+                    label: "\u{e314}";
+                    clicked => { root.remote-key(device.did, "key_left"); }
+                }
+                MiKey {
+                    is-icon: true;
+                    label: "\u{e315}";
+                    clicked => { root.remote-key(device.did, "key_right"); }
+                }
+            }
+            // down — `keyboard_arrow_down` glyph
+            HorizontalLayout {
+                alignment: center;
+                MiKey {
+                    is-icon: true;
+                    label: "\u{e313}";
+                    clicked => { root.remote-key(device.did, "key_down"); }
+                }
+            }
+            // volume
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: center;
+                MiKey {
+                    tile-w: 72px;
+                    label: "音量+";
+                    clicked => { root.remote-key(device.did, "key_vol_up"); }
+                }
+                MiKey {
+                    tile-w: 72px;
+                    label: "音量−";
+                    clicked => { root.remote-key(device.did, "key_vol_down"); }
+                }
+            }
+        }
+    }
+}
+
+// 米家 tab page — full device grid for Xiaomi / MIoT devices reached
+// through the local bridge. Two columns, scrollable.
+export component XiaomiPage inherits Rectangle {
+    in property <[XiaomiDeviceData]> devices: [];
+    in property <bool> bridge-online: false;
+    callback toggled(string /*did*/);
+    callback remote-key(string /*did*/, string /*key*/);
+
+    VerticalLayout {
+        spacing: 14px;
+
+        // NOTE: page title ("米家") and bridge-status subtitle moved up
+        // to main.slint's shared 38px header for tab-style consistency.
+        // See mqtt-page.slint for the same refactor rationale.
+
+        // ---- Empty state ----
+        if (devices.length == 0) : GlassCard {
+            vertical-stretch: 1;
+            Text {
+                text: bridge-online
+                    ? "未发现米家设备"
+                    : "米家网桥未连接\n请确认 XIAOMI_BRIDGE_URL 指向运行中的网桥";
+                font-size: 13px;
+                color: Theme.text3;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        // ---- Device grid: 2 columns ----
+        if (devices.length > 0) : Flickable {
+            horizontal-stretch: 1;
+            vertical-stretch: 1;
+            viewport-width: self.width;
+            viewport-height: grid.preferred-height;
+            grid := VerticalLayout {
+                spacing: 14px;
+                // 6 rows of 2 = 12 device slots; extend the literal
+                // list if more devices are expected.
+                for row[i] in [ 0, 1, 2, 3, 4, 5 ]: HorizontalLayout {
+                    spacing: 14px;
+                    if (row * 2 + 0 < devices.length) : XiaomiCard {
+                        horizontal-stretch: 1;
+                        device: devices[row * 2 + 0];
+                        toggled(d) => { root.toggled(d); }
+                        remote-key(d, k) => { root.remote-key(d, k); }
+                    }
+                    if (row * 2 + 1 < devices.length) : XiaomiCard {
+                        horizontal-stretch: 1;
+                        device: devices[row * 2 + 1];
+                        toggled(d) => { root.toggled(d); }
+                        remote-key(d, k) => { root.remote-key(d, k); }
+                    }
+                }
+            }
+        }
+    }
+}

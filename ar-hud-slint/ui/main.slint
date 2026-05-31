@@ -14,12 +14,15 @@ import "../assets/fonts/JetBrainsMono-Medium.ttf";
 import "../assets/fonts/JetBrainsMono-SemiBold.ttf";
 import "../assets/fonts/JetBrainsMono-Bold.ttf";
 
-import { Theme }            from "theme.slint";
-import { TopStripV2 }       from "components/top-strip.slint";
-import { HeadingUpMap }     from "components/heading-up-map.slint";
-import { TurnCueV2 }        from "components/turn-cue.slint";
-import { RearLaneBarsV2 }   from "components/lane-bars.slint";
-import { ThreatBannerV2 }   from "components/threat-banner.slint";
+import { Theme }                 from "theme.slint";
+import { TopStripV2 }            from "components/top-strip.slint";
+import { HeadingUpMap }          from "components/heading-up-map.slint";
+import { TurnCueV2 }             from "components/turn-cue.slint";
+import { RearLaneBarsV2 }        from "components/lane-bars.slint";
+import { ThreatBannerV2 }        from "components/threat-banner.slint";
+import { GatewayRemotePanel }    from "components/gateway-remote-panel.slint";
+import { AlertToast }            from "components/alert-toast.slint";
+import { AsrOverlay }            from "components/asr-overlay.slint";
 
 // Map turn direction code → English street label for the spec's TurnCue.
 // Falls back to the original CJK turn label only when we have no map name.
@@ -78,6 +81,32 @@ export component MainWindow inherits Window {
     // ─── Map inputs (vector, heading-up rotated by Rust) ─────────────
     in property <string> map-roads-d;
     in property <string> map-route-d;
+
+    // ─── Phase 9 — smart-home gateway remote (Stage 2 full panel) ───
+    // Updated by Rust whenever a GatewayMsg arrives. All text fields
+    // are pre-formatted on the Rust side; Slint just renders them.
+    // Callbacks fire on focused-row toggle / scene activate / mode
+    // change / alert ack and are dispatched in Stage 3 via ctl_bridge.
+    in property <int>    gw-link-state: 0;        // 0=down 1=connecting 2=up
+    in property <int>    gw-ble-state: 0;         // 0=idle 1=scanning 2=found 3=timeout 4=error
+    in property <string> gw-security-mode: "—";
+    in property <string> gw-rooms-text: "—";
+    in property <string> gw-devices-text: "—";
+    in property <string> gw-scenes-text: "—";
+    in property <string> gw-revision-text: "rev=—";
+    in property <bool>   gw-alert-active: false;
+    in property <string> gw-alert-severity: "info";
+    in property <string> gw-alert-text: "";
+    in property <string> gw-asr-text: "";
+
+    // Stage 3 — wired by ctl_bridge.rs; Stage 2 declares them so the
+    // generated Rust binding compiles even before button surfaces exist.
+    callback gw-on-device-toggle(string);
+    callback gw-on-scene-activate(string);
+    callback gw-on-security-mode(string);
+    callback gw-on-alert-ack();
+    callback gw-on-focus-next();
+    callback gw-on-focus-prev();
 
     // ─── Layer 0: subtle vignette (background brightness drop at edges) ──
     Rectangle {
@@ -209,5 +238,48 @@ export component MainWindow inherits Window {
         lane1-closing: root.lane1-closing;
         lane2-dist: root.lane2-dist;
         lane2-closing: root.lane2-closing;
+    }
+
+    // ─── 6. Phase 9 — gateway remote panel (right upper, Stage 2) ───
+    // y=80 starts right below the top status strip. ThreatBanner (y=170)
+    // and TurnCueV2 (y=580) are both declared LATER so they paint over
+    // any panel overlap — critical safety pixels stay on top no matter
+    // how tall the panel grows.
+    GatewayRemotePanel {
+        x: 1920px - 20px - 490px;    // 1410
+        y: 170px;
+        width: 490px;
+        height: 400px;
+        link-state: root.gw-link-state;
+        ble-state: root.gw-ble-state;
+        security-mode: root.gw-security-mode;
+        rooms-text: root.gw-rooms-text;
+        devices-text: root.gw-devices-text;
+        scenes-text: root.gw-scenes-text;
+        revision-text: root.gw-revision-text;
+    }
+
+    // ─── 7. Phase 9 — alert toast (top centre, above threat banner) ─
+    // Sits 90 px from top so it never crashes into ThreatBannerV2
+    // (which owns y=170+). visible: false until Rust raises an alert.
+    AlertToast {
+        x: (1920px - 1100px) / 2;
+        y: 80px;
+        width: 1100px;
+        height: 64px;
+        active: root.gw-alert-active;
+        severity: root.gw-alert-severity;
+        text: root.gw-alert-text;
+    }
+
+    // ─── 8. Phase 9 — ASR overlay (bottom centre, 14 px above lane bars) ─
+    // Only visible when gw-asr-text is non-empty; otherwise the area
+    // stays clean for the lane-bars rendering pass below.
+    AsrOverlay {
+        x: (1920px - 900px) / 2;
+        y: 950px;
+        width: 900px;
+        height: 44px;
+        text: root.gw-asr-text;
     }
 }

@@ -1,0 +1,122 @@
+// Phase 9 — slim remote-control panel for the AR glasses (Stage 2).
+//
+// All text content arrives pre-formatted from Rust as multi-line
+// SharedStrings. Slint never does float→string conversion or focus-
+// marker injection, which keeps this file UI-only and avoids the
+// 1.8-era pitfalls around string + number coercion.
+//
+// Position is owned by main.slint; this component just fills the rect
+// it's given.
+
+import { Theme } from "../theme.slint";
+
+export component GatewayRemotePanel inherits Rectangle {
+    in property <int>    link-state: 0;          // 0=down 1=connecting 2=up
+    in property <int>    ble-state: 0;           // 0=idle 1=scanning 2=found 3=timeout 4=error
+    in property <string> security-mode: "—";
+    in property <string> rooms-text: "—";        // multi-line
+    in property <string> devices-text: "—";      // multi-line, focused row prefixed by Rust
+    in property <string> scenes-text: "—";       // multi-line, focused row prefixed by Rust
+    in property <string> revision-text: "rev=—";
+
+    background: rgba(0, 0, 0, 0.55);
+    border-radius: 8px;
+    border-width: 1.5px;
+    border-color: root.link-state == 2 ? Theme.primary
+                : root.link-state == 1 ? Theme.text-60
+                                       : Theme.danger;
+
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 4px;
+
+        // ── Header: link dot + title + security mode pill ──────────────
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 14px;
+                    height: 14px;
+                    border-radius: 7px;
+                    background: root.link-state == 2 ? Theme.primary
+                              : root.link-state == 1 ? Theme.text-60
+                                                     : Theme.danger;
+                }
+            }
+            Text {
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                text: "智能家居遥控";
+                font-family: Theme.font;
+                font-size: Theme.fs-body-md;
+                font-weight: 700;
+                color: Theme.primary;
+            }
+            // Link kind label — "WIFI" when the WS is up, "BLE" when
+            // only the BLE side-channel saw the gateway, otherwise dim.
+            // Surfaces the degraded state at a glance.
+            Text {
+                vertical-alignment: center;
+                text: root.link-state == 2 ? "WIFI"
+                    : root.ble-state == 2  ? "BLE"
+                                           : "—";
+                font-family: Theme.font;
+                font-size: Theme.fs-caption;
+                font-weight: 700;
+                color: root.link-state == 2 ? Theme.primary
+                     : root.ble-state == 2  ? Theme.nav
+                                            : Theme.text-45;
+            }
+            Text {
+                vertical-alignment: center;
+                text: root.security-mode;
+                font-family: Theme.font;
+                font-size: Theme.fs-caption;
+                color: Theme.warn;
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.primary; opacity: 0.20; }
+
+        // ── Rooms (one short line per room, Rust-formatted) ────────────
+        Text {
+            text: root.rooms-text;
+            font-family: Theme.font;
+            font-size: Theme.fs-caption;
+            color: Theme.text-88;
+        }
+
+        Rectangle { height: 1px; background: Theme.primary; opacity: 0.12; }
+
+        // ── Devices (focus marker + on/off baked in by Rust) ───────────
+        Text {
+            text: root.devices-text;
+            font-family: Theme.font;
+            font-size: Theme.fs-caption;
+            color: Theme.text-100;
+        }
+
+        Rectangle { height: 1px; background: Theme.primary; opacity: 0.12; }
+
+        // ── Scenes (cyan to differentiate from devices) ────────────────
+        Text {
+            text: root.scenes-text;
+            font-family: Theme.font;
+            font-size: Theme.fs-caption;
+            color: Theme.nav;
+        }
+
+        // ── Footer: revision counter, right-aligned, dim ───────────────
+        Text {
+            text: root.revision-text;
+            font-family: Theme.font;
+            font-size: Theme.fs-caption;
+            color: Theme.text-45;
+            horizontal-alignment: right;
+        }
+    }
+}

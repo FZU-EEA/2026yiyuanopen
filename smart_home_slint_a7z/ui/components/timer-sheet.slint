@@ -1,0 +1,250 @@
+import { Theme } from "../theme.slint";
+
+// Bottom-sheet-style modal for setting a device timer.
+// Usage: toggle show-flag true/false from Rust; invokes submitted(action, seconds).
+// Submitted action is "on" or "off"; seconds is one of 300/900/1800/3600.
+//
+// Layout: fullscreen scrim + bottom-aligned glass panel covering ~40%.
+export component TimerSheet inherits Rectangle {
+    in property <bool> show-flag: false;
+    in property <string> device-id;
+    in property <string> device-name;
+    in property <bool> device-is-on: false;
+
+    callback closed();
+    callback submitted(string /*device_id*/, string /*action*/, int /*seconds*/);
+
+    // Local state.
+    in-out property <string> action: "off";
+    in-out property <int> minutes: 30;
+
+    // When show-flag flips, reset the action to the opposite of the device's
+    // current ON state (mirrors Flutter `_action = widget.device.isOn ? 'off' : 'on'`).
+    changed show-flag => {
+        if (show-flag) {
+            action = device-is-on ? "off" : "on";
+            minutes = 30;
+        }
+    }
+
+    // Mount animation — scrim fade + sheet slide up from below.
+    property <float> mount-t: 0;
+    init => { mount-t = 1; }
+    animate mount-t { duration: 280ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+    // Full-screen scrim (tap to dismiss).
+    visible: show-flag;
+    background: rgba(0,0,0,0.5);
+    opacity: mount-t;
+
+    scrim-ta := TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.closed(); }
+    }
+
+    // Bottom panel — absolutely positioned at bottom of root.
+    sheet := Rectangle {
+        width: parent.width - 40px;
+        height: 340px;
+        x: 20px;
+        y: parent.height - self.height - 20px + (1 - mount-t) * 120px;
+        opacity: mount-t;
+
+        // Block scrim clicks from passing through.
+        inner-ta := TouchArea { }
+
+        // Cached static surface — Flutter-equivalent glass backdrop.
+        cache-rendering-hint: true;
+        border-radius: Theme.r-xl;
+        background: Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: Theme.glass-stroke-hi;
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+
+            // Title
+            Text {
+                text: "为 " + device-name + " 设置倒计时";
+                font-size: 17px;
+                font-weight: 700;
+                color: Theme.text1;
+                overflow: elide;
+            }
+
+            // Action toggle: off / on
+            HorizontalLayout {
+                spacing: 10px;
+                off-btn := Rectangle {
+                    horizontal-stretch: 1;
+                    height: 44px;
+                    border-radius: 12px;
+                    background: action == "off"
+                        ? Theme.accent.with-alpha(0.18)
+                        : rgba(0,0,0,0.05);
+                    border-width: action == "off" ? 2px : 1px;
+                    border-color: action == "off"
+                        ? Theme.accent.with-alpha(0.5)
+                        : Theme.glass-stroke;
+                    animate background, border-color, border-width {
+                        duration: Theme.motion-fast;
+                    }
+                    Text {
+                        text: "定时关闭";
+                        font-size: 13.5px;
+                        font-weight: 700;
+                        color: action == "off" ? Theme.accent : Theme.text3;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { action = "off"; } }
+                }
+                on-btn := Rectangle {
+                    horizontal-stretch: 1;
+                    height: 44px;
+                    border-radius: 12px;
+                    background: action == "on"
+                        ? Theme.accent.with-alpha(0.18)
+                        : rgba(0,0,0,0.05);
+                    border-width: action == "on" ? 2px : 1px;
+                    border-color: action == "on"
+                        ? Theme.accent.with-alpha(0.5)
+                        : Theme.glass-stroke;
+                    animate background, border-color, border-width {
+                        duration: Theme.motion-fast;
+                    }
+                    Text {
+                        text: "定时开启";
+                        font-size: 13.5px;
+                        font-weight: 700;
+                        color: action == "on" ? Theme.accent : Theme.text3;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { action = "on"; } }
+                }
+            }
+
+            Text {
+                text: "持续时间";
+                font-size: 11px;
+                color: Theme.text3;
+            }
+
+            // Duration preset pills: 5/15/30/60
+            HorizontalLayout {
+                spacing: 10px;
+                m5 := Rectangle {
+                    horizontal-stretch: 1;
+                    height: 40px;
+                    border-radius: 18px;
+                    background: minutes == 5
+                        ? Theme.accent.with-alpha(0.18)
+                        : rgba(0,0,0,0.05);
+                    border-width: minutes == 5 ? 2px : 1px;
+                    border-color: minutes == 5
+                        ? Theme.accent.with-alpha(0.5)
+                        : Theme.glass-stroke;
+                    Text {
+                        text: "5 分钟";
+                        font-size: 12.5px;
+                        font-weight: 600;
+                        color: minutes == 5 ? Theme.accent : Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { minutes = 5; } }
+                }
+                m15 := Rectangle {
+                    horizontal-stretch: 1;
+                    height: 40px;
+                    border-radius: 18px;
+                    background: minutes == 15
+                        ? Theme.accent.with-alpha(0.18)
+                        : rgba(0,0,0,0.05);
+                    border-width: minutes == 15 ? 2px : 1px;
+                    border-color: minutes == 15
+                        ? Theme.accent.with-alpha(0.5)
+                        : Theme.glass-stroke;
+                    Text {
+                        text: "15 分钟";
+                        font-size: 12.5px;
+                        font-weight: 600;
+                        color: minutes == 15 ? Theme.accent : Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { minutes = 15; } }
+                }
+                m30 := Rectangle {
+                    horizontal-stretch: 1;
+                    height: 40px;
+                    border-radius: 18px;
+                    background: minutes == 30
+                        ? Theme.accent.with-alpha(0.18)
+                        : rgba(0,0,0,0.05);
+                    border-width: minutes == 30 ? 2px : 1px;
+                    border-color: minutes == 30
+                        ? Theme.accent.with-alpha(0.5)
+                        : Theme.glass-stroke;
+                    Text {
+                        text: "30 分钟";
+                        font-size: 12.5px;
+                        font-weight: 600;
+                        color: minutes == 30 ? Theme.accent : Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { minutes = 30; } }
+                }
+                m60 := Rectangle {
+                    horizontal-stretch: 1;
+                    height: 40px;
+                    border-radius: 18px;
+                    background: minutes == 60
+                        ? Theme.accent.with-alpha(0.18)
+                        : rgba(0,0,0,0.05);
+                    border-width: minutes == 60 ? 2px : 1px;
+                    border-color: minutes == 60
+                        ? Theme.accent.with-alpha(0.5)
+                        : Theme.glass-stroke;
+                    Text {
+                        text: "60 分钟";
+                        font-size: 12.5px;
+                        font-weight: 600;
+                        color: minutes == 60 ? Theme.accent : Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { minutes = 60; } }
+                }
+            }
+
+            // Submit button
+            submit := Rectangle {
+                height: 48px;
+                border-radius: 14px;
+                background: Theme.accent;
+                opacity: submit-ta.pressed ? 0.85 : 1.0;
+                animate opacity { duration: 150ms; }
+
+                Text {
+                    text: minutes + " 分钟后" + (action == "off" ? "自动关闭" : "自动开启");
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: white;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                submit-ta := TouchArea {
+                    clicked => {
+                        root.submitted(device-id, action, minutes * 60);
+                    }
+                }
+            }
+        }
+    }
+}

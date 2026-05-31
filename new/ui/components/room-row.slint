@@ -1,0 +1,102 @@
+import { Theme } from "../theme.slint";
+
+// RoomRow — Quiet Console 深色重设计
+//
+// 接口与原版一致。
+// 主要改动：
+//   1. 移除 light-mode 的玻璃白渐变（在深色底上变成灰雾，且渐变在
+//      Mali-G52 上比纯色贵 ~3-5×）
+//   2. 选中态：纯色 Theme.bg3 + Theme.stroke-active 描边
+//   3. 所有硬编码 rgba(0,122,255,…) → Theme.accent / accent-soft / pill-off
+//   4. icon tile 移除 → 用左侧 3px 高 accent 竖条作为「选中指示」
+//      ——比额外画一个圆角矩形便宜，且视觉更克制
+export component RoomRow inherits Rectangle {
+    in property <string> name;
+    in property <string> icon;
+    in property <int> on-count;
+    in property <int> total-count;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 48px;
+    border-radius: 14px;
+    background: active ? Theme.bg3 : transparent;
+    border-width: active ? 1px : 0px;
+    border-color: active ? Theme.glass-stroke-hi : transparent;
+    animate background, border-color {
+        duration: Theme.motion-mid;
+        easing: Theme.standard-ease;
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 12px;
+        alignment: start;
+
+        // 左侧选中指示条
+        Rectangle {
+            horizontal-stretch: 0;
+            width: 3px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 1.5px;
+            background: active ? Theme.accent : transparent;
+            animate background {
+                duration: Theme.motion-mid;
+                easing: Theme.standard-ease;
+            }
+        }
+
+        // 房间名 — 深色底下层级更明显
+        Text {
+            horizontal-stretch: 1;
+            text: name;
+            font-size: 17px;
+            font-weight: active ? 600 : 500;
+            color: active ? Theme.text1 : Theme.text3;
+            vertical-alignment: center;
+            overflow: elide;
+            animate color {
+                duration: Theme.motion-mid;
+                easing: Theme.standard-ease;
+            }
+        }
+
+        // on-count badge — accent 实色填充，只在 >0 时显示
+        if (on-count > 0) : Rectangle {
+            horizontal-stretch: 0;
+            height: 20px;
+            min-width: 20px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 10px;
+            background: active ? Theme.accent : Theme.pill-off;
+            animate background {
+                duration: Theme.motion-mid;
+                easing: Theme.standard-ease;
+            }
+            HorizontalLayout {
+                padding-left: 7px;
+                padding-right: 7px;
+                Text {
+                    text: on-count;
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: active ? Theme.on-accent : Theme.text2;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    // 仅 opacity 按下反馈（RoomRow 由 VerticalLayout 排版，不能直接 y）
+    opacity: ta.pressed ? 0.78 : 1.0;
+    animate opacity {
+        duration: Theme.press-duration;
+        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+}

@@ -1,0 +1,77 @@
+import { Theme } from "../theme.slint";
+
+// Bottom navigation bar — 5 tabs, matching Flutter _BottomNavBar
+// (main.dart ~line 2030). The selected tab expands to show its
+// label inline next to the icon, matching the Flutter AnimatedSize
+// behaviour.
+//
+// Icons come pre-resolved as Material-Icons glyph chars from Rust,
+// so the bar doesn't need the Material Icons map. Label strings are
+// Chinese per Flutter.
+//
+// Performance: static background, no drop-shadow, no gradient fill.
+// Single cache-rendering-hint covers the whole bar — selection state
+// changes rarely (per tab tap).
+export struct BottomNavItem {
+    id: string,
+    name: string,
+    icon-char: string,
+}
+
+export component BottomNavBar inherits Rectangle {
+    in property <[BottomNavItem]> items;
+    in-out property <string> active-id;
+    callback changed(string);
+
+    height: 64px;
+    background: Theme.glass-card;
+    border-radius: 32px;
+    border-width: 1px;
+    border-color: Theme.glass-stroke;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 4px;
+        alignment: space-around;
+
+        for t[i] in items: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 20px;
+            background: t.id == active-id
+                ? rgba(0, 122, 255, 0.14)
+                : transparent;
+            animate background { duration: 180ms; easing: ease-in-out; }
+
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 8px;
+                alignment: center;
+                Text {
+                    text: t.icon-char;
+                    font-family: "Material Icons";
+                    font-size: 22px;
+                    color: t.id == active-id ? Theme.accent : Theme.text3;
+                    vertical-alignment: center;
+                    animate color { duration: 180ms; }
+                }
+                if (t.id == active-id) : Text {
+                    text: t.name;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+            }
+
+            TouchArea {
+                clicked => { root.changed(t.id); }
+            }
+        }
+    }
+}

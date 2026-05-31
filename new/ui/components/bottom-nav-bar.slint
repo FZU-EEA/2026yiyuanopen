@@ -1,0 +1,80 @@
+import { Theme } from "../theme.slint";
+
+// BottomNavBar — Quiet Console 深色版
+// 接口与 BottomNavItem struct 与原版一致。仅改：
+//   1. 硬编码 iOS 蓝 → Theme.accent-soft / Theme.accent
+//   2. 加入边缘 1px 实色描边，强化深色底下卡片的视觉层级
+//   3. 选中态用稍微更明显的实色填充，跟 favorite-tile / device-card 的 ON 状态统一
+//
+// 性能：整体 cache-rendering-hint 不在这一层加（背景几乎不变但是 active
+// 状态改变时整个 bar 都会失效），让 Skia 直接画到主 framebuffer 即可。
+export struct BottomNavItem {
+    id: string,
+    name: string,
+    icon-char: string,
+}
+
+export component BottomNavBar inherits Rectangle {
+    in property <[BottomNavItem]> items;
+    in-out property <string> active-id;
+    callback changed(string);
+
+    height: 64px;
+    background: Theme.glass-card;
+    border-radius: 32px;
+    border-width: 1px;
+    border-color: Theme.glass-stroke;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 4px;
+        alignment: space-around;
+
+        for t[i] in items: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 20px;
+            background: t.id == active-id ? Theme.accent-soft : transparent;
+            border-width: t.id == active-id ? 1px : 0px;
+            border-color: t.id == active-id ? Theme.stroke-active : transparent;
+            animate background, border-color, border-width {
+                duration: Theme.motion-mid;
+                easing: Theme.standard-ease;
+            }
+
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 8px;
+                alignment: center;
+                Text {
+                    text: t.icon-char;
+                    font-family: "Material Icons";
+                    font-size: 22px;
+                    color: t.id == active-id ? Theme.accent : Theme.text3;
+                    vertical-alignment: center;
+                    animate color {
+                        duration: Theme.motion-mid;
+                        easing: Theme.standard-ease;
+                    }
+                }
+                if (t.id == active-id) : Text {
+                    text: t.name;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                    letter-spacing: 0.4px;
+                }
+            }
+
+            TouchArea {
+                clicked => { root.changed(t.id); }
+            }
+        }
+    }
+}

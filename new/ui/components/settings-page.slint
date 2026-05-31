@@ -1,0 +1,364 @@
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+
+// Settings tab page — a scrollable stack of self-contained sections.
+//
+// SECTION CONTRACT (read before adding a section):
+//   Each section is ONE `SettingsSection`-wrapped block placed as a
+//   direct child of the `sections` VerticalLayout below. Sections are
+//   fully independent siblings — they share no layout state — so a
+//   later team can drop in a new section (e.g. Bluetooth) by adding a
+//   single sibling block at the marked insertion point WITHOUT
+//   touching the WiFi block. That keeps such additions conflict-free.
+//
+// The page itself stays render-only: every interactive control just
+// emits a callback that main.slint wires to Rust.
+
+// A titled card section — the visual frame every settings section
+// shares (icon + title header, then arbitrary @children body).
+export component SettingsSection inherits GlassCard {
+    in property <string> title;
+    in property <string> icon-glyph;       // Material Icons codepoint
+    in property <color> icon-tint: Theme.accent;
+
+    // Phase 8 deploy note: `cache-rendering-hint: true` was removed
+    // here because the WiFi and Bluetooth sections carry dynamic text
+    // (current SSID / IP / controller name / paired count) that gets
+    // updated from the WS dispatch loop.  With the hint in place the
+    // femtovg renderer kept the stale cached texture composited under
+    // the wifi/bt dialog's semi-transparent scrim, producing visible
+    // text ghosting once the dialog appeared on top.  These sections
+    // are cheap to redraw (Theme.glass-card tint + a handful of Text
+    // elements, no heavy effects), so removing the cache is safe.
+    tint: Theme.glass-card;
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 14px;
+
+        // ---- Section header ----
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 11px;
+                background: icon-tint.with-alpha(0.14);
+                Text {
+                    text: icon-glyph;
+                    font-family: "Material Icons";
+                    font-size: 19px;
+                    color: icon-tint;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                text: title;
+                font-size: 17px;
+                font-weight: 800;
+                color: Theme.text1;
+                vertical-alignment: center;
+            }
+        }
+
+        @children
+    }
+}
+
+// The WiFi / 网络 section body. Shows a radio on/off toggle and the
+// current-connection summary; tapping the summary opens the scan
+// dialog (handled by main.slint via the `open-wifi-panel` callback).
+component WifiSection inherits SettingsSection {
+    in property <bool> radio-on: false;
+    in property <string> current-ssid: "";
+    in property <string> current-ip: "";
+
+    callback radio-toggled(bool);
+    callback open-panel();
+
+    title: "WiFi / 网络";
+    icon-glyph: "\u{e63e}";          // Material `wifi`
+    icon-tint: Theme.accent;
+
+    // ---- Radio on/off row ----
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: "WiFi";
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.text1;
+            }
+            Text {
+                text: radio-on ? "已开启" : "已关闭";
+                font-size: 12px;
+                color: radio-on ? Theme.green : Theme.text3;
+            }
+        }
+        // Toggle pill — same visual language as MqttLampCard.
+        toggle := Rectangle {
+            width: 52px;
+            height: 30px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 15px;
+            background: radio-on ? Theme.green : Theme.pill-off;
+            animate background { duration: 180ms; }
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: white;
+                y: 3px;
+                x: radio-on ? parent.width - self.width - 3px : 3px;
+                animate x { duration: 180ms; easing: ease-in-out; }
+            }
+            TouchArea {
+                clicked => { root.radio-toggled(!radio-on); }
+            }
+        }
+    }
+
+    Rectangle { height: 1px; background: Theme.separator; }
+
+    // ---- Current connection / "manage networks" row ----
+    // Tapping anywhere opens the WiFi scan dialog.
+    conn-row := Rectangle {
+        height: 58px;
+        border-radius: Theme.r-sm;
+        background: conn-ta.pressed
+            ? Theme.accent.with-alpha(0.10)
+            : Theme.glass-card-soft;
+        border-width: 1px;
+        border-color: Theme.separator;
+        animate background { duration: 120ms; }
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 12px;
+
+            Text {
+                text: radio-on ? "\u{e63e}" : "\u{e648}";
+                font-family: "Material Icons";
+                font-size: 22px;
+                color: (radio-on && current-ssid != "")
+                    ? Theme.accent : Theme.text3;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: !radio-on
+                        ? "WiFi 已关闭"
+                        : (current-ssid != "" ? current-ssid : "未连接网络");
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                    overflow: elide;
+                }
+                Text {
+                    text: (radio-on && current-ssid != "" && current-ip != "")
+                        ? ("IP " + current-ip)
+                        : "点击选择并连接 WiFi";
+                    font-size: 12px;
+                    color: Theme.text3;
+                }
+            }
+            Text {
+                text: "›";
+                font-size: 20px;
+                font-weight: 700;
+                color: Theme.text3;
+                vertical-alignment: center;
+            }
+        }
+        conn-ta := TouchArea {
+            clicked => { root.open-panel(); }
+        }
+    }
+}
+
+// The Bluetooth / 蓝牙 section body. Shows a power on/off toggle and a
+// status summary; tapping the summary opens the scan dialog (handled
+// by main.slint via the `open-bt-panel` callback). A sibling of
+// WifiSection — fully independent, no shared layout state.
+component BluetoothSection inherits SettingsSection {
+    in property <bool> powered: false;
+    in property <string> controller-name: "";
+    in property <int> paired-count: 0;
+
+    callback power-toggled(bool);
+    callback open-panel();
+
+    title: "蓝牙 / Bluetooth";
+    icon-glyph: "\u{e0e4}";          // Material `bluetooth`
+    icon-tint: Theme.accent;
+
+    // ---- Power on/off row ----
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: "蓝牙";
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.text1;
+            }
+            Text {
+                text: powered ? "已开启" : "已关闭";
+                font-size: 12px;
+                color: powered ? Theme.green : Theme.text3;
+            }
+        }
+        // Toggle pill — same visual language as WifiSection.
+        toggle := Rectangle {
+            width: 52px;
+            height: 30px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 15px;
+            background: powered ? Theme.green : Theme.pill-off;
+            animate background { duration: 180ms; }
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: white;
+                y: 3px;
+                x: powered ? parent.width - self.width - 3px : 3px;
+                animate x { duration: 180ms; easing: ease-in-out; }
+            }
+            TouchArea {
+                clicked => { root.power-toggled(!powered); }
+            }
+        }
+    }
+
+    Rectangle { height: 1px; background: Theme.separator; }
+
+    // ---- Device list / "manage devices" row ----
+    // Tapping anywhere opens the Bluetooth scan dialog.
+    bt-row := Rectangle {
+        height: 58px;
+        border-radius: Theme.r-sm;
+        background: bt-ta.pressed
+            ? Theme.accent.with-alpha(0.10)
+            : Theme.glass-card-soft;
+        border-width: 1px;
+        border-color: Theme.separator;
+        animate background { duration: 120ms; }
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 12px;
+
+            Text {
+                text: powered ? "\u{e0e4}" : "\u{e0e7}";
+                font-family: "Material Icons";
+                font-size: 22px;
+                color: powered ? Theme.accent : Theme.text3;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: !powered
+                        ? "蓝牙已关闭"
+                        : (controller-name != ""
+                            ? controller-name
+                            : "蓝牙控制器");
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                    overflow: elide;
+                }
+                Text {
+                    text: powered
+                        ? (paired-count > 0
+                            ? (paired-count + " 个已配对设备 · 点击管理")
+                            : "点击扫描并连接设备")
+                        : "点击开启并管理蓝牙设备";
+                    font-size: 12px;
+                    color: Theme.text3;
+                }
+            }
+            Text {
+                text: "›";
+                font-size: 20px;
+                font-weight: 700;
+                color: Theme.text3;
+                vertical-alignment: center;
+            }
+        }
+        bt-ta := TouchArea {
+            clicked => { root.open-panel(); }
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    // ---- WiFi section inputs ----
+    in property <bool> wifi-radio-on: false;
+    in property <string> wifi-ssid: "";
+    in property <string> wifi-ip: "";
+
+    // ---- WiFi section callbacks ----
+    callback wifi-radio-toggled(bool);
+    callback wifi-panel-opened();
+
+    // >>> BLUETOOTH SECTION CALLBACKS / PROPERTIES HERE <<<
+    // ---- Bluetooth section inputs ----
+    in property <bool> bt-powered: false;
+    in property <string> bt-controller-name: "";
+    in property <int> bt-paired-count: 0;
+
+    // ---- Bluetooth section callbacks ----
+    callback bt-power-toggled(bool);
+    callback bt-panel-opened();
+
+    Flickable {
+        viewport-width: self.width;
+        viewport-height: sections.preferred-height;
+
+        sections := VerticalLayout {
+            padding: 4px;
+            spacing: 16px;
+            alignment: start;
+
+            // NOTE: "设置" page title moved up to main.slint's shared
+            // 38px header.  See mqtt-page.slint for refactor rationale.
+
+            // ============ WiFi / 网络 SECTION ============
+            WifiSection {
+                radio-on: wifi-radio-on;
+                current-ssid: wifi-ssid;
+                current-ip: wifi-ip;
+                radio-toggled(on) => { root.wifi-radio-toggled(on); }
+                open-panel => { root.wifi-panel-opened(); }
+            }
+
+            // >>> BLUETOOTH SECTION HERE <<<
+            // ============ 蓝牙 / Bluetooth SECTION ============
+            BluetoothSection {
+                powered: bt-powered;
+                controller-name: bt-controller-name;
+                paired-count: bt-paired-count;
+                power-toggled(on) => { root.bt-power-toggled(on); }
+                open-panel => { root.bt-panel-opened(); }
+            }
+        }
+    }
+}

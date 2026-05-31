@@ -1,0 +1,115 @@
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+
+// MusicCard — Quiet Console 深色版
+// 接口与原版一致；硬编码 iOS 蓝/黑透明 → Theme tokens
+export component MusicCard inherits GlassCard {
+    in property <string> title: "未在播放";
+    in property <string> artist: "";
+    in property <float> progress: 0.0;  // 0..1
+    in property <bool> playing: false;
+    in property <color> cover-color: Theme.accent;
+    callback play-toggle();
+    callback next();
+    callback prev();
+
+    min-height: 80px;
+
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+        alignment: start;
+
+        // 封面 — 实色，不画 gradient/shadow（Mali fillrate 友好）
+        Rectangle {
+            width: 52px;
+            height: 52px;
+            border-radius: 13px;
+            background: cover-color;
+
+            Text {
+                text: "\u{e415}";  // music_note
+                font-family: "Material Icons";
+                font-size: 24px;
+                color: Theme.on-accent;  // 白字坐在 accent 实色封面上
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            // playing 时一个静态描边圈（之前用 animation-tick 的呼吸圈已删）
+            if (playing) : Rectangle {
+                width: parent.width + 6px;
+                height: parent.height + 6px;
+                x: -3px;
+                y: -3px;
+                border-radius: 15.5px;
+                border-width: 2px;
+                border-color: Theme.accent.with-alpha(0.5);
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            alignment: center;
+
+            Text {
+                text: title;
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text1;
+                overflow: elide;
+            }
+            Text {
+                text: artist;
+                font-size: 11px;
+                color: Theme.text3;
+                overflow: elide;
+            }
+            // 进度条 — 取消渐变填充，纯 accent 实色
+            Rectangle {
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.pill-off;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: parent.height;
+                    width: parent.width * clamp(progress, 0, 1);
+                    border-radius: 1.5px;
+                    background: Theme.accent;
+                    animate width {
+                        duration: 500ms;
+                        easing: ease-out;
+                    }
+                }
+            }
+        }
+
+        // 播放/暂停按钮
+        play-btn := Rectangle {
+            width: 36px;
+            height: 36px;
+            border-radius: 18px;
+            y: (parent.height - self.height) / 2;
+            background: ta.pressed ? Theme.accent-soft-2 : Theme.accent-soft;
+            animate background {
+                duration: Theme.motion-fast;
+                easing: Theme.standard-ease;
+            }
+
+            Text {
+                text: playing ? "\u{e47c}" : "\u{e4cb}";  // pause / play_arrow
+                font-family: "Material Icons";
+                font-size: 18px;
+                color: Theme.accent;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            ta := TouchArea {
+                clicked => { root.play-toggle(); }
+            }
+        }
+    }
+}

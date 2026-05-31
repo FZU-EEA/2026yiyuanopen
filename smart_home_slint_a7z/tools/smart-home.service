@@ -1,0 +1,38 @@
+[Unit]
+Description=Smart Home Slint UI (A7Z, connected to qsm368zp gateway)
+Documentation=file:///opt/smart_home_slint/
+After=lightdm.service network-online.target
+Wants=network-online.target
+Requires=lightdm.service
+# Conflicts with ar-hud.service — both want the same X11 display. Stop
+# ar-hud first if you want to start smart-home. Keep both enabled is
+# fine; only one should be `active` at a time.
+Conflicts=ar-hud.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/smart_home_slint
+# X11/winit (matches ar-hud, shares lightdm). The legacy linuxkms-noseat
+# config (Phase A) fought lightdm for DRM master and only worked when
+# the display manager was disabled; we keep the simpler X11 path.
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=/var/run/lightdm/root/:0
+Environment=SLINT_BACKEND=winit
+Environment=SLINT_SCALE_FACTOR=1.0
+Environment=WINIT_X11_SCALE_FACTOR=1.0
+# Gateway link (qsm368zp). BACKEND_TOKEN lives in the env file below
+# so the unit can be deployed without re-flashing the secret. The
+# leading dash makes the file optional — first-boot still comes up.
+Environment=BACKEND_URL=http://192.168.3.200:8765
+Environment=SENSOR_URL=http://106.126.2.127:5000
+Environment=IDLE_SECS=60
+EnvironmentFile=-/etc/smart-home-client/env
+ExecStart=/opt/smart_home_slint/smart_home
+Restart=on-failure
+RestartSec=3
+StandardOutput=append:/var/log/smart_home.log
+StandardError=append:/var/log/smart_home.log
+
+[Install]
+WantedBy=graphical.target

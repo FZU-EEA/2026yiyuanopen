@@ -1,0 +1,40 @@
+[Unit]
+Description=Smart Home Backend (FastAPI) — owns MQTT / nmcli / bluetoothctl / MIoT / EC200U
+Documentation=file:///opt/smart-home-backend/
+After=network-online.target mosquitto.service NetworkManager.service bluetooth.service
+Wants=network-online.target mosquitto.service NetworkManager.service bluetooth.service
+# Phase 8 — the backend shells out to nmcli + bluetoothctl, so the
+# corresponding system services must be up.  mosquitto is the local
+# DSLamp broker the backend connects to.
+
+[Service]
+Type=simple
+# Board runs Ubuntu 22.04 with the default root account.  Stays as
+# root because the backend now drives nmcli + bluetoothctl, both of
+# which need privileged access to NetworkManager / BlueZ on this
+# distro.
+User=root
+Group=root
+WorkingDirectory=/opt/smart-home-backend
+Environment=SMART_HOME_STATE=/var/lib/smart-home-backend/state.json
+# Phase 8 — broker, sensor URL, WiFi iface, BT scan window all
+# consumed here now instead of the Slint UI.
+Environment=MQTT_BROKER=127.0.0.1:1883
+Environment=SENSOR_URL=http://106.126.2.127:5000
+Environment=WIFI_IFACE=wlan0
+Environment=BT_SCAN_SECS=8
+# Phase 9 — bind on all interfaces so the AR glasses (A7Z, 192.168.x)
+# can reach /api/ar/*. Non-loopback callers are gated by AR_TOKEN
+# (see main.py ar_token_gate middleware); the local Slint UI keeps
+# talking to 127.0.0.1 and is exempt from the token check.
+# AR_TOKEN is loaded from /etc/smart-home-backend.env if present;
+# the leading dash makes the file optional so first-boot still works.
+EnvironmentFile=-/etc/smart-home-backend.env
+ExecStart=/usr/bin/python3 -m uvicorn smart_home_backend.main:app --host 0.0.0.0 --port 8765
+Restart=on-failure
+RestartSec=3
+StandardOutput=append:/var/log/smart-home-backend.log
+StandardError=append:/var/log/smart-home-backend.log
+
+[Install]
+WantedBy=multi-user.target

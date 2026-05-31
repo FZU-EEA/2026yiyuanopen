@@ -1,0 +1,273 @@
+import { Theme } from "../theme.slint";
+
+// Dynamic Island-style notification with full gesture surface.
+//
+// Three visual states gated by `visible-flag` (set from Rust) and an
+// internal `expanded` flag:
+//   • IDLE      – visible-flag=false           → tiny invisible capsule
+//   • COMPACT   – visible-flag=true expanded=false → 372×60 pill banner
+//   • EXPANDED  – visible-flag=true expanded=true  → 620×220 detail card
+//
+// Gestures (only while visible-flag=true):
+//   • COMPACT
+//       up swipe   (dy < -40)            → dismissed()
+//       side swipe (|dx| > 80 && |dx|>|dy|) → dismissed()
+//       pull down  (dy > 36)             → expanded = true
+//   • EXPANDED
+//       tap (no drag)                    → expanded = false (collapse)
+//       up swipe   (dy < -40)            → dismissed()
+//       side swipe (|dx| > 100)          → dismissed()
+//
+// The `changed visible-flag` handler resets all gesture state when
+// Rust auto-dismisses (4 s timer) so the next notification always
+// starts in COMPACT — no leaked `expanded=true` from the previous one.
+//
+// THEME NOTE (unchanged from earlier revision):
+//   • Night: pure OLED #0B0B0F + white text
+//   • Day:   warm-white glass-card-strong + 1px Daylight stroke + dark text
+export component NotificationBanner inherits Rectangle {
+    in property <bool> visible-flag: false;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> icon-emoji;
+    in property <color> accent;
+    callback dismissed();
+
+    // ---- Internal gesture state ----
+    property <bool> expanded: false;
+    property <length> drag-x: 0px;
+    property <length> drag-y: 0px;
+    property <bool> dragging: false;
+    // Animate drag-x / drag-y at the root scope (same scope where
+    // they're declared — Slint refuses `animate` on properties owned
+    // by another element).  This drives the snap-back when the user
+    // releases below threshold: dragging=true zeroes the duration so
+    // each `moved` event is instant; on release dragging→false flips
+    // it to a 320 ms ease-out that smooths drag-x/drag-y back to 0.
+    animate drag-x, drag-y {
+        duration: dragging ? 0ms : 320ms;
+        easing: cubic-bezier(0.2, 0, 0.2, 1);
+    }
+
+    // When Rust clears visible-flag (auto-dismiss timer or external
+    // dismiss), drop all gesture state so the next show is COMPACT.
+    changed visible-flag => {
+        if (!visible-flag) {
+            root.expanded = false;
+            root.drag-x = 0px;
+            root.drag-y = 0px;
+            root.dragging = false;
+        }
+    }
+
+    background: transparent;
+
+    island := Rectangle {
+        // Base geometry — picked by (visible-flag, expanded) state.
+        property <length> base-width: !visible-flag ? 112px
+            : (expanded ? 620px : 372px);
+        property <length> base-height: !visible-flag ? 28px
+            : (expanded ? 220px : 60px);
+        property <length> base-y: visible-flag ? 14px : 10px;
+
+        // Drag offsets stack on top of the base geometry so the user's
+        // finger pulls the whole island around for haptic feedback.
+        x: (parent.width - self.width) / 2 + drag-x;
+        y: base-y + drag-y;
+        width: base-width;
+        height: base-height;
+        // Pill-shape when compact (height/2), softer 22 when expanded
+        // (a card-style island still reads as a notification, not a sheet).
+        border-radius: !visible-flag ? 14px : (expanded ? 22px : 30px);
+        // Night = OLED black silhouette; Day = warm-white floating card.
+        background: Theme.dark-mode ? #0B0B0F : Theme.glass-card-strong;
+        border-width: Theme.dark-mode ? 0px : 1px;
+        border-color: Theme.dark-mode ? transparent : Theme.glass-stroke-hi;
+        clip: true;
+        opacity: visible-flag ? 1.0 : 0.0;
+        // Disable the cached-render layer while dragging (every frame
+        // changes x/y → cache would be re-uploaded each frame anyway).
+        cache-rendering-hint: !dragging;
+
+        animate background, border-color, border-width {
+            duration: Theme.motion-mid;
+            easing: Theme.standard-ease;
+        }
+        // Animate the BASE properties (not the final x/y/width/height).
+        // The bug fix story:
+        //
+        //   width is bound to base-width, x is computed
+        //   `(parent.width - self.width)/2 + drag-x`.  If we put
+        //   `animate width` and `animate x` here, the spring on width
+        //   moves the *target* of x while x's own animate runs with a
+        //   different easing.  The lag between the two animations
+        //   off-centres the island mid-morph — visually "弹出后向右漂
+        //   一段再回到中间", exactly the reported regression.
+        //
+        // Fix: only animate the BASE properties (the raw springs) and
+        // drag-x / drag-y (the user-input layer).  width / height / x / y
+        // are then derived per frame from already-smooth inputs, and the
+        // centring formula stays exactly satisfied at every moment.
+        animate base-width, base-height, base-y {
+            duration: dragging ? 0ms : 460ms;
+            easing: cubic-bezier(0.32, 1.42, 0.5, 1);
+        }
+        // (drag-x / drag-y animation lives at root scope — Slint requires
+        // animate blocks to be in the same element scope as the property.)
+        animate opacity { duration: 200ms; easing: ease-out; }
+        animate border-radius {
+            duration: 280ms;
+            easing: Theme.standard-ease;
+        }
+
+        HorizontalLayout {
+            padding-left: expanded ? 18px : 8px;
+            padding-right: expanded ? 22px : 20px;
+            padding-top: expanded ? 16px : 8px;
+            padding-bottom: expanded ? 16px : 8px;
+            spacing: expanded ? 16px : 12px;
+            opacity: visible-flag ? 1.0 : 0.0;
+            animate opacity { duration: 160ms; easing: ease-out; }
+
+            // Accent-coloured icon disc — slightly larger in expanded view.
+            // Wrapped in VerticalLayout so we can top-align in expanded
+            // mode (icon at card top while text wraps to multi-line).
+            VerticalLayout {
+                alignment: expanded ? start : center;
+                horizontal-stretch: 0;
+                Rectangle {
+                    width: expanded ? 56px : 44px;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: accent;
+                    animate width {
+                        duration: 280ms;
+                        easing: Theme.standard-ease;
+                    }
+                    Text {
+                        text: icon-emoji;
+                        font-family: "Material Icons";
+                        font-size: expanded ? 28px : 22px;
+                        color: Theme.on-accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        animate font-size {
+                            duration: 280ms;
+                            easing: Theme.standard-ease;
+                        }
+                    }
+                }
+            }
+
+            // Title + subtitle.  Subtitle elides on compact, wraps on
+            // expanded — so the detail view can show multi-line bodies.
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: expanded ? 4px : 1px;
+
+                Text {
+                    text: title;
+                    font-size: expanded ? 20px : 15px;
+                    font-weight: 800;
+                    color: Theme.dark-mode ? #FFFFFF : Theme.text1;
+                    animate color, font-size {
+                        duration: Theme.motion-mid;
+                        easing: Theme.standard-ease;
+                    }
+                    overflow: elide;
+                }
+                Text {
+                    text: subtitle;
+                    font-size: expanded ? 14px : 12px;
+                    color: Theme.dark-mode ? #9C9CA2 : Theme.text3;
+                    animate color, font-size {
+                        duration: Theme.motion-mid;
+                        easing: Theme.standard-ease;
+                    }
+                    wrap: expanded ? word-wrap : no-wrap;
+                    overflow: elide;
+                }
+
+                // Gesture hint, expanded view only.
+                if (expanded) : Text {
+                    text: "↑ 上滑或 ← → 侧滑关闭  ·  点击折叠";
+                    font-size: 10px;
+                    font-weight: 500;
+                    color: Theme.dark-mode ? #6F6F75 : Theme.text4;
+                    horizontal-alignment: left;
+                }
+            }
+
+            // Trailing accent dot.  Tops-aligns with the icon disc in
+            // expanded mode (same VerticalLayout alignment trick).
+            VerticalLayout {
+                alignment: expanded ? start : center;
+                horizontal-stretch: 0;
+                Rectangle {
+                    width: 9px;
+                    height: 9px;
+                    border-radius: 4.5px;
+                    background: accent;
+                }
+            }
+        }
+
+        // ---- Gesture surface ----
+        // One TouchArea handles everything: drag tracking, threshold
+        // dispatch on release, tap-to-collapse in expanded mode.
+        // Only mounted while the banner is visible; the idle capsule
+        // therefore stays click-through.
+        if (visible-flag) : TouchArea {
+            moved => {
+                if (!self.pressed) {
+                    return;
+                }
+                // Use Slint's standard drag-accumulator pattern — same
+                // trick the home-screen tiles use to stay stable while
+                // the dragged element moves with the finger.
+                root.drag-x = root.drag-x + (self.mouse-x - self.pressed-x);
+                root.drag-y = root.drag-y + (self.mouse-y - self.pressed-y);
+                if (!root.dragging
+                 && (abs(root.drag-x) > 4px || abs(root.drag-y) > 4px)) {
+                    root.dragging = true;
+                }
+            }
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.up) {
+                    if (root.dragging) {
+                        // ---- Threshold-based gesture dispatch ----
+                        // Up-swipe: always dismisses.
+                        // Side-swipe: dismisses if dominant horizontal.
+                        // Pull-down: expands (compact only).
+                        // Anything below threshold → snap-back.
+                        if (root.drag-y < -40px) {
+                            root.dismissed();
+                        } else if (abs(root.drag-x) > (root.expanded ? 100px : 80px)
+                                && abs(root.drag-x) > abs(root.drag-y)) {
+                            root.dismissed();
+                        } else if (!root.expanded && root.drag-y > 36px) {
+                            root.expanded = true;
+                        }
+                        // Always clear drag offsets so the island
+                        // springs back to its base position (animate
+                        // x,y handles the visual).  If we dismissed,
+                        // Rust will clear visible-flag and our changed
+                        // handler resets everything anyway.
+                        root.drag-x = 0px;
+                        root.drag-y = 0px;
+                        root.dragging = false;
+                    } else {
+                        // Pure tap (no drag crossed the 4px hysteresis).
+                        //   Compact: tap is a no-op (avoid accidental
+                        //            triggers while the banner is up).
+                        //   Expanded: tap collapses back to compact.
+                        if (root.expanded) {
+                            root.expanded = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,78 @@
+import { Theme } from "../theme.slint";
+
+// One row in the "Top 5 device usage today" list on the Energy tab.
+// Shows device icon, name, formatted on-time, and a small share bar.
+export component DeviceUsageRow inherits Rectangle {
+    in property <string> name;
+    in property <string> icon;
+    in property <string> time-text;   // formatted "3h 12m"
+    in property <float> share;        // 0..1 relative to top entry
+
+    height: 52px;
+    border-radius: 14px;
+    background: Theme.glass-card-soft;
+    border-width: 1px;
+    border-color: Theme.glass-stroke;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        alignment: start;
+
+        // Icon chip.
+        Rectangle {
+            width: 32px;
+            height: 32px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 10px;
+            background: Theme.teal.with-alpha(0.15);
+            Text {
+                // Rust feeds a Material Icons glyph char (glyph(dev_icon))
+                // — font-family MUST be set or it renders as tofu.
+                text: icon;
+                font-family: "Material Icons";
+                font-size: 16px;
+                color: Theme.teal;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // Name + share bar stacked.
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            alignment: center;
+            Text {
+                text: name;
+                font-size: 13.5px;
+                font-weight: 600;
+                color: Theme.text1;
+                overflow: elide;
+            }
+            Rectangle {
+                height: 5px;
+                border-radius: 3px;
+                background: Theme.glass-stroke;
+                Rectangle {
+                    x: 0; y: 0;
+                    width: parent.width * max(0.02, min(1.0, share));
+                    height: parent.height;
+                    border-radius: 3px;
+                    background: Theme.accent;
+                }
+            }
+        }
+
+        Text {
+            text: time-text;
+            font-size: 14px;
+            font-weight: 700;
+            color: Theme.accent;
+            vertical-alignment: center;
+        }
+    }
+}

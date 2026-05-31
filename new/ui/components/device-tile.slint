@@ -1,0 +1,324 @@
+import { Theme } from "../theme.slint";
+
+// Windows-Metro-style device tile.
+//
+// Three sizes — Small 1×1 / Wide 2×1 / Large 2×2 — cycled by
+// double-tap in edit mode.  Owns its grid (col, row) and size in
+// in-out properties so drag and double-tap mutate state directly.
+//
+// SESSION-ONLY: layout state lives in the Slint tree.  When the
+// device list re-binds from Rust the `for` loop creates fresh
+// tiles and positions reset.  Persistence (Rust `/api/tile-layout`
+// endpoint) is intentionally out of scope for v1.
+//
+// Edit-mode entry is the PARENT's responsibility (a wrench button in
+// the home header — keeps long-press / Timer plumbing out of the
+// per-tile component).  This component receives `edit-mode` as an
+// `in property` and changes behaviour accordingly:
+//   • edit-mode = false   tap → toggle device, drag = no-op
+//   • edit-mode = true    drag → reposition, double-tap → cycle size
+export enum TileSize { Small, Wide, Large }
+
+export component DeviceTile inherits Rectangle {
+    // ---- device data ----
+    in property <string> name;
+    in property <string> value-label;
+    in property <bool> is-on: false;
+    in property <string> icon: "\u{e1ca}";
+
+    // ---- tile state ----
+    // NOTE: `col` and `row` are reserved by Slint's GridLayout property
+    // namespace even on a Rectangle child — using them as in-out names
+    // triggers "Cannot override property 'col'". Use grid-x / grid-y.
+    in property <bool> edit-mode: false;
+    in property <int> initial-grid-x: 0;
+    in property <int> initial-grid-y: 0;
+    in property <TileSize> initial-size: TileSize.Wide;
+    // Cell bumped 88 → 100: Wide tile content (40px icon + 1px gap +
+    // 13px name + 1px gap + 11px value = 66px) plus 24px vertical
+    // padding wants ≥ 90px inner — at cell=88 the labels got clipped
+    // by space-between layout.  100 leaves 76px inner = 10px headroom.
+    in property <length> cell: 100px;
+    in property <length> gap: 12px;
+    in property <duration> appear-delay: 0ms;
+
+    // BINDING-NOT-INIT: previously these were plain in-out properties
+    // populated by an `init =>` handler reading initial-grid-x/y.  But
+    // Slint runs `init` on the for-loop instance BEFORE the parent's
+    // bindings (`mod(i,3)*2` etc.) have propagated into `initial-*`,
+    // so every tile ended up at (0,0) — stacked on top of each other.
+    // Using a binding-expression initializer guarantees the first
+    // read sees the propagated value; the binding is broken on the
+    // first write (drag-snap / double-tap resize), pinning the tile
+    // exactly like Apple Home / Windows Live Tiles after edit.
+    in-out property <int> grid-x: initial-grid-x;
+    in-out property <int> grid-y: initial-grid-y;
+    in-out property <TileSize> tile-size: initial-size;
+
+    init => {
+        appear-t = 1.0;
+    }
+
+    callback toggled();
+    callback layout-changed();
+    callback deleted();
+
+    // ---- session-only hide state ----
+    // Apple-Home style: the minus badge in edit-mode marks the tile
+    // hidden. Hidden tiles render as a faded "+" placeholder ONLY in
+    // edit mode (tap to restore); outside edit mode they are fully
+    // invisible.  No data loss — the underlying device still exists
+    // in current-devices, we just don't draw it on the home grid.
+    in-out property <bool> hidden: false;
+
+    // Size in cells
+    property <int> w-cells: tile-size == TileSize.Small ? 1 : 2;
+    property <int> h-cells: tile-size == TileSize.Large ? 2 : 1;
+    width:  w-cells * cell + (w-cells - 1) * gap;
+    height: h-cells * cell + (h-cells - 1) * gap;
+
+    // Drag offset (relative to grid-snapped base position)
+    property <length> drag-dx: 0px;
+    property <length> drag-dy: 0px;
+    property <bool> dragging: false;
+
+    // Entrance + edit wobble
+    property <float> appear-t: 0;
+    animate appear-t {
+        duration: 220ms;
+        delay: appear-delay;
+        easing: cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    // Wobble PAUSES during drag.  Without this gate the 64Hz sin-tick
+    // adds ±1px to x/y on every frame on top of the user's drag-dx,
+    // which combined with the `animate x, y` block creates the visible
+    // drag jitter ("严重抖动").  Only wobble in edit-mode AND idle.
+    property <length> wobble-x:
+        (edit-mode && !dragging) ? sin(animation-tick() * 360deg / 280ms) * 1px : 0px;
+    property <length> wobble-y:
+        (edit-mode && !dragging) ? cos(animation-tick() * 360deg / 320ms) * 1px : 0px;
+
+    // Computed display position.  The 16px inset on both axes leaves
+    // clearance for the (-8px, -8px) delete badge on the leftmost /
+    // topmost tiles — without it the Flickable viewport clipped the
+    // badge corners off the canvas edge.
+    x: 16px + grid-x * (cell + gap) + drag-dx + (edit-mode ? wobble-x : 0px);
+    y: 16px + grid-y * (cell + gap) + drag-dy + (edit-mode ? wobble-y : 0px)
+       + (1.0 - appear-t) * 4px;
+    // Hidden tile is invisible in normal mode, faded placeholder in edit mode.
+    visible: !hidden || edit-mode;
+    opacity: appear-t * (ta.pressed && !edit-mode ? 0.88
+        : (hidden ? 0.35 : 1.0));
+    animate opacity {
+        duration: Theme.motion-mid;
+        easing: Theme.standard-ease;
+    }
+    animate x, y {
+        duration: dragging ? 0ms : Theme.motion-mid;
+        easing: Theme.standard-ease;
+    }
+    animate width, height {
+        duration: Theme.motion-mid;
+        easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    // Surface — hidden placeholder uses bg3 instead of glass-card so
+    // it reads as "absent slot" rather than a real surface.
+    border-radius: Theme.r-md;
+    background: hidden ? Theme.bg3
+        : (is-on ? Theme.accent-soft : Theme.glass-card);
+    border-width: hidden ? 1px : (is-on ? 2px : 1px);
+    border-color: hidden ? Theme.glass-stroke
+        : (is-on ? Theme.stroke-active : Theme.glass-stroke);
+    animate background, border-color, border-width {
+        duration: Theme.motion-mid;
+        easing: Theme.standard-ease;
+    }
+
+    // Real device content — only visible when this slot is actually
+    // showing a device (not hidden / not a placeholder).
+    if (!hidden) : VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+        alignment: space-between;
+
+        // Icon disc
+        Rectangle {
+            horizontal-stretch: 0;
+            width: tile-size == TileSize.Small ? 32px : 40px;
+            height: self.width;
+            border-radius: self.width / 3;
+            background: is-on ? Theme.accent : Theme.bg3;
+            animate background {
+                duration: Theme.motion-mid;
+                easing: Theme.standard-ease;
+            }
+            Text {
+                text: icon;
+                font-family: "Material Icons";
+                font-size: tile-size == TileSize.Small ? 16px : 20px;
+                color: is-on ? Theme.on-accent : Theme.text2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // Labels
+        VerticalLayout {
+            spacing: 1px;
+            Text {
+                text: name;
+                font-size: tile-size == TileSize.Small ? 10px : 13px;
+                font-weight: 700;
+                color: Theme.text1;
+                overflow: elide;
+            }
+            if (tile-size != TileSize.Small && value-label != "") : Text {
+                text: value-label;
+                font-size: 11px;
+                color: Theme.text3;
+                overflow: elide;
+            }
+        }
+    }
+
+    // Hidden-slot placeholder: a centered "+" disc.  Tap (anywhere on
+    // the tile via the main TouchArea below) in edit mode restores
+    // the tile to its visible state.
+    if (hidden) : Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: tile-size == TileSize.Small ? 28px : 36px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: Theme.glass-stroke-hi;
+        Text {
+            text: "+";
+            font-size: tile-size == TileSize.Small ? 20px : 26px;
+            font-weight: 700;
+            color: Theme.text2;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Edit-mode minus badge (top-left, Apple style).  Now wired:
+    // tapping fires `deleted` and locally flips `hidden = true`.
+    if (edit-mode && !hidden) : Rectangle {
+        x: -8px;
+        y: -8px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: Theme.rose;
+        // Subtle shadow ring so the badge reads above the tile edge.
+        border-width: 2px;
+        border-color: Theme.bg1;
+        Text {
+            text: "—";
+            font-size: 16px;
+            font-weight: 800;
+            color: #FFFFFF;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        // Own TouchArea so the badge swallows the tap before it
+        // reaches the main tile drag/double-tap logic.
+        TouchArea {
+            clicked => {
+                root.hidden = true;
+                root.deleted();
+                root.layout-changed();
+            }
+        }
+    }
+
+    // Double-tap tracker — captures animation-tick at tap time (NOT a
+    // reactive binding — `= animation-tick()` inside a callback stores
+    // a one-shot value).
+    property <duration> last-tap-time: 0ms;
+
+    ta := TouchArea {
+        moved => {
+            if (!self.pressed) {
+                return;
+            }
+            // SLINT STANDARD DRAG PATTERN — `drag-dx += mouse-x - pressed-x`.
+            //
+            // Earlier attempts failed for two reasons:
+            //   1. `drag-dx = mouse-x - pressed-x` (no accumulation):
+            //      after drag-dx is written, the tile shifts by drag-dx,
+            //      which slides ta's local coord frame by the same amount.
+            //      Next frame mouse-x has "caught up" → mouse-x equals
+            //      pressed-x again → drag-dx assigned 0 → tile springs
+            //      back → mouse-x diverges again → severe oscillation.
+            //   2. `drag-dx = absolute-position + mouse-x - press-abs`:
+            //      Slint 1.16's absolute-position binding isn't read
+            //      synchronously with mouse-x inside this callback —
+            //      they sample tile.x from different reactive snapshots,
+            //      so the supposed cancellation breaks and drag-dx jumps
+            //      to a wildly wrong value → tile flies off-screen.
+            //
+            // Accumulation is self-correcting: each `moved` adds the
+            // *current* local offset (mouse-x − pressed-x) to drag-dx.
+            // Because the tile moved by drag-dx between events, that
+            // local offset only reflects the finger's MARGINAL move
+            // since the last `moved` — adding it pins drag-dx to the
+            // true finger displacement. If `moved` refires without
+            // finger motion (e.g. coalesced-event echo) the marginal
+            // is 0 and drag-dx is left untouched.
+            if (!root.dragging
+             && root.edit-mode
+             && !root.hidden
+             && (abs(self.mouse-x - self.pressed-x) > 6px
+              || abs(self.mouse-y - self.pressed-y) > 6px)) {
+                root.dragging = true;
+            }
+            if (root.dragging) {
+                root.drag-dx = root.drag-dx + (self.mouse-x - self.pressed-x);
+                root.drag-dy = root.drag-dy + (self.mouse-y - self.pressed-y);
+            }
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.up) {
+                if (root.dragging) {
+                    // Snap to nearest grid cell — clamp to non-negative
+                    root.grid-x = max(0,
+                        round((root.grid-x * (root.cell + root.gap) + root.drag-dx)
+                              / (root.cell + root.gap)));
+                    root.grid-y = max(0,
+                        round((root.grid-y * (root.cell + root.gap) + root.drag-dy)
+                              / (root.cell + root.gap)));
+                    root.dragging = false;
+                    root.drag-dx = 0px;
+                    root.drag-dy = 0px;
+                    root.layout-changed();
+                } else if (root.hidden && root.edit-mode) {
+                    // Restore a hidden placeholder by tapping it.
+                    root.hidden = false;
+                    root.layout-changed();
+                } else if (root.edit-mode) {
+                    // Edit-mode tap: detect double-tap to cycle size
+                    if (animation-tick() - root.last-tap-time < 320ms) {
+                        if (root.tile-size == TileSize.Small) {
+                            root.tile-size = TileSize.Wide;
+                        } else if (root.tile-size == TileSize.Wide) {
+                            root.tile-size = TileSize.Large;
+                        } else {
+                            root.tile-size = TileSize.Small;
+                        }
+                        root.layout-changed();
+                        root.last-tap-time = 0ms;
+                    } else {
+                        root.last-tap-time = animation-tick();
+                    }
+                } else {
+                    // Normal mode: single tap → toggle device
+                    root.toggled();
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,94 @@
+import { Theme } from "../theme.slint";
+
+// FamilyStrip — Quiet Console 深色版
+// 主要改动：
+//   1. 头像移除 12px drop-shadow（per handoff："shadow heavily impacts
+//      Mali G52 fill rate"；present 状态 4 个头像 × 12px blur = 显著开销）
+//   2. 用 1.5px border ring 代替，深色底下 present/absent 对比更明显
+//   3. 文字色保持原层级
+export struct FamilyMemberData {
+    id: string,
+    name: string,
+    initial: string,
+    color: color,
+    present: bool,
+}
+
+export component FamilyStrip inherits Rectangle {
+    in property <[FamilyMemberData]> members;
+    callback toggle-presence(string);
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+
+        for m in members: Rectangle {
+            width: 48px;
+            height: 68px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: m.present ? m.color : Theme.pill-off;
+                    border-width: m.present ? 0px : 1px;
+                    border-color: Theme.glass-stroke;
+                    opacity: m.present ? 1.0 : 0.7;
+                    animate background, opacity, border-width {
+                        duration: Theme.motion-mid;
+                        easing: Theme.standard-ease;
+                    }
+
+                    Text {
+                        text: m.initial;
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: m.present ? Theme.on-accent : Theme.text3;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        animate color {
+                            duration: Theme.motion-mid;
+                            easing: Theme.standard-ease;
+                        }
+                    }
+
+                    // 在线指示点 — 实色 + bg1 描边形成「外掐」效果
+                    if (m.present) : Rectangle {
+                        width: 12px;
+                        height: 12px;
+                        x: parent.width - self.width / 2;
+                        y: parent.height - self.height / 2;
+                        border-radius: 6px;
+                        background: Theme.green;
+                        border-width: 2px;
+                        border-color: Theme.bg1;
+                    }
+                }
+
+                Text {
+                    text: m.name;
+                    font-size: 10px;
+                    color: m.present ? Theme.text1 : Theme.text3;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                    animate color {
+                        duration: Theme.motion-mid;
+                        easing: Theme.standard-ease;
+                    }
+                }
+            }
+
+            ta := TouchArea {
+                clicked => { root.toggle-presence(m.id); }
+            }
+            y: ta.pressed ? 2px : 0;
+            animate y {
+                duration: Theme.motion-fast;
+                easing: Theme.standard-ease;
+            }
+        }
+    }
+}

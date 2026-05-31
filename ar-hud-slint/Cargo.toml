@@ -24,13 +24,20 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # This keeps cross-compile against the sysroot working without installing
 # libdbus-1-dev:arm64 or libbluetooth-dev:arm64.
 bluer = { version = "0.17", default-features = false, features = ["bluetoothd"] }
-tokio = { version = "1", default-features = false, features = ["rt", "sync", "time", "macros"] }
+# Phase 9 — added `net` + `io-util` so tokio-tungstenite can open the WS
+# socket to the gateway; current-thread runtime stays sufficient since
+# the gateway client runs on its own thread.
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time", "macros", "net", "io-util"] }
 futures = "0.3"
 
 # OSM tile fetcher — blocking reqwest with rustls (no OpenSSL native link).
-# Kept for the legacy raster tile loader (src/tile_loader.rs); the vector
-# map path (src/vector_map.rs) consumes a pre-fetched JSON instead.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking"] }
+# Phase 9 also uses the async API (default-available) to pull /api/ar/snapshot.
+# `json` enables the `.json::<T>()` helper for serde deserialisation.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking", "json"] }
+
+# Phase 9 — WS client to /api/ar/ws. `connect` enables connect_async
+# (implies handshake). No TLS feature: gateway is HTTP/WS over LAN.
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect"] }
 
 # Vector map asset (JSON produced by tools/fetch_vector_roads.py).
 serde = { version = "1", features = ["derive"] }

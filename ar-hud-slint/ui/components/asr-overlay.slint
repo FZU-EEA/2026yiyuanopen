@@ -1,0 +1,29 @@
+// Phase 9 — ASR transcription overlay. Bottom-centre half-transparent
+// pill. Visible only when text is non-empty; otherwise the area stays
+// reserved for the rear lane bars below.
+
+import { Theme } from "../theme.slint";
+
+export component AsrOverlay inherits Rectangle {
+    in property <string> text: "";
+
+    visible: root.text != "";
+    background: rgba(0, 0, 0, 0.55);
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.nav;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            horizontal-stretch: 1;
+            text: "ASR · " + root.text;
+            font-family: Theme.font;
+            font-size: Theme.fs-body-md;
+            color: Theme.nav;
+        }
+    }
+}

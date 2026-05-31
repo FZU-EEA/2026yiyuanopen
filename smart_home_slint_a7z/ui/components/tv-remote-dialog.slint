@@ -1,0 +1,344 @@
+import { Theme } from "../theme.slint";
+
+// Tile used for the compact remote. Flat rounded rect with centered
+// icon + label, accent tintable, press shrinks opacity slightly.
+component RemoteKey inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <color> accent: Theme.text2;
+    in property <brush> fill: rgba(0,0,0,0.05);
+    in property <length> tile-height: 52px;
+    in property <length> icon-size: 20px;
+    in property <length> label-size: 14px;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: tile-height;
+    border-radius: tile-height / 2;
+    background: fill;
+    border-width: 1px;
+    border-color: Theme.separator;
+    opacity: enabled ? (ta.pressed ? 0.82 : 1.0) : 0.35;
+    animate opacity { duration: 120ms; }
+
+    HorizontalLayout {
+        padding: 4px;
+        alignment: center;
+        spacing: 8px;
+        if (icon != "") : Text {
+            text: icon;
+            font-size: icon-size;
+            color: accent;
+            vertical-alignment: center;
+        }
+        if (label != "") : Text {
+            text: label;
+            font-size: label-size;
+            font-weight: 700;
+            color: accent;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Square D-pad key (no label, just an icon). Disabled state lowers
+// opacity + ignores taps, same as RemoteKey.
+component DpadKey inherits Rectangle {
+    in property <string> icon;
+    in property <color> accent: Theme.text1;
+    in property <length> size: 64px;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: rgba(0,0,0,0.05);
+    border-width: 1px;
+    border-color: Theme.separator;
+    opacity: enabled ? (ta.pressed ? 0.72 : 1.0) : 0.35;
+    animate opacity { duration: 120ms; }
+
+    Text {
+        text: icon;
+        font-size: 20px;
+        color: accent;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// TV remote dialog for Xiaomi TV (xiaomi.tv.mih1) — hybrid control:
+//
+// - Volume / soft-mute / power-off go through MIoT cloud (state sync'd
+//   with UI, cross-network).
+// - D-pad (up/down/left/right/ok) + home/back/menu go through the TV's
+//   undocumented local HTTP API on port 6095 (requires same LAN) — the
+//   MIoT spec doesn't expose these keys. This is what Mi Home App uses
+//   when the phone is on the same Wi-Fi as the TV.
+//
+// All key taps fire `command(key)` with canonical key strings; main.rs
+// routes them to the appropriate backend.
+export component TvRemoteDialog inherits Rectangle {
+    in property <bool> show-flag: false;
+    in property <string> device-id;
+    in property <string> device-name;
+    in property <bool> device-is-on: false;
+    in property <float> volume: 0;
+
+    callback closed();
+    callback command(string /*key*/);
+
+    property <float> mount-t: 0;
+    init => { mount-t = 1; }
+    animate mount-t { duration: 240ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+    visible: show-flag;
+    background: rgba(0,0,0,0.5);
+    opacity: mount-t;
+
+    // Backdrop — absorbs all outside-card taps but does *not* dismiss.
+    // Earlier "tap-outside to close" caused accidental dismissals on
+    // the 800x1280 portrait panel: the power button sits near the
+    // card's bottom edge and a 10-20px miss hit the scrim, closing
+    // the dialog instead of firing key_power.
+    TouchArea {
+        width: 100%;
+        height: 100%;
+    }
+
+    card := Rectangle {
+        width: 480px;
+        height: min(720px, parent.height - 40px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (1 - mount-t) * 16px;
+        opacity: mount-t;
+
+        // NOTE: no card-wide TouchArea here — it would absorb taps
+        // intended for child RemoteKey buttons. The outer scrim
+        // TouchArea (above) already swallows clicks outside the card.
+        cache-rendering-hint: true;
+        border-radius: Theme.r-xl;
+        background: Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: Theme.glass-stroke-hi;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 14px;
+
+            // Header: icon + name + state + close
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    background: Theme.accent.with-alpha(0.22);
+                    Text {
+                        text: "📺";
+                        font-size: 20px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: device-name;
+                        font-size: 19px;
+                        font-weight: 800;
+                        color: Theme.text1;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: device-is-on
+                            ? "已开启 · 音量 " + round(volume) + "%"
+                            : "已关闭 · 需物理开机";
+                        font-size: 12px;
+                        color: device-is-on ? Theme.text3 : Theme.rose;
+                    }
+                }
+                Rectangle {
+                    width: 38px;
+                    height: 38px;
+                    y: 3px;
+                    border-radius: 19px;
+                    background: close-ta.pressed
+                        ? rgba(0,0,0,0.10)
+                        : rgba(0,0,0,0.05);
+                    animate background { duration: 150ms; }
+                    Text {
+                        text: "×";
+                        font-size: 22px;
+                        color: Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    close-ta := TouchArea { clicked => { root.closed(); } }
+                }
+            }
+
+            // Top row: home / back / menu (LAN HTTP → :6095). All
+            // gated on device-is-on — LAN control plane is dead the
+            // moment the TV powers off (verified: 6095 closed, ping
+            // 100% loss), so letting users tap dead buttons is worse
+            // than just graying them out.
+            HorizontalLayout {
+                spacing: 10px;
+                RemoteKey {
+                    horizontal-stretch: 1;
+                    tile-height: 48px;
+                    icon: "⌂";
+                    label: "主页";
+                    icon-size: 18px;
+                    enabled: device-is-on;
+                    clicked => { root.command("key_home"); }
+                }
+                RemoteKey {
+                    horizontal-stretch: 1;
+                    tile-height: 48px;
+                    icon: "←";
+                    label: "返回";
+                    icon-size: 18px;
+                    enabled: device-is-on;
+                    clicked => { root.command("key_back"); }
+                }
+                RemoteKey {
+                    horizontal-stretch: 1;
+                    tile-height: 48px;
+                    icon: "≡";
+                    label: "菜单";
+                    icon-size: 18px;
+                    enabled: device-is-on;
+                    clicked => { root.command("key_menu"); }
+                }
+            }
+
+            // D-pad (3x3 with center OK, corners empty for clean round pad)
+            Rectangle {
+                height: 220px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Rectangle { width: 64px; height: 64px; }
+                        DpadKey {
+                            icon: "▲";
+                            enabled: device-is-on;
+                            clicked => { root.command("key_up"); }
+                        }
+                        Rectangle { width: 64px; height: 64px; }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        DpadKey {
+                            icon: "◀";
+                            enabled: device-is-on;
+                            clicked => { root.command("key_left"); }
+                        }
+                        DpadKey {
+                            size: 72px;
+                            icon: "OK";
+                            accent: Theme.accent;
+                            enabled: device-is-on;
+                            clicked => { root.command("key_ok"); }
+                        }
+                        DpadKey {
+                            icon: "▶";
+                            enabled: device-is-on;
+                            clicked => { root.command("key_right"); }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Rectangle { width: 64px; height: 64px; }
+                        DpadKey {
+                            icon: "▼";
+                            enabled: device-is-on;
+                            clicked => { root.command("key_down"); }
+                        }
+                        Rectangle { width: 64px; height: 64px; }
+                    }
+                }
+            }
+
+            // Volume row: big ± with soft-mute middle.
+            HorizontalLayout {
+                spacing: 10px;
+                RemoteKey {
+                    horizontal-stretch: 1;
+                    tile-height: 60px;
+                    icon: "−";
+                    label: "音量";
+                    icon-size: 26px;
+                    label-size: 14px;
+                    accent: Theme.text1;
+                    enabled: device-is-on;
+                    clicked => { root.command("key_vol_down"); }
+                }
+                RemoteKey {
+                    horizontal-stretch: 1;
+                    tile-height: 60px;
+                    icon: "🔇";
+                    label: "静音";
+                    icon-size: 20px;
+                    label-size: 13px;
+                    accent: Theme.text1;
+                    enabled: device-is-on;
+                    clicked => { root.command("key_mute"); }
+                }
+                RemoteKey {
+                    horizontal-stretch: 1;
+                    tile-height: 60px;
+                    icon: "+";
+                    label: "音量";
+                    icon-size: 26px;
+                    label-size: 14px;
+                    accent: Theme.text1;
+                    enabled: device-is-on;
+                    clicked => { root.command("key_vol_up"); }
+                }
+            }
+
+            // Power row. When TV on → red "关机". When off, the button
+            // is inert with a note explaining why — we verified that
+            // xiaomi.tv.mih1 drops its entire network stack on shutdown
+            // (ping 100% loss, :6095 dead, WoL magic packet ignored),
+            // so *nothing* from our side can wake it. Only a physical
+            // remote or an IR gateway can.
+            RemoteKey {
+                tile-height: 52px;
+                icon: "⏻";
+                label: device-is-on ? "关机" : "需物理开机或 IR 网关";
+                icon-size: 18px;
+                label-size: device-is-on ? 14px : 12px;
+                accent: device-is-on ? white : Theme.text3;
+                fill: device-is-on
+                    ? Theme.rose
+                    : rgba(0,0,0,0.04);
+                clicked => {
+                    if (device-is-on) {
+                        root.command("key_power");
+                    }
+                }
+            }
+        }
+    }
+}
