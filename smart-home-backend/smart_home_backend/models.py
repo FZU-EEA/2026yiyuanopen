@@ -591,6 +591,118 @@ class ArWsSceneActivated(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+# ---------------------------------------------------------------------------
+# Phase 10: Dynamic device protocol — A7Z Steam-Big-Picture UI.
+#
+# Phase 9's ArDevice is a slim view (on/off + label) suited to the
+# eyewear's overlay HUD.  The A7Z Big-Picture surface renders a full
+# device-tile grid that the user can browse with a gamepad, so it also
+# needs value range, capabilities, and unit so it can draw sliders and
+# color pickers without an extra round-trip.
+#
+# Four new WS event kinds are added on top of the Phase 9 channel:
+#   inventory      — full device list with metadata; sent on connect and
+#                    after any device-set membership change.
+#   device_added   — single new device (full metadata).
+#   device_removed — id of a removed device.
+#   device_changed — id + mutable fields only (on/value/label); no layout
+#                    change; ≤10 Hz per device.
+#
+# The existing ArWsDeviceUpdate / ArWsHello / ArWsTelemetryBrief / etc.
+# frames are untouched — the Phase 9 overlay consumes them and ignores
+# the new kinds, so backward compat is preserved.
+# ---------------------------------------------------------------------------
+
+class ArDeviceMeta(BaseModel):
+    """Full device metadata for the A7Z tile grid.
+
+    Extends the slim ArDevice with value range, capabilities list, and
+    unit so the client can render sliders, color pickers, and range labels
+    without knowing device type ahead of time.
+
+    `capabilities` is a free list of string tokens the client uses to
+    decide which controls to show.  Current vocabulary:
+        toggle      — has an on/off switch
+        brightness  — value is a brightness level (value_min..value_max)
+        color       — device supports RGB color (future Phase 10.1)
+        temperature — value is a setpoint in °C
+        volume      — value is a volume level
+    """
+    id: str
+    name: str
+    room_id: str = Field(alias="roomId")
+    type: str  # light | ac | tv | curtain | fan | ...
+    capabilities: List[str] = Field(default_factory=list)
+    value_min: float = Field(alias="valueMin", default=0.0)
+    value_max: float = Field(alias="valueMax", default=100.0)
+    unit: str = ""
+    # Mutable state — refreshed by device_changed frames, not re-inventory
+    value_label: str = Field(alias="valueLabel", default="")
+    on: bool = False
+    value: float = 0.0
+
+    model_config = {"populate_by_name": True}
+
+
+class ArInventory(BaseModel):
+    """Versioned snapshot of the full device roster.
+
+    `revision` matches the StateStore's snapshot revision at the moment
+    of projection.  Clients that cache the inventory should store the
+    revision and skip re-render if they receive the same value again
+    (e.g. after a transient reconnect without intervening device changes).
+    """
+    devices: List[ArDeviceMeta]
+    revision: int
+    ts: float  # unix seconds when this inventory was projected
+
+
+class ArWsInventory(BaseModel):
+    """Full inventory push — sent on connect (before hello) and after any
+    device-set membership change (add/remove burst)."""
+    kind: Literal["inventory"] = "inventory"
+    inventory: ArInventory
+
+
+class ArWsDeviceAdded(BaseModel):
+    """Single device added to the roster.
+
+    The client should append the device to its in-memory list and
+    trigger a tile-grid relayout."""
+    kind: Literal["device_added"] = "device_added"
+    device: ArDeviceMeta
+
+
+class ArWsDeviceRemoved(BaseModel):
+    """Single device removed from the roster.
+
+    The client should drop the device by id, relayout the grid, and
+    collapse focus to the nearest neighbour tile."""
+    kind: Literal["device_removed"] = "device_removed"
+    device_id: str = Field(alias="deviceId")
+
+    model_config = {"populate_by_name": True}
+
+
+class ArWsDeviceChanged(BaseModel):
+    """Slim mutable-state update — id + on/value/label only.
+
+    No layout change; the client mutates the tile in-place.  Sent in
+    parallel with the legacy ArWsDeviceUpdate frame so clients that have
+    migrated to the Phase 10 contract can use this one and discard the
+    older frame if both arrive for the same id in the same tick."""
+    kind: Literal["device_changed"] = "device_changed"
+    device_id: str = Field(alias="deviceId")
+    on: bool
+    value: float
+    value_label: str = Field(alias="valueLabel", default="")
+
+    model_config = {"populate_by_name": True}
+
+
+# Discriminated union — includes all Phase 9 variants plus the four new
+# Phase 10 kinds.  Code that already annotates with ArWsFrame picks up
+# the new variants automatically.
 ArWsFrame = (
     ArWsHello
     | ArWsDeviceUpdate
@@ -599,6 +711,10 @@ ArWsFrame = (
     | ArWsAsr
     | ArWsSecurityMode
     | ArWsSceneActivated
+    | ArWsInventory       # Phase 10
+    | ArWsDeviceAdded     # Phase 10
+    | ArWsDeviceRemoved   # Phase 10
+    | ArWsDeviceChanged   # Phase 10
 )
 
 

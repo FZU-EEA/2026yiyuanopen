@@ -24,13 +24,19 @@ from .models import (
     ArAlert,
     ArControlRequest,
     ArDevice,
+    ArDeviceMeta,
+    ArInventory,
     ArRoomTelemetry,
     ArScene,
     ArSnapshot,
     ArWsAlert,
     ArWsAsr,
+    ArWsDeviceAdded,
+    ArWsDeviceChanged,
+    ArWsDeviceRemoved,
     ArWsDeviceUpdate,
     ArWsHello,
+    ArWsInventory,
     ArWsSceneActivated,
     ArWsSecurityMode,
     ArWsTelemetryBrief,
@@ -645,6 +651,82 @@ def _current_asr() -> str:
         return ""
 
 
+# ----- Phase 10 helpers -----
+
+# Capability inference — derive from DeviceState fields so Phase 10
+# clients know which controls to render without any new device schema.
+# Extend this table as new device types are introduced; the wire
+# protocol does not change, only this mapping does.
+_TYPE_CAPABILITIES: dict[str, list[str]] = {
+    "light":   ["toggle", "brightness"],
+    "ac":      ["toggle", "temperature"],
+    "fan":     ["toggle", "brightness"],   # 'brightness' maps to speed here
+    "curtain": ["toggle", "brightness"],   # 'brightness' maps to position
+    "tv":      ["toggle"],
+    "speaker": ["toggle", "volume"],
+    "robot":   ["toggle"],
+    "humi":    ["toggle"],
+    "water":   ["toggle"],
+}
+
+
+def _device_capabilities(type_: str, d_min: float, d_max: float) -> list[str]:
+    """Return the capability token list for a device.
+
+    Falls back to ['toggle'] for unknown types, and appends 'brightness'
+    if the device has a non-trivial numeric range and the type isn't
+    already mapped to a richer capability."""
+    caps = _TYPE_CAPABILITIES.get(type_)
+    if caps is None:
+        caps = ["toggle"]
+        if d_max > d_min:
+            caps = ["toggle", "brightness"]
+    return caps
+
+
+def _project_inventory(snap: Snapshot) -> ArInventory:
+    """Walk all rooms → devices and build the full ArInventory.
+
+    Called on connect (before hello) and whenever a device-set membership
+    change is detected.  The result is a ~3–5 KB payload; well within the
+    eyewear's frame budget."""
+    import time as _time
+
+    devices: list[ArDeviceMeta] = [
+        ArDeviceMeta(
+            id=d.id,
+            name=d.name,
+            room_id=r.id,
+            type=d.type,
+            capabilities=_device_capabilities(d.type, d.min, d.max),
+            value_min=d.min,
+            value_max=d.max,
+            unit=d.unit,
+            value_label=d.value_label,
+            on=d.on,
+            value=d.value,
+        )
+        for r in snap.rooms
+        for d in r.devices
+    ]
+    return ArInventory(
+        devices=devices,
+        revision=snap.revision,
+        ts=_time.time(),
+    )
+
+
+@app.get("/api/ar/inventory", response_model=ArInventory)
+async def ar_inventory() -> ArInventory:
+    """Out-of-band one-shot pull of the full device inventory.
+
+    Provides parity with /api/ar/snapshot for clients that want explicit
+    metadata refresh without tearing down the WS.  Clients that stay
+    connected receive inventory via the WS `inventory` frame instead and
+    rarely need this endpoint."""
+    return _project_inventory(store.snapshot())
+
+
 @app.get("/api/ar/snapshot", response_model=ArSnapshot)
 async def ar_snapshot() -> ArSnapshot:
     """One-shot pull of the projected snapshot.
@@ -710,14 +792,24 @@ async def ar_ws(ws: WebSocket, token: str = ""):
 
     await ws.accept()
 
+    # Phase 10 — send inventory BEFORE hello so the client has full
+    # device metadata (capabilities, range, unit) before it starts
+    # rendering tiles.  If the client only understands Phase 9 it will
+    # see an unknown kind and ignore the frame gracefully.
+    snap_now = store.snapshot()
+    inventory_frame = ArWsInventory(
+        inventory=_project_inventory(snap_now)
+    ).model_dump_json(by_alias=True)
+    await ws.send_text(inventory_frame)
+
     hello = ArWsHello(
-        snapshot=_project_snapshot(store.snapshot(), _current_asr())
+        snapshot=_project_snapshot(snap_now, _current_asr())
     ).model_dump_json(by_alias=True)
     await ws.send_text(hello)
 
     # Cache room names for telemetry-only frames (avoid re-snapshotting
-    # the whole store every ~5 s tick).
-    name_by_room: dict[str, str] = {r.id: r.name for r in store.snapshot().rooms}
+    # the whole store every ~5 s tick).  Reuse snap_now captured above.
+    name_by_room: dict[str, str] = {r.id: r.name for r in snap_now.rooms}
 
     async def forward(payload: str) -> None:
         """Project a full-fat WS frame down to the AR schema, or drop it.
@@ -733,6 +825,7 @@ async def ar_ws(ws: WebSocket, token: str = ""):
         out = None
         if kind == "device_update":
             d = obj.get("device") or {}
+            # Keep the legacy ArWsDeviceUpdate for Phase 9 backward compat.
             out = ArWsDeviceUpdate(
                 device=ArDevice(
                     id=d.get("id", ""),
@@ -742,6 +835,50 @@ async def ar_ws(ws: WebSocket, token: str = ""):
                     on=bool(d.get("on", False)),
                     value_label=d.get("valueLabel", d.get("value_label", "")),
                 )
+            )
+            # Phase 10 — also emit device_changed so clients on the slim
+            # contract get a single well-typed frame.  Both are sent;
+            # Phase 10 clients discard the duplicate device_update.
+            changed = ArWsDeviceChanged(
+                device_id=d.get("id", ""),
+                on=bool(d.get("on", False)),
+                value=float(d.get("value", 0.0)),
+                value_label=d.get("valueLabel", d.get("value_label", "")),
+            )
+            try:
+                await ws.send_text(changed.model_dump_json(by_alias=True))
+            except Exception:  # noqa: BLE001
+                pass
+        elif kind == "device_added":
+            # Phase 10 — wired for future MQTT/MIoT integration.  The
+            # broadcaster does not emit this kind yet; when it does, the
+            # metadata is expected in obj["device"] with the same shape
+            # as DeviceState so we can project it directly.
+            d = obj.get("device") or {}
+            out = ArWsDeviceAdded(
+                device=ArDeviceMeta(
+                    id=d.get("id", ""),
+                    name=d.get("name", ""),
+                    room_id=d.get("roomId", d.get("room_id", "")),
+                    type=d.get("type", ""),
+                    capabilities=_device_capabilities(
+                        d.get("type", ""),
+                        float(d.get("min", 0.0)),
+                        float(d.get("max", 100.0)),
+                    ),
+                    value_min=float(d.get("min", 0.0)),
+                    value_max=float(d.get("max", 100.0)),
+                    unit=d.get("unit", ""),
+                    value_label=d.get("valueLabel", d.get("value_label", "")),
+                    on=bool(d.get("on", False)),
+                    value=float(d.get("value", 0.0)),
+                )
+            )
+        elif kind == "device_removed":
+            # Phase 10 — wired for future MQTT/MIoT integration.
+            # Expected payload: {"kind": "device_removed", "device_id": "..."}
+            out = ArWsDeviceRemoved(
+                device_id=obj.get("device_id", obj.get("deviceId", "")),
             )
         elif kind == "telemetry_update":
             tel = obj.get("telemetry") or {}
