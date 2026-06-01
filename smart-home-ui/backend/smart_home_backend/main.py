@@ -9,16 +9,31 @@ Run in production (systemd):
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from .models import (
     ActivityEvent,
+    ArAlert,
+    ArControlRequest,
+    ArDevice,
+    ArRoomTelemetry,
+    ArScene,
+    ArSnapshot,
+    ArWsAlert,
+    ArWsAsr,
+    ArWsDeviceUpdate,
+    ArWsHello,
+    ArWsSceneActivated,
+    ArWsSecurityMode,
+    ArWsTelemetryBrief,
     BluetoothPowerRequest,
     CreateTimerRequest,
     CreateTodoRequest,
@@ -124,6 +139,40 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# ---------------------------------------------------------------------------
+# Phase 9: AR remote terminal auth gate.
+#
+# The Slint UI runs on the same board and connects via 127.0.0.1 — it must
+# keep working without any auth header so existing deploys don't break.
+# The AR glasses (A7Z) connect over WiFi from 192.168.x — they MUST send
+# `Authorization: Bearer <AR_TOKEN>` for HTTP and `?token=<AR_TOKEN>` for
+# the WebSocket. Set AR_TOKEN="" to disable enforcement (dev / first boot
+# before the token file exists).
+# ---------------------------------------------------------------------------
+
+AR_TOKEN = os.environ.get("AR_TOKEN", "").strip()
+LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
+
+
+def _is_loopback(host: str | None) -> bool:
+    return bool(host) and host in LOOPBACK_HOSTS
+
+
+@app.middleware("http")
+async def ar_token_gate(request: Request, call_next):
+    """Bearer-token gate for non-loopback HTTP callers."""
+    if not AR_TOKEN:
+        return await call_next(request)
+    client = request.client
+    host = client.host if client is not None else None
+    if _is_loopback(host):
+        return await call_next(request)
+    auth = request.headers.get("authorization", "")
+    if auth != f"Bearer {AR_TOKEN}":
+        return JSONResponse({"detail": "unauthorized"}, status_code=401)
+    return await call_next(request)
 
 
 # ---------------------------------------------------------------------------
@@ -518,3 +567,249 @@ async def ws_endpoint(ws: WebSocket):
         pass
     finally:
         store.unsubscribe(send)
+
+
+# ---------------------------------------------------------------------------
+# Phase 9: AR remote terminal — slim snapshot / filtered WS / unified
+# control for the A7Z eyewear client. Backed by the same StateStore so
+# every write still flows through the existing simulator + driver
+# pipeline; only the wire schema is narrowed and frames are projected
+# before they leave this process.
+# ---------------------------------------------------------------------------
+
+
+def _classify_alert_severity(category: str, title: str) -> str:
+    """Heuristic until we get a real alert table (Phase 9.1).
+
+    motion/door events promote to critical, system messages to warn,
+    everything else stays informational so the AR HUD doesn't flash."""
+    t = title.lower()
+    if category == "automation" and ("motion" in t or "运动" in title or "门" in title):
+        return "critical"
+    if category == "system":
+        return "warn"
+    return "info"
+
+
+def _project_snapshot(snap: Snapshot, asr_text: str) -> ArSnapshot:
+    """Fold a full Snapshot down to the AR wire schema (~2 KB target)."""
+    name_by_room = {r.id: r.name for r in snap.rooms}
+    rooms = [
+        ArRoomTelemetry(
+            room_id=t.room_id,
+            name=name_by_room.get(t.room_id, t.room_id),
+            temperature=t.temperature,
+            humidity=t.humidity,
+        )
+        for t in snap.telemetry.rooms
+    ]
+    devices = [
+        ArDevice(
+            id=d.id,
+            room_id=r.id,
+            name=d.name,
+            type=d.type,
+            on=d.on,
+            value_label=d.value_label,
+        )
+        for r in snap.rooms
+        for d in r.devices
+    ]
+    scenes = [ArScene(id=s.id, name=s.name) for s in snap.scenes]
+    alerts = [
+        ArAlert(
+            id=ev.id,
+            timestamp=ev.timestamp,
+            severity=_classify_alert_severity(ev.category, ev.title),
+            title=ev.title,
+            subtitle=ev.subtitle,
+        )
+        for ev in snap.recent_activity[:5]
+    ]
+    return ArSnapshot(
+        rooms=rooms,
+        devices=devices,
+        scenes=scenes,
+        security_mode=snap.security_mode,
+        recent_alerts=alerts,
+        asr=asr_text,
+        revision=snap.revision,
+    )
+
+
+def _current_asr() -> str:
+    """ec200u may not have polled yet — empty string is fine."""
+    try:
+        return ec200u.asr_text() or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+@app.get("/api/ar/snapshot", response_model=ArSnapshot)
+async def ar_snapshot() -> ArSnapshot:
+    """One-shot pull of the projected snapshot.
+
+    Glasses hit this once at boot to fill the UI; subsequent state
+    changes arrive via /api/ar/ws so this endpoint is rarely re-polled."""
+    return _project_snapshot(store.snapshot(), _current_asr())
+
+
+@app.post("/api/ar/control")
+async def ar_control(body: ArControlRequest):
+    """Single inbound control op from the eyewear — dispatched to the
+    same StateStore methods the per-domain endpoints above use, so all
+    of the existing WS broadcasts fire normally and every other client
+    (including the local Slint UI) stays in sync."""
+    if body.op == "scene":
+        try:
+            await store.activate_scene(body.id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail=f"unknown scene {body.id}")
+        return {"ok": True}
+    if body.op == "device_toggle":
+        try:
+            await store.toggle_device(body.id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail=f"unknown device {body.id}")
+        return {"ok": True}
+    if body.op == "device_value":
+        if body.value is None:
+            raise HTTPException(status_code=400, detail="value required for device_value")
+        try:
+            await store.set_value(body.id, body.value, turn_on_if_needed=True)
+        except KeyError:
+            raise HTTPException(status_code=404, detail=f"unknown device {body.id}")
+        return {"ok": True}
+    if body.op == "security_mode":
+        if body.mode is None:
+            raise HTTPException(status_code=400, detail="mode required for security_mode")
+        mode = await store.set_security_mode(body.mode)
+        return {"ok": True, "mode": mode}
+    if body.op == "alert_ack":
+        # Phase 9 — ack is advisory; no server-side dismissal state yet.
+        # Returning ok keeps the glasses optimistic and lets the UI hide
+        # the toast immediately.
+        return {"ok": True}
+    raise HTTPException(status_code=400, detail=f"unknown op {body.op}")
+
+
+@app.websocket("/api/ar/ws")
+async def ar_ws(ws: WebSocket, token: str = ""):
+    """AR-glasses WS — projects every state frame down to ArWs* before
+    sending. Drops frames the eyewear doesn't render (timer, cost,
+    todo, family, music, time-series, automations).
+
+    Auth: WebSocket dispatch bypasses HTTP middleware, so the token gate
+    is duplicated here as a query-param check. Loopback is exempt for
+    parity with the HTTP gate."""
+    client = ws.client
+    host = client.host if client is not None else None
+    if AR_TOKEN and not _is_loopback(host) and token != AR_TOKEN:
+        await ws.close(code=1008)
+        return
+
+    await ws.accept()
+
+    hello = ArWsHello(
+        snapshot=_project_snapshot(store.snapshot(), _current_asr())
+    ).model_dump_json(by_alias=True)
+    await ws.send_text(hello)
+
+    # Cache room names for telemetry-only frames (avoid re-snapshotting
+    # the whole store every ~5 s tick).
+    name_by_room: dict[str, str] = {r.id: r.name for r in store.snapshot().rooms}
+
+    async def forward(payload: str) -> None:
+        """Project a full-fat WS frame down to the AR schema, or drop it.
+
+        Frames carry their type under either `kind` (pydantic-serialised)
+        or `type` (driver-pushed dicts — historical inconsistency); we
+        check both."""
+        try:
+            obj = json.loads(payload)
+        except json.JSONDecodeError:
+            return
+        kind = obj.get("kind") or obj.get("type")
+        out = None
+        if kind == "device_update":
+            d = obj.get("device") or {}
+            out = ArWsDeviceUpdate(
+                device=ArDevice(
+                    id=d.get("id", ""),
+                    room_id=obj.get("room_id", ""),
+                    name=d.get("name", ""),
+                    type=d.get("type", ""),
+                    on=bool(d.get("on", False)),
+                    value_label=d.get("valueLabel", d.get("value_label", "")),
+                )
+            )
+        elif kind == "telemetry_update":
+            tel = obj.get("telemetry") or {}
+            # Update room-name cache lazily if a new room appears.
+            for r in tel.get("rooms", []):
+                rid = r.get("roomId") or r.get("room_id", "")
+                if rid and rid not in name_by_room:
+                    name_by_room.update({r.id: r.name for r in store.snapshot().rooms})
+                    break
+            rooms = [
+                ArRoomTelemetry(
+                    room_id=r.get("roomId") or r.get("room_id", ""),
+                    name=name_by_room.get(
+                        r.get("roomId") or r.get("room_id", ""),
+                        r.get("roomId") or r.get("room_id", ""),
+                    ),
+                    temperature=float(r.get("temperature", 0.0)),
+                    humidity=float(r.get("humidity", 0.0)),
+                )
+                for r in tel.get("rooms", [])
+            ]
+            out = ArWsTelemetryBrief(rooms=rooms)
+        elif kind == "security_mode_changed":
+            out = ArWsSecurityMode(mode=obj.get("mode", "disarm"))
+        elif kind == "scene_activated":
+            out = ArWsSceneActivated(scene_id=obj.get("scene_id") or obj.get("sceneId", ""))
+        elif kind == "activity_append":
+            ev = obj.get("event") or {}
+            out = ArWsAlert(
+                alert=ArAlert(
+                    id=int(ev.get("id", 0)),
+                    timestamp=float(ev.get("timestamp", 0.0)),
+                    severity=_classify_alert_severity(
+                        ev.get("category", ""), ev.get("title", "")
+                    ),
+                    title=ev.get("title", ""),
+                    subtitle=ev.get("subtitle", ""),
+                )
+            )
+        elif kind == "motion_event":
+            ev = obj.get("event") or {}
+            out = ArWsAlert(
+                alert=ArAlert(
+                    id=int(ev.get("id", 0)),
+                    timestamp=float(ev.get("timestamp", 0.0)),
+                    severity="critical",
+                    title=f"{ev.get('zone', '')} {ev.get('kind', '')}".strip(),
+                    subtitle=ev.get("room", ""),
+                )
+            )
+        elif kind == "asr_update":
+            out = ArWsAsr(text=str(obj.get("text", "")))
+        # All other kinds (timer/cost/todo/family/music/usage/automation/
+        # time_series/lamps/xiaomi/wifi/bluetooth/ec_metrics) are dropped
+        # — the eyewear does not render them.
+        if out is not None:
+            try:
+                await ws.send_text(out.model_dump_json(by_alias=True))
+            except Exception:  # noqa: BLE001
+                # Subscriber pump must never raise back into the store —
+                # the WebSocketDisconnect below will tear us down cleanly.
+                pass
+
+    store.subscribe(forward)
+    try:
+        while True:
+            await ws.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        store.unsubscribe(forward)

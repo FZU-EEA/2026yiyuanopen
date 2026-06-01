@@ -473,3 +473,151 @@ WsFrame = (
     | WsTodoUpdate
     | WsFamilyUpdate
 )
+
+
+# ---------------------------------------------------------------------------
+# Phase 9: AR remote terminal — projected/slim schemas for the A7Z eyewear.
+#
+# The glasses are a wearable remote-control surface, not a dashboard: they
+# render a thin slice of state (room temp/humidity, device on/off, scene
+# list, current alert, ASR line, security mode) and post simple control
+# ops back. The full Snapshot above is ~10 KB; the projected ArSnapshot
+# stays under ~2 KB so updates are cheap on the eyewear's WiFi/BLE links.
+# Backend keeps a single source of truth — these models are *views* over
+# the existing StateStore, not separate state.
+# ---------------------------------------------------------------------------
+
+class ArDevice(BaseModel):
+    """Slim device view — drops numeric value/min/max/unit, keeps only
+    what the eyewear renders (on/off + display label)."""
+    id: str
+    room_id: str = Field(alias="roomId")
+    name: str
+    type: str
+    on: bool
+    value_label: str = Field(alias="valueLabel")
+
+    model_config = {"populate_by_name": True}
+
+
+class ArRoomTelemetry(BaseModel):
+    """Slim telemetry view — temperature + humidity only.
+
+    Room name is denormalised in here so the eyewear can render a card
+    without needing the rooms[] array for lookup."""
+    room_id: str = Field(alias="roomId")
+    name: str
+    temperature: float  # °C
+    humidity: float  # %
+
+    model_config = {"populate_by_name": True}
+
+
+class ArScene(BaseModel):
+    """Scene quick-pick entry — id + name only (color/icon dropped)."""
+    id: str
+    name: str
+
+
+class ArAlert(BaseModel):
+    """Promoted alert for the eyewear. Synthesised from ActivityEvent /
+    MotionEvent at projection time; the backend keeps no separate alert
+    table yet (Phase 9.1)."""
+    id: int
+    timestamp: float
+    severity: Literal["info", "warn", "critical"]
+    title: str
+    subtitle: str = ""
+
+
+class ArSnapshot(BaseModel):
+    """Initial-load payload for the AR client.
+
+    Returned by GET /api/ar/snapshot and embedded inside the first WS
+    `hello` frame so a fresh client never needs a second round-trip."""
+    rooms: List[ArRoomTelemetry]
+    devices: List[ArDevice]
+    scenes: List[ArScene]
+    security_mode: SecurityMode = Field(alias="securityMode")
+    recent_alerts: List[ArAlert] = Field(alias="recentAlerts", default_factory=list)
+    asr: str = ""
+    revision: int
+
+    model_config = {"populate_by_name": True}
+
+
+# ---- AR WS frames (slimmed projections of WsHello/WsDeviceUpdate/etc) ----
+
+class ArWsHello(BaseModel):
+    kind: Literal["hello"] = "hello"
+    snapshot: ArSnapshot
+
+
+class ArWsDeviceUpdate(BaseModel):
+    kind: Literal["device_update"] = "device_update"
+    device: ArDevice
+
+
+class ArWsTelemetryBrief(BaseModel):
+    """Whole-rooms tick at telemetry-update cadence (~5 s).
+
+    Cheaper than streaming per-field deltas; the AR view just rebinds
+    the list each tick."""
+    kind: Literal["telemetry_brief"] = "telemetry_brief"
+    rooms: List[ArRoomTelemetry]
+
+
+class ArWsAlert(BaseModel):
+    kind: Literal["alert"] = "alert"
+    alert: ArAlert
+
+
+class ArWsAsr(BaseModel):
+    kind: Literal["asr"] = "asr"
+    text: str
+
+
+class ArWsSecurityMode(BaseModel):
+    kind: Literal["security_mode"] = "security_mode"
+    mode: SecurityMode
+
+
+class ArWsSceneActivated(BaseModel):
+    """Echo for optimistic UI — the glasses unhighlight the pending
+    scene tile when this lands."""
+    kind: Literal["scene_activated"] = "scene_activated"
+    scene_id: str = Field(alias="sceneId")
+
+    model_config = {"populate_by_name": True}
+
+
+ArWsFrame = (
+    ArWsHello
+    | ArWsDeviceUpdate
+    | ArWsTelemetryBrief
+    | ArWsAlert
+    | ArWsAsr
+    | ArWsSecurityMode
+    | ArWsSceneActivated
+)
+
+
+# ---- Control request (unified inbound op from the AR glasses) ----
+
+class ArControlRequest(BaseModel):
+    """Single inbound control op from the eyewear.
+
+    The glasses post one of these to /api/ar/control rather than knowing
+    every per-domain route — keeps the wire surface tiny and lets the
+    backend evolve internal endpoints without re-flashing the AR side.
+    """
+    op: Literal[
+        "scene",          # id = scene_id
+        "device_toggle",  # id = device_id
+        "device_value",   # id = device_id; value required
+        "security_mode",  # mode required (id ignored)
+        "alert_ack",      # id = str(alert_id); advisory in Phase 9
+    ]
+    id: str = ""
+    value: Optional[float] = None
+    mode: Optional[SecurityMode] = None
