@@ -25,7 +25,7 @@ pub use crate::DeviceTileData;
 pub use crate::AppWindow;
 
 // Per spec §2.1
-pub const COLS: usize = 6;
+pub const COLS: usize = 4;
 pub const ROWS: usize = 3;
 pub const PER_PAGE: usize = COLS * ROWS;
 
@@ -281,171 +281,16 @@ pub fn build_tiles_from_state(
         }
     }
 
-    // 2. Scene tiles.
-    for sc in &s.scenes {
-        out.push(TileEntry {
-            kind: TileKind::Scene,
-            device_id: sc.id.clone(),
-            name: sc.name.clone(),
-            icon_glyph: crate::glyph_str(crate::scene_icon(&sc.id)),
-            state_text: if sc.active { "已激活" } else { "" }.to_string(),
-            value_text: String::new(),
-            room_hint: String::new(),
-            is_on: sc.active,
-            is_unreachable: false,
-            is_loading: false,
-            is_scene: true,
-            is_special: true,
-            is_wide: false,
-            type_chip: "场景".to_string(),
-        });
-    }
-
-    // 3. Special tiles.
-    let sec_mode = s.security_mode.clone().unwrap_or_else(|| "disarm".into());
-    let sec_label = match sec_mode.as_str() {
-        "home" => "在家模式",
-        "away" => "外出模式",
-        "sleep" => "睡眠模式",
-        _ => "撤防",
-    };
-    out.push(TileEntry {
-        kind: TileKind::Security,
-        device_id: String::new(),
-        name: "安防".to_string(),
-        icon_glyph: crate::glyph_str(crate::icons::icon_char("security")),
-        state_text: sec_label.to_string(),
-        value_text: format!("{} 个事件", s.recent_motion.len()),
-        room_hint: String::new(),
-        is_on: sec_mode != "disarm",
-        is_unreachable: false,
-        is_loading: false,
-        is_scene: false,
-        is_special: true,
-        is_wide: false,
-        type_chip: "安防".to_string(),
-    });
-
-    let power_sum: f64 = s.telemetry.rooms.iter().map(|r| r.power_w).sum();
-    let today_kwh = s.cost.as_ref().map(|c| c.today_kwh).unwrap_or(0.0);
-    out.push(TileEntry {
-        kind: TileKind::Energy,
-        device_id: String::new(),
-        name: "能耗".to_string(),
-        icon_glyph: crate::glyph_str(crate::icons::icon_char("bolt_outlined")),
-        state_text: format!("当前 {} W", power_sum.round() as i64),
-        value_text: format!("今日 {:.2} kWh", today_kwh),
-        room_hint: String::new(),
-        is_on: false,
-        is_unreachable: false,
-        is_loading: false,
-        is_scene: false,
-        is_special: true,
-        is_wide: false,
-        type_chip: "能耗".to_string(),
-    });
-
-    out.push(TileEntry {
-        kind: TileKind::Music,
-        device_id: String::new(),
-        name: "音乐".to_string(),
-        icon_glyph: crate::glyph_str(crate::icons::icon_char("music_note")),
-        state_text: if music_title.is_empty() || music_title == "未在播放" {
-            "未播放".to_string()
-        } else {
-            "正在播放".to_string()
-        },
-        value_text: music_title.to_string(),
-        room_hint: String::new(),
-        is_on: !music_title.is_empty() && music_title != "未在播放",
-        is_unreachable: false,
-        is_loading: false,
-        is_scene: false,
-        is_special: true,
-        is_wide: false,
-        type_chip: "音乐".to_string(),
-    });
-
-    out.push(TileEntry {
-        kind: TileKind::Automations,
-        device_id: String::new(),
-        name: "自动化".to_string(),
-        icon_glyph: crate::glyph_str(crate::icons::icon_char("smart_toy_outlined")),
-        state_text: format!("{} 条规则", s.automations.len()),
-        value_text: format!(
-            "{} 启用",
-            s.automations.iter().filter(|a| a.enabled).count()
-        ),
-        room_hint: String::new(),
-        is_on: false,
-        is_unreachable: false,
-        is_loading: false,
-        is_scene: false,
-        is_special: true,
-        is_wide: false,
-        type_chip: "自动化".to_string(),
-    });
-
-    out.push(TileEntry {
-        kind: TileKind::Activity,
-        device_id: String::new(),
-        name: "活动".to_string(),
-        icon_glyph: crate::glyph_str(crate::icons::icon_char("history")),
-        state_text: format!("{} 条事件", s.recent_activity.len()),
-        value_text: s.recent_activity.first().map(|a| a.title.clone()).unwrap_or_default(),
-        room_hint: String::new(),
-        is_on: false,
-        is_unreachable: false,
-        is_loading: false,
-        is_scene: false,
-        is_special: true,
-        is_wide: false,
-        type_chip: "活动".to_string(),
-    });
-
-    // Family tile — visible-only-when-members (per §12 Q3 we still add a tile
-    // so users can toggle from detail panel).
-    if !s.family.is_empty() {
-        let present = s.family.iter().filter(|m| m.present).count();
-        out.push(TileEntry {
-            kind: TileKind::Family,
-            device_id: String::new(),
-            name: "家庭".to_string(),
-            icon_glyph: crate::glyph_str(crate::icons::icon_char("group_outlined")),
-            state_text: format!("{} / {} 在家", present, s.family.len()),
-            value_text: String::new(),
-            room_hint: String::new(),
-            is_on: present > 0,
-            is_unreachable: false,
-            is_loading: false,
-            is_scene: false,
-            is_special: true,
-            is_wide: false,
-            type_chip: "家庭".to_string(),
-        });
-    }
-
-    // 4. Sensor (EC200U) — always last, 2-wide. Per spec §1.2.
-    out.push(TileEntry {
-        kind: TileKind::Sensor,
-        device_id: String::new(),
-        name: "EC200U 传感器".to_string(),
-        icon_glyph: crate::glyph_str(crate::icons::icon_char("satellite_alt")),
-        state_text: if ec_has_data { "在线" } else { "等待数据" }.to_string(),
-        value_text: if !asr_text.is_empty() {
-            format!("ASR: {}", asr_text)
-        } else {
-            "GPS · 温湿度 · 加速度".to_string()
-        },
-        room_hint: String::new(),
-        is_on: ec_has_data,
-        is_unreachable: !ec_has_data,
-        is_loading: false,
-        is_scene: false,
-        is_special: true,
-        is_wide: true,
-        type_chip: "传感器".to_string(),
-    });
+    // v3 simplification (per "用老的设计风格 + 简化 + 商业化中控参考"):
+    // first screen is devices-only. Scenes, security, energy, music,
+    // automations, activity, family, sensor all moved out of the grid;
+    // their state surfaces in StatusBar chrome or via the device-detail
+    // page's quick-actions. The TileKind variants are kept in the enum
+    // so the dynamic protocol consumer + Slint string mapping still
+    // compile without a sweeping refactor.
+    let _ = ec_has_data;
+    let _ = asr_text;
+    let _ = music_title;
 
     out
 }

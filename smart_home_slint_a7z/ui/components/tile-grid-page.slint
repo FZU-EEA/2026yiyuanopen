@@ -22,11 +22,14 @@ export component TileGridPage inherits Rectangle {
     callback tile-selected(int);
     callback tile-toggled(int);
 
-    // Per spec §2.1: tile geometry.
-    property <length> tile-w: 280px;
-    property <length> tile-h: 280px;
-    property <length> gap:    24px;
-    property <int>    cols:   6;
+    // v3 商业化中控 (Aqara/米家/HomeKit 风): 4 cols × 3 rows = 12 large
+    // tiles per page. Tile 380×260 with 30 px gap centers 1610 px on a
+    // 1920 px window (left/right margin = 155 px). Must match COLS in
+    // src/v2_nav.rs (kept at 4 in lockstep).
+    property <length> tile-w: 380px;
+    property <length> tile-h: 260px;
+    property <length> gap:    30px;
+    property <int>    cols:   4;
 
     clip: false;  // REQUIRED — see §8.6 (clip forces offscreen on Mali)
 
