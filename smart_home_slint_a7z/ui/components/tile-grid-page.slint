@@ -1,0 +1,117 @@
+// tile-grid-page.slint — paged 6×3 device tile grid.
+// Per spec §2.2 + §4 + §9.2. Page-flip is a single x-translate on the
+// page container; individual tiles are not animated for the flip.
+// Rust populates the DeviceTileData model with per-tile grid-col/grid-row
+// + page-index; we only need to slide the container based on current-page.
+import { Theme } from "../theme.slint";
+import { DeviceTile } from "device-tile.slint";
+
+// Shape of one tile data row. Mirrored in Slint export in main.slint
+// (re-exported from there so Rust generated bindings know the type).
+// Imported here as a structural type via the parent's model.
+// NOTE: actual struct is declared in ui/data-types.slint as DeviceTileData
+// so the bindings are generated once and shared without cyclic imports.
+import { DeviceTileData } from "../data-types.slint";
+
+export component TileGridPage inherits Rectangle {
+    in property <[DeviceTileData]> tiles;
+    in property <int>              focused-index;     // flat index in current page
+    in property <int>              current-page;
+    in property <int>              page-count: 1;
+
+    callback tile-selected(int);
+    callback tile-toggled(int);
+
+    // Per spec §2.1: tile geometry.
+    property <length> tile-w: 280px;
+    property <length> tile-h: 280px;
+    property <length> gap:    24px;
+    property <int>    cols:   6;
+
+    clip: false;  // REQUIRED — see §8.6 (clip forces offscreen on Mali)
+
+    // ---- Empty state ----
+    if (tiles.length == 0) : Rectangle {
+        x: (parent.width - 320px) / 2;
+        y: (parent.height - 200px) / 2;
+        width: 320px;
+        height: 200px;
+        border-radius: Theme.r-xl;
+        background: Theme.glass-card;
+        border-width: 1px;
+        border-color: Theme.glass-stroke;
+        VerticalLayout {
+            padding: 32px;
+            spacing: 8px;
+            alignment: center;
+            Text {
+                text: "\u{e88a}";  // home
+                font-family: "Material Icons";
+                font-size: 48px;
+                color: Theme.text3;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: "正在加载...";
+                font-family: "JetBrains Mono";
+                font-size: Theme.text-md;
+                color: Theme.text3;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    // ---- Page container — slides on x for page flips ----
+    // Width is "infinite" (all pages laid out side by side). x animates
+    // current-page * −(parent.width) when current-page changes.
+    page-container := Rectangle {
+        x: root.current-page * -(root.width);
+        y: 0;
+        width: root.width * max(1, root.page-count);
+        height: root.height;
+        clip: false;
+        background: transparent;
+
+        animate x { duration: Theme.motion-slow; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+
+        for tile[i] in tiles : DeviceTile {
+            // Per spec §4.1: x/y derived from grid-col/grid-row + page-index.
+            // Page p sits at x-offset = p * root.width. Within a page, the
+            // tile is at (col * (tile-w + gap), row * (tile-h + gap)).
+            x: tile.page-index * root.width
+               + tile.grid-col * (root.tile-w + root.gap);
+            y: tile.grid-row * (root.tile-h + root.gap);
+
+            base-width:  root.tile-w;
+            base-height: root.tile-h;
+
+            tile-name:      tile.name;
+            tile-icon:      tile.icon;
+            type-chip-text: tile.type-chip;
+            state-text:     tile.state-text;
+            value-text:     tile.value-text;
+            room-hint:      tile.room-hint;
+            is-on:          tile.is-on;
+            // is-focused matches when this tile lives on the current page AND
+            // its flat index within that page equals focused-index.
+            is-focused:     (tile.page-index == root.current-page)
+                            && ((tile.grid-row * root.cols + tile.grid-col) == root.focused-index);
+            page-has-focus: tile.page-index == root.current-page;
+            is-unreachable: tile.is-unreachable;
+            is-loading:     tile.is-loading;
+            is-appearing:   tile.is-appearing;
+            is-removing:    tile.is-removing;
+            is-scene:       tile.is-scene;
+            is-special:     tile.is-special;
+            tile-kind:      tile.tile-kind;
+            is-wide:        tile.is-wide;
+            grid-row:       tile.grid-row;
+
+            // Emit ABSOLUTE tile index (0..tiles.length). Rust derives
+            // the (page, flat-in-page) pair when it needs to update
+            // focused-index-in-page and current-page.
+            selected() => { root.tile-selected(i); }
+            toggled()  => { root.tile-toggled(i);  }
+        }
+    }
+}

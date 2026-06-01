@@ -1,0 +1,799 @@
+// device-detail-page.slint — full-screen 2-panel detail view.
+// Per spec §2.3 + §9.4. Replaces the floating DeviceDetailDialog overlay.
+// Variants by `tile-kind`: device / scene / security / energy / music /
+// automations / activity / sensor / family.
+//
+// Slide-in/out is performed by the parent (AppScaffold) by animating x.
+//
+// Right-panel embeds existing rich components when applicable:
+//   - SecurityPage (security)
+//   - EnergyPage (energy)
+//   - SceneDetailDialog actions (scene)
+//   - AutomationRow list (automations)
+//   - ActivityRow list (activity)
+//   - EcHero (sensor)
+//   - MusicCard / NowPlaying (music)
+//   - FamilyStrip (family)
+import { Theme } from "../theme.slint";
+import { GlassCard } from "glass-card.slint";
+import { SecurityPage, MotionEventData } from "security-page.slint";
+import { EnergyPage, RoomBarData, DeviceUsageData } from "energy-page.slint";
+import { ActivityRow } from "activity-row.slint";
+import { AutomationRow } from "automation-row.slint";
+import { EcHero, EcMetric } from "ec-hero.slint";
+import { FamilyStrip, FamilyMemberData } from "family-strip.slint";
+import { SceneActionData } from "scene-detail-dialog.slint";
+
+// Shared struct types — declared in data-types.slint to avoid cyclic
+// imports between main.slint (root) and the component tree.
+import { ActivityData, AutomationData } from "../data-types.slint";
+
+export component DeviceDetailPage inherits Rectangle {
+    // ---- Core ----
+    in property <string> device-name;
+    in property <string> device-icon;
+    in property <string> type-label;
+    in property <string> room-name;
+    in property <bool>   is-on;
+    in property <float>  device-value;
+    in property <string> value-label;
+    in property <string> value-unit;
+    in property <bool>   has-range;
+    in property <string> tile-kind: "device";
+    in property <int>    focused-control: 0;
+    in property <bool>   controls-focused: false;
+
+    // ---- Special-kind data (router populates only the relevant ones) ----
+    // security
+    in property <string> security-mode: "disarm";
+    in property <[MotionEventData]> motion-events: [];
+    in property <image>  camera-frame;
+    in property <bool>   camera-online: false;
+    in property <image>  camera2-frame;
+    in property <bool>   camera2-online: false;
+    in property <string> camera2-label: "MaixCam 云端";
+    // energy
+    in property <string> energy-today-kwh: "—";
+    in property <string> energy-today-yuan: "—";
+    in property <string> energy-today-co2: "—";
+    in property <string> energy-total-power: "—";
+    in property <string> power-curve-commands;
+    in property <string> power-curve-max-label;
+    in property <string> power-curve-mid-label;
+    in property <string> power-curve-low-label;
+    in property <string> power-curve-x-first;
+    in property <string> power-curve-x-mid;
+    in property <string> power-curve-x-last;
+    in property <bool>   power-curve-has-data: false;
+    in property <[RoomBarData]> room-bars: [];
+    in property <[DeviceUsageData]> top-usage: [];
+    // scene
+    in property <string> scene-description;
+    in property <[SceneActionData]> scene-actions: [];
+    // automations
+    in property <[AutomationData]> automations: [];
+    // activity
+    in property <[ActivityData]> activities: [];
+    // sensor (EC200U)
+    in property <bool>   ec-has-data: false;
+    in property <[EcMetric]> ec-metrics: [];
+    in property <string> asr-text: "";
+    // music
+    in property <string> music-title: "";
+    in property <string> music-artist: "";
+    in property <float>  music-progress: 0;
+    in property <bool>   music-playing: false;
+    // family
+    in property <[FamilyMemberData]> family: [];
+
+    // ---- Callbacks ----
+    callback control-activated(int);
+    callback value-changed(int, float);
+    callback toggle-clicked();
+    callback advanced-clicked();
+    callback timer-clicked();
+    callback scene-action(string);
+    callback security-mode-set(string);
+    callback automation-toggled(string);
+    callback music-toggle();
+    callback family-toggle(string);
+
+    width: 1920px;
+    height: 940px;
+
+    // Helper for the focus-highlight rectangle around a control row.
+    // Each control row uses background tint when focused-control == idx.
+
+    // ============ LEFT PANEL — big icon + meta ============
+    left-panel := GlassCard {
+        x: 60px;
+        y: 0;
+        width: 720px;
+        height: 860px;
+        tint: Theme.glass-card;
+
+        VerticalLayout {
+            padding: 40px;
+            spacing: 24px;
+            alignment: start;
+
+            // Big icon block
+            Rectangle {
+                height: 140px;
+                Rectangle {
+                    width: 120px;
+                    height: 120px;
+                    border-radius: 32px;
+                    background: is-on ? rgba(0, 122, 255, 0.18) : rgba(0, 0, 0, 0.06);
+                    x: (parent.width - self.width) / 2;
+                    y: 10px;
+                    Text {
+                        width: 120px;
+                        height: 120px;
+                        text: device-icon;
+                        font-family: "Material Icons";
+                        font-size: 60px;
+                        color: is-on ? Theme.accent : Theme.text3;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    animate background { duration: Theme.motion-mid; easing: ease-in-out; }
+                }
+            }
+
+            // Type chip
+            Rectangle {
+                height: 26px;
+                width: chip-t.preferred-width + 20px;
+                border-radius: Theme.r-pill;
+                background: Theme.pill-off;
+                chip-t := Text {
+                    x: 10px; y: 4px;
+                    text: type-label;
+                    font-family: "JetBrains Mono";
+                    font-size: Theme.text-xs;
+                    color: Theme.text3;
+                }
+            }
+
+            // Room / context tag
+            Text {
+                text: room-name;
+                font-family: "JetBrains Mono";
+                font-size: Theme.text-md;
+                color: Theme.text4;
+                visible: room-name != "";
+            }
+
+            // Status text
+            Text {
+                text: is-on ? "已开启" : "已关闭";
+                font-family: "JetBrains Mono";
+                font-size: Theme.text-lg;
+                font-weight: 600;
+                color: is-on ? Theme.green : Theme.text3;
+                animate color { duration: Theme.motion-mid; easing: ease-in-out; }
+                visible: tile-kind == "device";
+            }
+
+            // Value display
+            if (has-range && tile-kind == "device") : Text {
+                text: value-label + ": " + round(device-value) + value-unit;
+                font-family: "JetBrains Mono";
+                font-size: Theme.text-md;
+                color: Theme.text2;
+            }
+
+            // Filler
+            Rectangle { vertical-stretch: 1; background: transparent; }
+        }
+    }
+
+    // ============ RIGHT PANEL — controls / variant content ============
+    right-panel := GlassCard {
+        x: 828px;
+        y: 0;
+        width: 1032px;
+        height: 860px;
+        tint: Theme.glass-card;
+
+        // Variant routing — render device controls OR special content.
+        // Each variant gets its own internal VerticalLayout.
+
+        // ---- DEVICE variant ----
+        if (tile-kind == "device") : Rectangle {
+            x: 0; y: 0;
+            width: 100%; height: 100%;
+            VerticalLayout {
+                padding: 40px;
+                spacing: 20px;
+                alignment: start;
+
+                Text {
+                    text: device-name;
+                    font-family: "JetBrains Mono";
+                    font-size: 32px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                }
+                // State pill
+                Rectangle {
+                    height: 32px;
+                    width: state-pill-t.preferred-width + 32px;
+                    border-radius: Theme.r-pill;
+                    background: is-on ? Theme.green.with-alpha(0.18) : Theme.pill-off;
+                    border-width: 1px;
+                    border-color: is-on ? Theme.green.with-alpha(0.6) : transparent;
+                    state-pill-t := Text {
+                        x: 16px; y: 0;
+                        height: 32px;
+                        text: is-on ? "● 已开启" : "○ 已关闭";
+                        font-family: "JetBrains Mono";
+                        font-size: Theme.text-sm;
+                        color: is-on ? Theme.green : Theme.text3;
+                        vertical-alignment: center;
+                    }
+                }
+
+                // Value row (when has-range)
+                if (has-range) : Text {
+                    text: value-label + " " + round(device-value) + value-unit;
+                    font-family: "JetBrains Mono";
+                    font-size: Theme.text-md;
+                    color: Theme.text2;
+                }
+
+                // ---- Control strip ----
+                Rectangle {
+                    height: 180px;
+                    border-radius: Theme.r-lg;
+                    border-width: 1px;
+                    border-color: Theme.glass-stroke;
+                    background: Theme.glass-card-soft;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+
+                        // Row 0: Toggle
+                        Rectangle {
+                            height: 44px;
+                            border-radius: Theme.r-md;
+                            background: focused-control == 0 && controls-focused
+                                        ? Theme.accent.with-alpha(0.15)
+                                        : transparent;
+                            border-width: focused-control == 0 && controls-focused ? 1px : 0px;
+                            border-color: Theme.stroke-active;
+                            animate background { duration: Theme.motion-fast; easing: ease-out; }
+                            Text {
+                                x: 16px;
+                                width: parent.width - 32px;
+                                height: 44px;
+                                text: is-on ? "[开关] 关闭" : "[开关] 开启";
+                                font-family: "JetBrains Mono";
+                                font-size: Theme.text-md;
+                                color: Theme.text1;
+                                vertical-alignment: center;
+                            }
+                            tg-ta := TouchArea {
+                                clicked => {
+                                    root.control-activated(0);
+                                    root.toggle-clicked();
+                                }
+                            }
+                        }
+
+                        // Row 1: Slider (when has-range)
+                        if (has-range) : Rectangle {
+                            height: 44px;
+                            border-radius: Theme.r-md;
+                            background: focused-control == 1 && controls-focused
+                                        ? Theme.accent.with-alpha(0.15)
+                                        : transparent;
+                            border-width: focused-control == 1 && controls-focused ? 1px : 0px;
+                            border-color: Theme.stroke-active;
+                            animate background { duration: Theme.motion-fast; easing: ease-out; }
+
+                            VerticalLayout {
+                                padding: 4px;
+                                spacing: 4px;
+                                Text {
+                                    text: value-label + ": " + round(device-value) + value-unit + "   ← / →";
+                                    font-family: "JetBrains Mono";
+                                    font-size: Theme.text-sm;
+                                    color: Theme.text1;
+                                }
+                                // Slider visual: track + thumb. Width proportional to value/100.
+                                Rectangle {
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: Theme.pill-off;
+                                    Rectangle {
+                                        x: 0; y: 0;
+                                        height: 8px;
+                                        // value/100 → ratio in [0,1].
+                                        width: parent.width
+                                               * max(0.0, min(1.0, root.device-value / 100));
+                                        border-radius: 4px;
+                                        background: Theme.accent;
+                                        animate width { duration: 200ms; easing: ease-out; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // History strip (decorative)
+                Rectangle {
+                    height: 56px;
+                    border-radius: Theme.r-md;
+                    background: Theme.glass-card-soft;
+                    border-width: 1px;
+                    border-color: Theme.glass-stroke;
+                    Text {
+                        x: 16px; y: 0;
+                        width: parent.width - 32px;
+                        height: 56px;
+                        text: "— 历史趋势 (最近6小时) —";
+                        font-family: "JetBrains Mono";
+                        font-size: Theme.text-xs;
+                        color: Theme.text4;
+                        vertical-alignment: center;
+                    }
+                }
+
+                // Quick actions row
+                Rectangle {
+                    height: 44px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        // 定时
+                        Rectangle {
+                            height: 40px;
+                            width: 110px;
+                            border-radius: Theme.r-md;
+                            border-width: focused-control == 2 && controls-focused ? 2px : 1px;
+                            border-color: focused-control == 2 && controls-focused
+                                          ? Theme.stroke-active : Theme.glass-stroke;
+                            background: Theme.pill-off;
+                            Text {
+                                text: "\u{e425}  定时";  // schedule icon
+                                font-family: "JetBrains Mono";
+                                font-size: Theme.text-sm;
+                                color: Theme.text2;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            timer-ta := TouchArea { clicked => { root.timer-clicked(); root.control-activated(2); } }
+                        }
+                        // 加入场景 (informational stub)
+                        Rectangle {
+                            height: 40px;
+                            width: 130px;
+                            border-radius: Theme.r-md;
+                            border-width: 1px;
+                            border-color: Theme.glass-stroke;
+                            background: Theme.pill-off;
+                            Text {
+                                text: "加入场景";
+                                font-family: "JetBrains Mono";
+                                font-size: Theme.text-sm;
+                                color: Theme.text2;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            // TODO(spec §12 Q4): wire to scene-edit flow when implemented.
+                        }
+                        // Advanced (TV 遥控器 / AC 高级面板)
+                        Rectangle {
+                            height: 40px;
+                            width: 140px;
+                            border-radius: Theme.r-md;
+                            border-width: focused-control == 3 && controls-focused ? 2px : 1px;
+                            border-color: focused-control == 3 && controls-focused
+                                          ? Theme.stroke-active
+                                          : Theme.accent.with-alpha(0.4);
+                            background: Theme.accent.with-alpha(0.08);
+                            Text {
+                                text: "高级面板";
+                                font-family: "JetBrains Mono";
+                                font-size: Theme.text-sm;
+                                color: Theme.accent;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            adv-ta := TouchArea { clicked => { root.advanced-clicked(); root.control-activated(3); } }
+                        }
+                    }
+                }
+
+                Rectangle { vertical-stretch: 1; background: transparent; }
+            }
+        }
+
+        // ---- SECURITY variant ----
+        if (tile-kind == "security") : Rectangle {
+            x: 0; y: 0;
+            width: 100%; height: 100%;
+            VerticalLayout {
+                padding: 20px;
+                SecurityPage {
+                    security-mode: root.security-mode;
+                    motion-events: root.motion-events;
+                    camera-frame: root.camera-frame;
+                    camera-online: root.camera-online;
+                    camera2-frame: root.camera2-frame;
+                    camera2-online: root.camera2-online;
+                    camera2-label: root.camera2-label;
+                    mode-selected(m) => { root.security-mode-set(m); }
+                }
+            }
+        }
+
+        // ---- ENERGY variant ----
+        if (tile-kind == "energy") : Rectangle {
+            x: 0; y: 0;
+            width: 100%; height: 100%;
+            VerticalLayout {
+                padding: 20px;
+                EnergyPage {
+                    today-kwh-text: root.energy-today-kwh;
+                    today-yuan-text: root.energy-today-yuan;
+                    today-co2-text: root.energy-today-co2;
+                    total-power-text: root.energy-total-power;
+                    power-curve-commands: root.power-curve-commands;
+                    power-curve-max-label: root.power-curve-max-label;
+                    power-curve-mid-label: root.power-curve-mid-label;
+                    power-curve-low-label: root.power-curve-low-label;
+                    power-curve-x-first: root.power-curve-x-first;
+                    power-curve-x-mid: root.power-curve-x-mid;
+                    power-curve-x-last: root.power-curve-x-last;
+                    power-curve-has-data: root.power-curve-has-data;
+                    room-bars: root.room-bars;
+                    top-usage: root.top-usage;
+                }
+            }
+        }
+
+        // ---- SCENE variant ----
+        if (tile-kind == "scene") : Rectangle {
+            x: 0; y: 0;
+            width: 100%; height: 100%;
+            VerticalLayout {
+                padding: 32px;
+                spacing: 18px;
+                Text {
+                    text: device-name;
+                    font-family: "JetBrains Mono";
+                    font-size: 32px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                }
+                Text {
+                    text: scene-description != "" ? scene-description : "场景操作列表";
+                    font-family: "JetBrains Mono";
+                    font-size: Theme.text-md;
+                    color: Theme.text3;
+                }
+                // Scene action list
+                Flickable {
+                    vertical-stretch: 1;
+                    viewport-height: sc-col.preferred-height;
+                    sc-col := VerticalLayout {
+                        spacing: 8px;
+                        for a[i] in scene-actions: Rectangle {
+                            height: 56px;
+                            border-radius: Theme.r-md;
+                            background: Theme.glass-card-soft;
+                            border-width: 1px;
+                            border-color: Theme.glass-stroke;
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                spacing: 12px;
+                                alignment: space-between;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: a.device-name;
+                                        font-family: "JetBrains Mono";
+                                        font-size: Theme.text-md;
+                                        font-weight: 600;
+                                        color: Theme.text1;
+                                    }
+                                    Text {
+                                        text: a.room-name;
+                                        font-family: "JetBrains Mono";
+                                        font-size: Theme.text-xs;
+                                        color: Theme.text4;
+                                    }
+                                }
+                                Text {
+                                    text: a.summary;
+                                    font-family: "JetBrains Mono";
+                                    font-size: Theme.text-sm;
+                                    color: Theme.accent;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: right;
+                                }
+                            }
+                        }
+                        if (scene-actions.length == 0): Rectangle {
+                            height: 80px;
+                            Text {
+                                text: "暂无场景动作";
+                                font-family: "JetBrains Mono";
+                                font-size: Theme.text-md;
+                                color: Theme.text4;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                // Activate button (control 0)
+                Rectangle {
+                    height: 48px;
+                    border-radius: Theme.r-md;
+                    background: focused-control == 0 && controls-focused
+                                ? Theme.accent
+                                : Theme.accent.with-alpha(0.85);
+                    border-width: focused-control == 0 && controls-focused ? 2px : 0px;
+                    border-color: Theme.text1;
+                    Text {
+                        text: "激活场景";
+                        font-family: "JetBrains Mono";
+                        font-size: Theme.text-md;
+                        font-weight: 600;
+                        color: white;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    act-ta := TouchArea {
+                        clicked => {
+                            root.scene-action(root.device-name);
+                            root.control-activated(0);
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- AUTOMATIONS variant ----
+        if (tile-kind == "automations") : Rectangle {
+            x: 0; y: 0;
+            width: 100%; height: 100%;
+            VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+                Text {
+                    text: "自动化";
+                    font-family: "JetBrains Mono";
+                    font-size: 28px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                }
+                Text {
+                    text: automations.length + " 条规则";
+                    font-family: "JetBrains Mono";
+                    font-size: Theme.text-sm;
+                    color: Theme.text3;
+                }
+                Flickable {
+                    vertical-stretch: 1;
+                    viewport-height: auto-col.preferred-height;
+                    auto-col := VerticalLayout {
+                        spacing: 10px;
+                        for a[i] in automations: AutomationRow {
+                            id: a.id;
+                            name: a.name;
+                            description: a.description;
+                            trigger: a.trigger;
+                            icon-emoji: a.icon-emoji;
+                            enabled: a.enabled;
+                            toggled(id) => { root.automation-toggled(id); }
+                        }
+                        if (automations.length == 0): Rectangle {
+                            height: 80px;
+                            Text {
+                                text: "尚未配置任何自动化";
+                                font-family: "JetBrains Mono";
+                                font-size: Theme.text-md;
+                                color: Theme.text4;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- ACTIVITY variant ----
+        if (tile-kind == "activity") : Rectangle {
+            x: 0; y: 0;
+            width: 100%; height: 100%;
+            VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                Text {
+                    text: "活动记录";
+                    font-family: "JetBrains Mono";
+                    font-size: 28px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                }
+                Text {
+                    text: "共 " + activities.length + " 条事件";
+                    font-family: "JetBrains Mono";
+                    font-size: Theme.text-sm;
+                    color: Theme.text3;
+                }
+                Rectangle { height: 1px; background: Theme.glass-stroke; }
+                Flickable {
+                    vertical-stretch: 1;
+                    viewport-height: act-col.preferred-height;
+                    act-col := VerticalLayout {
+                        spacing: 4px;
+                        for a[i] in activities: ActivityRow {
+                            title: a.title;
+                            subtitle: a.subtitle;
+                            relative-time: a.relative-time;
+                            icon-emoji: a.icon-emoji;
+                            accent: a.accent;
+                        }
+                        if (activities.length == 0): Rectangle {
+                            height: 80px;
+                            Text {
+                                text: "暂无活动记录";
+                                font-family: "JetBrains Mono";
+                                font-size: Theme.text-md;
+                                color: Theme.text4;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- SENSOR (EC200U) variant ----
+        if (tile-kind == "sensor") : Rectangle {
+            x: 0; y: 0;
+            width: 100%; height: 100%;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+                EcHero {
+                    vertical-stretch: 0;
+                    has-data: ec-has-data;
+                    asr-text: asr-text;
+                    metrics: ec-metrics;
+                }
+                // ASR full transcript
+                GlassCard {
+                    vertical-stretch: 0;
+                    height: 160px;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 8px;
+                        Text {
+                            text: "语音识别 ASR";
+                            font-family: "JetBrains Mono";
+                            font-size: Theme.text-sm;
+                            font-weight: 700;
+                            color: Theme.text2;
+                        }
+                        Text {
+                            text: asr-text != "" ? asr-text : "等待语音输入...";
+                            font-family: "JetBrains Mono";
+                            font-size: Theme.text-md;
+                            color: asr-text != "" ? Theme.text1 : Theme.text4;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; background: transparent; }
+            }
+        }
+
+        // ---- MUSIC variant ----
+        if (tile-kind == "music") : Rectangle {
+            x: 0; y: 0;
+            width: 100%; height: 100%;
+            VerticalLayout {
+                padding: 40px;
+                spacing: 24px;
+                Text {
+                    text: music-title != "" ? music-title : "未在播放";
+                    font-family: "JetBrains Mono";
+                    font-size: 28px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                    overflow: elide;
+                }
+                Text {
+                    text: music-artist;
+                    font-family: "JetBrains Mono";
+                    font-size: Theme.text-md;
+                    color: Theme.text3;
+                    overflow: elide;
+                    visible: music-artist != "";
+                }
+                // Progress bar
+                Rectangle {
+                    height: 10px;
+                    border-radius: 5px;
+                    background: Theme.pill-off;
+                    Rectangle {
+                        x: 0; y: 0;
+                        height: 10px;
+                        width: parent.width * max(0.0, min(1.0, music-progress));
+                        border-radius: 5px;
+                        background: Theme.purple;
+                        animate width { duration: 350ms; easing: ease-out; }
+                    }
+                }
+                // Controls: prev / play-pause / next  (only play-pause wired)
+                HorizontalLayout {
+                    spacing: 20px;
+                    alignment: center;
+                    // Play / pause (focused-control == 0)
+                    Rectangle {
+                        width: 80px; height: 80px;
+                        border-radius: 40px;
+                        background: focused-control == 0 && controls-focused
+                                    ? Theme.purple
+                                    : Theme.purple.with-alpha(0.85);
+                        border-width: focused-control == 0 && controls-focused ? 3px : 0px;
+                        border-color: Theme.stroke-active;
+                        Text {
+                            width: 80px; height: 80px;
+                            text: music-playing ? "\u{e034}" : "\u{e037}";  // pause / play
+                            font-family: "Material Icons";
+                            font-size: 36px;
+                            color: white;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        pp-ta := TouchArea { clicked => { root.music-toggle(); root.control-activated(0); } }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; background: transparent; }
+            }
+        }
+
+        // ---- FAMILY variant ----
+        if (tile-kind == "family") : Rectangle {
+            x: 0; y: 0;
+            width: 100%; height: 100%;
+            VerticalLayout {
+                padding: 32px;
+                spacing: 20px;
+                Text {
+                    text: "家庭成员";
+                    font-family: "JetBrains Mono";
+                    font-size: 28px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                }
+                Text {
+                    text: "点击成员卡片切换在家/外出";
+                    font-family: "JetBrains Mono";
+                    font-size: Theme.text-sm;
+                    color: Theme.text3;
+                }
+                // TODO(spec §12 Q3): Family dot toggle from detail panel.
+                // For now, embed the existing FamilyStrip in the detail panel.
+                FamilyStrip {
+                    members: root.family;
+                    toggle-presence(id) => { root.family-toggle(id); }
+                }
+                Rectangle { vertical-stretch: 1; background: transparent; }
+            }
+        }
+    }
+}

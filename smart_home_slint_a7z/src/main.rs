@@ -5,8 +5,10 @@
 
 mod api;
 mod camera;
+mod gesture_source;
 mod icons;
 mod models;
+mod v2_nav;
 mod xiaomi;
 
 use api::Api;
@@ -33,10 +35,22 @@ fn glyph(c: char) -> SharedString {
     SharedString::from(c.encode_utf8(&mut buf) as &str)
 }
 
+/// Same as `glyph` but returns an owned `String` — convenient for the
+/// v2_nav module which holds tile entries as plain strings until it
+/// builds the Slint model.
+pub fn glyph_str(c: char) -> String {
+    let mut buf = [0u8; 4];
+    c.encode_utf8(&mut buf).to_string()
+}
+
+// dev_icon, scene_icon, glyph_str are visible to sibling modules via
+// the implicit `crate::` path on a binary target — no explicit re-export
+// required. v2_nav.rs calls `crate::dev_icon(...)` directly.
+
 /// Material Icon glyph char for a device type + id. Mirrors Flutter
 /// _DeviceIcon._iconFor (main.dart ~line 1802). Special-cased ids
 /// (kettle/heater/pendant) fall back to the generic lightbulb.
-fn dev_icon(ty: &str, id: &str) -> char {
+pub fn dev_icon(ty: &str, id: &str) -> char {
     let suffix = id.split('.').next_back().unwrap_or("");
     match ty {
         "light" | "lamp" => icon_char("lightbulb_outline"),
@@ -65,7 +79,7 @@ fn room_icon(id: &str) -> char {
     icon_char(room_icon_name(id))
 }
 
-fn scene_icon(id: &str) -> char {
+pub fn scene_icon(id: &str) -> char {
     icon_char(scene_icon_name(id))
 }
 
@@ -637,6 +651,24 @@ fn apply_state(
     ui.set_online(true);
 }
 
+/// Rebuild the v2 tile list from a state snapshot and push to UI.
+/// Called from the apply_state path (via apply_state_v2 wrapper).
+fn rebuild_v2_tiles(
+    ui: &AppWindow,
+    s: &State,
+    nav: &Mutex<v2_nav::NavState>,
+) {
+    let ec_has_data = ui.get_ec_has_data();
+    let asr_text = ui.get_asr_text().to_string();
+    let music_title = ui.get_music_title().to_string();
+    let entries = v2_nav::build_tiles_from_state(s, ec_has_data, &asr_text, &music_title);
+    if let Ok(mut state) = nav.lock() {
+        v2_nav::replace_tiles(&mut state, entries);
+        v2_nav::push_to_ui(ui, &state);
+        v2_nav::push_tiles_to_ui(ui, &state);
+    }
+}
+
 fn ec_metrics_from_sensor(
     d: &serde_json::Value,
 ) -> Vec<EcMetric> {
@@ -1121,6 +1153,148 @@ fn main() -> anyhow::Result<()> {
     let ui = AppWindow::new()?;
     init_bottom_nav(&ui);
     update_lock_palette(&ui);
+
+    // ---- v2 Big Picture nav state (lives outside the tokio runtime
+    // because all reads/writes happen on the Slint UI thread). ----
+    let nav: Arc<Mutex<v2_nav::NavState>> =
+        Arc::new(Mutex::new(v2_nav::NavState::default()));
+
+    // Push initial empty state so the UI renders the empty-grid
+    // placeholder rather than a blank window.
+    v2_nav::push_to_ui(&ui, &nav.lock().unwrap());
+    v2_nav::push_tiles_to_ui(&ui, &nav.lock().unwrap());
+
+    // ---- Wire v2 gesture callbacks (dispatch through NavState). ----
+    macro_rules! wire_gesture {
+        ($cb:ident, $gesture:expr) => {{
+            let nav = nav.clone();
+            let ui_weak: Weak<AppWindow> = ui.as_weak();
+            ui.$cb(move || {
+                let mut state = match nav.lock() { Ok(s) => s, Err(_) => return };
+                let changed = v2_nav::dispatch(&mut state, $gesture);
+                let context = state.context;
+                let device_id = state
+                    .focused_entry()
+                    .map(|t| t.device_id.clone())
+                    .unwrap_or_default();
+                let locked_dur = if state.input_locked {
+                    // Pick the per-event lock duration.
+                    match $gesture {
+                        gesture_source::Gesture::PageNext | gesture_source::Gesture::PagePrev => Some(Duration::from_millis(550)),
+                        gesture_source::Gesture::Select => Some(Duration::from_millis(450)),
+                        gesture_source::Gesture::Back => Some(Duration::from_millis(400)),
+                        _ => None,
+                    }
+                } else { None };
+                if let Some(d) = locked_dur {
+                    v2_nav::schedule_unlock(nav.clone(), d);
+                }
+                drop(state);
+                if changed {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        let s = nav.lock().unwrap();
+                        v2_nav::push_to_ui(&ui, &s);
+                        // On Select transitioning to Detail, populate detail fields.
+                        if context == v2_nav::NavContext::Detail
+                            && matches!($gesture, gesture_source::Gesture::Select) {
+                            v2_nav::populate_detail_for_focused(&ui, &s);
+                            // If detail is for a device, prefill device-dialog-*
+                            // properties using the existing detail flow.
+                            if !device_id.is_empty() {
+                                drop(s);
+                                ui.invoke_open_device_detail(SharedString::from(device_id.as_str()));
+                                // Re-push detail properties after open_device_detail populated them.
+                                let s2 = nav.lock().unwrap();
+                                v2_nav::populate_detail_for_focused(&ui, &s2);
+                            }
+                        }
+                    }
+                }
+            });
+        }};
+    }
+    wire_gesture!(on_on_gesture_focus_up, gesture_source::Gesture::Up);
+    wire_gesture!(on_on_gesture_focus_down, gesture_source::Gesture::Down);
+    wire_gesture!(on_on_gesture_focus_left, gesture_source::Gesture::Left);
+    wire_gesture!(on_on_gesture_focus_right, gesture_source::Gesture::Right);
+    wire_gesture!(on_on_gesture_select, gesture_source::Gesture::Select);
+    wire_gesture!(on_on_gesture_back, gesture_source::Gesture::Back);
+    wire_gesture!(on_on_gesture_page_next, gesture_source::Gesture::PageNext);
+    wire_gesture!(on_on_gesture_page_prev, gesture_source::Gesture::PagePrev);
+
+    // ---- Mock gesture demo (opt-in via env). ----
+    if std::env::var("GESTURE_AUTO_DEMO").as_deref() == Ok("1") {
+        let (mock_tx, mock_rx) = std::sync::mpsc::channel::<gesture_source::Gesture>();
+        gesture_source::spawn_mock(mock_tx);
+        let nav = nav.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        // Poll the mock channel on the UI thread every 100ms.
+        let mock_timer = slint::Timer::default();
+        mock_timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(100),
+            move || {
+                while let Ok(g) = mock_rx.try_recv() {
+                    let mut state = nav.lock().unwrap();
+                    let _ = v2_nav::dispatch(&mut state, g);
+                    drop(state);
+                    if let Some(ui) = ui_weak.upgrade() {
+                        let s = nav.lock().unwrap();
+                        v2_nav::push_to_ui(&ui, &s);
+                    }
+                }
+            },
+        );
+        // Leak the timer — it must outlive `main` to keep firing.
+        Box::leak(Box::new(mock_timer));
+    }
+
+    // ---- tile-selected callback (mouse click on a tile = Select) ----
+    {
+        let nav = nav.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_tile_selected(move |abs_idx| {
+            let mut state = match nav.lock() { Ok(s) => s, Err(_) => return };
+            // The Slint side emits an ABSOLUTE tile index (0..tiles.length).
+            // Convert to (page, flat-in-page) before flipping context.
+            let abs = abs_idx as usize;
+            if abs >= state.tiles.len() {
+                return;
+            }
+            state.current_page = (abs / v2_nav::PER_PAGE) as u32;
+            state.focused_index_in_page = (abs % v2_nav::PER_PAGE) as u32;
+            let _ = v2_nav::dispatch(&mut state, gesture_source::Gesture::Select);
+            let device_id = state
+                .focused_entry()
+                .map(|t| t.device_id.clone())
+                .unwrap_or_default();
+            drop(state);
+            if let Some(ui) = ui_weak.upgrade() {
+                let s = nav.lock().unwrap();
+                v2_nav::push_to_ui(&ui, &s);
+                v2_nav::populate_detail_for_focused(&ui, &s);
+                if !device_id.is_empty() {
+                    drop(s);
+                    ui.invoke_open_device_detail(SharedString::from(device_id.as_str()));
+                    let s2 = nav.lock().unwrap();
+                    v2_nav::populate_detail_for_focused(&ui, &s2);
+                }
+            }
+            v2_nav::schedule_unlock(nav.clone(), Duration::from_millis(450));
+        });
+    }
+    {
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_tile_toggled(move |_idx| {
+            // Quick-toggle from a tile click — wired through to device-toggled
+            // when the tile is a Device kind.
+            if let Some(_ui) = ui_weak.upgrade() {
+                // TODO(spec §12 Q2): hook this to device-toggled when caller wants
+                // tap-to-toggle without entering Detail.
+            }
+        });
+    }
+
     let api = Arc::new(Api::new(&base, &token));
     let xiaomi_base = std::env::var("XIAOMI_BRIDGE_URL")
         .unwrap_or_else(|_| DEFAULT_XIAOMI_BRIDGE.to_string());
@@ -1963,11 +2137,127 @@ fn main() -> anyhow::Result<()> {
     // (tokio runtime already set up above as `rt`)
     let (tx, mut rx) = mpsc::channel::<()>(16);
 
-    // WS listener
+    // WS listener (Phase 10 — also drains dynamic-protocol frames).
+    let (frame_tx, mut frame_rx) = mpsc::channel::<api::DynamicFrame>(64);
     {
         let api = api.clone();
         let tx = tx.clone();
-        rt.spawn(async move { api.ws_loop(tx).await });
+        let frame_tx = frame_tx.clone();
+        rt.spawn(async move { api.ws_loop_v2(tx, Some(frame_tx)).await });
+    }
+
+    // Dynamic-protocol consumer — applies inventory / added / removed /
+    // changed events directly to the v2 NavState. Runs on a tokio task
+    // and dispatches UI updates via invoke_from_event_loop.
+    {
+        let nav = nav.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        rt.spawn(async move {
+            while let Some(frame) = frame_rx.recv().await {
+                match frame {
+                    api::DynamicFrame::Inventory(devs) => {
+                        let ui_weak = ui_weak.clone();
+                        let nav = nav.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak.upgrade() {
+                                // Inventory replace: rebuild device portion only.
+                                // Easier path: nudge a state refresh via the apply_state
+                                // pipeline — the dynamic protocol's roster will match.
+                                // Here we directly synthesize TileEntry rows so the
+                                // grid updates instantly without waiting for /api/state.
+                                let mut state = nav.lock().unwrap();
+                                let mut tiles: Vec<v2_nav::TileEntry> = devs
+                                    .iter()
+                                    .map(|d| v2_nav::TileEntry {
+                                        kind: v2_nav::TileKind::Device,
+                                        device_id: d.id.clone(),
+                                        name: d.name.clone(),
+                                        icon_glyph: glyph_str(dev_icon(&d.ty, &d.id)),
+                                        state_text: if d.on { "已开启" } else { "已关闭" }.to_string(),
+                                        value_text: if !d.value_label.is_empty() {
+                                            d.value_label.clone()
+                                        } else if d.value > 0.0 {
+                                            format!("{}{}", d.value.round() as i64, d.unit)
+                                        } else { String::new() },
+                                        room_hint: d.room_id.clone(),
+                                        is_on: d.on,
+                                        is_unreachable: false,
+                                        is_loading: false,
+                                        is_scene: false,
+                                        is_special: false,
+                                        is_wide: false,
+                                        type_chip: d.ty.clone(),
+                                    })
+                                    .collect();
+                                // Preserve non-device tiles (special tiles).
+                                tiles.extend(
+                                    state.tiles.iter()
+                                        .filter(|t| t.kind != v2_nav::TileKind::Device)
+                                        .cloned()
+                                );
+                                v2_nav::replace_tiles(&mut state, tiles);
+                                v2_nav::push_to_ui(&ui, &state);
+                                v2_nav::push_tiles_to_ui(&ui, &state);
+                            }
+                        });
+                    }
+                    api::DynamicFrame::DeviceAdded(d) => {
+                        let ui_weak = ui_weak.clone();
+                        let nav = nav.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak.upgrade() {
+                                let mut state = nav.lock().unwrap();
+                                let entry = v2_nav::TileEntry {
+                                    kind: v2_nav::TileKind::Device,
+                                    device_id: d.id.clone(),
+                                    name: d.name.clone(),
+                                    icon_glyph: glyph_str(dev_icon(&d.ty, &d.id)),
+                                    state_text: if d.on { "已开启" } else { "已关闭" }.to_string(),
+                                    value_text: if !d.value_label.is_empty() {
+                                        d.value_label.clone()
+                                    } else { String::new() },
+                                    room_hint: d.room_id.clone(),
+                                    is_on: d.on,
+                                    is_unreachable: false,
+                                    is_loading: false,
+                                    is_scene: false,
+                                    is_special: false,
+                                    is_wide: false,
+                                    type_chip: d.ty.clone(),
+                                };
+                                v2_nav::add_device(&mut state, entry);
+                                v2_nav::push_to_ui(&ui, &state);
+                                v2_nav::push_tiles_to_ui(&ui, &state);
+                            }
+                        });
+                    }
+                    api::DynamicFrame::DeviceRemoved(id) => {
+                        let ui_weak = ui_weak.clone();
+                        let nav = nav.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak.upgrade() {
+                                let mut state = nav.lock().unwrap();
+                                v2_nav::remove_device(&mut state, &id);
+                                v2_nav::push_to_ui(&ui, &state);
+                                v2_nav::push_tiles_to_ui(&ui, &state);
+                            }
+                        });
+                    }
+                    api::DynamicFrame::DeviceChanged { device_id, on, value, value_label } => {
+                        let ui_weak = ui_weak.clone();
+                        let nav = nav.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak.upgrade() {
+                                let mut state = nav.lock().unwrap();
+                                v2_nav::mutate_device(&mut state, &device_id, on, value, &value_label);
+                                v2_nav::push_tiles_to_ui(&ui, &state);
+                            }
+                        });
+                    }
+                    api::DynamicFrame::Other => {}
+                }
+            }
+        });
     }
 
     // Xiaomi bridge poll loop — prop snapshots every 10s.
@@ -2003,6 +2293,7 @@ fn main() -> anyhow::Result<()> {
         let rt_handle_inner = rt_handle.clone();
         let last_state_inner = last_state.clone();
         let xiaomi_inner = xiaomi.clone();
+        let nav_inner = nav.clone();
         rt.spawn(async move {
             let _ = tx.send(()).await;
             while rx.recv().await.is_some() {
@@ -2044,6 +2335,7 @@ fn main() -> anyhow::Result<()> {
                     let cam_url_inner = cam_url.clone();
                     let rt_handle_cb = rt_handle_inner.clone();
                     let last_state_cb = last_state_inner.clone();
+                    let nav_cb = nav_inner.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = ui_weak_outer.upgrade() {
                             ui.set_online(pi5_ok);
@@ -2096,6 +2388,10 @@ fn main() -> anyhow::Result<()> {
                                     &last_doorbell_id,
                                     &on_new_doorbell,
                                 );
+                                // v2 Big Picture: rebuild flat tile model
+                                // (devices + scenes + special tiles + sensor)
+                                // from the same state snapshot.
+                                rebuild_v2_tiles(&ui, &state, &*nav_cb);
                                 // Cache for room-selected callback to
                                 // re-derive current-devices instantly.
                                 *last_state_cb.lock().unwrap() = Some(state);

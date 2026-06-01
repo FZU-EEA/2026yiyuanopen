@@ -21,6 +21,95 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::models::{BleStatus, State};
 
+/// Dynamic-protocol frame variants. Phase 10 spec at
+/// docs/dynamic-device-protocol.md §1. Subset — fields we route into
+/// v2_nav. `device_update` is the Phase 9 legacy emit; consumers
+/// dedupe by id per §4 (prefer device_changed in the same tick).
+#[derive(Debug, Clone)]
+pub enum DynamicFrame {
+    Inventory(Vec<DynamicDevice>),
+    DeviceAdded(DynamicDevice),
+    DeviceRemoved(String),
+    DeviceChanged {
+        device_id: String,
+        on: bool,
+        value: f64,
+        value_label: String,
+    },
+    Other,  // ignored kinds (hello, telemetry_brief, asr, etc.)
+}
+
+#[derive(Debug, Clone)]
+pub struct DynamicDevice {
+    pub id: String,
+    pub name: String,
+    pub room_id: String,
+    pub ty: String,
+    pub on: bool,
+    pub value: f64,
+    pub unit: String,
+    pub value_label: String,
+    pub capabilities: Vec<String>,
+}
+
+fn parse_dynamic_frame(raw: &str) -> Option<DynamicFrame> {
+    let v: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let kind = v.get("kind")?.as_str()?;
+    match kind {
+        "inventory" => {
+            let inv = v.get("inventory")?;
+            let devs = inv.get("devices")?.as_array()?;
+            let parsed: Vec<DynamicDevice> = devs.iter().filter_map(parse_one_device).collect();
+            Some(DynamicFrame::Inventory(parsed))
+        }
+        "device_added" => parse_one_device(v.get("device")?).map(DynamicFrame::DeviceAdded),
+        "device_removed" => Some(DynamicFrame::DeviceRemoved(
+            v.get("deviceId")?.as_str()?.to_string(),
+        )),
+        "device_changed" => Some(DynamicFrame::DeviceChanged {
+            device_id: v.get("deviceId")?.as_str()?.to_string(),
+            on: v.get("on").and_then(|x| x.as_bool()).unwrap_or(false),
+            value: v.get("value").and_then(|x| x.as_f64()).unwrap_or(0.0),
+            value_label: v
+                .get("valueLabel")
+                .and_then(|x| x.as_str())
+                .unwrap_or_default()
+                .to_string(),
+        }),
+        _ => Some(DynamicFrame::Other),
+    }
+}
+
+fn parse_one_device(v: &serde_json::Value) -> Option<DynamicDevice> {
+    Some(DynamicDevice {
+        id: v.get("id")?.as_str()?.to_string(),
+        name: v.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        room_id: v
+            .get("roomId")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string(),
+        ty: v.get("type").and_then(|x| x.as_str()).unwrap_or("device").to_string(),
+        on: v.get("on").and_then(|x| x.as_bool()).unwrap_or(false),
+        value: v.get("value").and_then(|x| x.as_f64()).unwrap_or(0.0),
+        unit: v.get("unit").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        value_label: v
+            .get("valueLabel")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string(),
+        capabilities: v
+            .get("capabilities")
+            .and_then(|x| x.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|c| c.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    })
+}
+
 #[derive(Clone)]
 pub struct Api {
     base: Arc<str>,        // e.g. http://192.168.3.200:8765
@@ -242,6 +331,17 @@ impl Api {
     /// time the backend pushes a frame (we then pull /api/state).
     /// Auto-reconnects with exponential backoff.
     pub async fn ws_loop(&self, tx: mpsc::Sender<()>) {
+        self.ws_loop_v2(tx, None).await
+    }
+
+    /// Phase 10 ws loop. Same as `ws_loop` but additionally parses
+    /// dynamic-protocol frames and forwards them via `frame_tx`. When
+    /// `frame_tx` is None this behaves identically to `ws_loop`.
+    pub async fn ws_loop_v2(
+        &self,
+        tx: mpsc::Sender<()>,
+        frame_tx: Option<mpsc::Sender<DynamicFrame>>,
+    ) {
         let mut backoff_ms: u64 = 500;
         loop {
             tracing::info!("ws: connecting to {}", self.ws);
@@ -249,11 +349,18 @@ impl Api {
                 Ok((mut stream, _resp)) => {
                     tracing::info!("ws: connected");
                     backoff_ms = 500;
-                    // Initial fetch to hydrate immediately
                     let _ = tx.send(()).await;
                     while let Some(msg) = stream.next().await {
                         match msg {
-                            Ok(Message::Text(_)) | Ok(Message::Binary(_)) => {
+                            Ok(Message::Text(t)) => {
+                                let _ = tx.send(()).await;
+                                if let Some(frame_tx) = frame_tx.as_ref() {
+                                    if let Some(frame) = parse_dynamic_frame(&t) {
+                                        let _ = frame_tx.send(frame).await;
+                                    }
+                                }
+                            }
+                            Ok(Message::Binary(_)) => {
                                 let _ = tx.send(()).await;
                             }
                             Ok(Message::Ping(p)) => {

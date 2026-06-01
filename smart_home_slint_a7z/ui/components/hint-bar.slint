@@ -1,0 +1,53 @@
+// hint-bar.slint — bottom footer with key hints and page indicator.
+// Per spec §9.6. Content driven by nav-context.
+import { Theme } from "../theme.slint";
+
+export component HintBar inherits Rectangle {
+    in property <int> nav-context: 0;   // 0=TileGrid  1=Detail
+    in property <int> current-page: 0;
+    in property <int> page-count:   1;
+    in property <bool> detail-controls-focused: false;
+
+    width: 1920px;
+    height: 48px;
+    background: Theme.bg1;
+
+    top-sep := Rectangle {
+        x: 0; y: 0;
+        width: 1920px;
+        height: 1px;
+        background: Theme.separator;
+    }
+
+    left-hints := Text {
+        x: 48px;
+        y: 0px;
+        width: 1200px;
+        height: 48px;
+        text: nav-context == 1
+            ? (detail-controls-focused
+                ? "↑↓ 控制项   ←→ 调节值   Enter 激活 / 切换   Esc 返回"
+                : "Tab 进入控制   Esc 返回")
+            : "←→ 翻页   ↑↓ 选择   Enter 进入   Esc 无操作";
+        font-family: "JetBrains Mono";
+        font-size: Theme.text-sm;
+        color: Theme.text4;
+        vertical-alignment: center;
+    }
+
+    page-label := Text {
+        x: 1500px;
+        y: 0px;
+        width: 380px;
+        height: 48px;
+        text: "第 " + (current-page + 1) + " / " + max(1, page-count) + " 页";
+        font-family: "JetBrains Mono";
+        font-size: Theme.text-sm;
+        color: Theme.text3;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        visible: nav-context == 0 && page-count > 1;
+    }
+
+    cache-rendering-hint: true;
+}

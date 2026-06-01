@@ -1,0 +1,70 @@
+// data-types.slint — shared struct definitions.
+// Lives outside main.slint to avoid cyclic imports between top-level
+// AppWindow and the component tree (AppScaffold ↔ DeviceDetailPage
+// ↔ TileGridPage all need DeviceTileData / ActivityData / AutomationData).
+// Re-exported from main.slint for Rust binding generation.
+
+// ---- Device row used in the legacy room model (kept for back-compat
+// during migration: room-derived `current-devices` still flows through
+// this until v2 fully retires the room pivot in the Rust layer). ----
+export struct DeviceData {
+    id: string,
+    name: string,
+    icon: string,
+    is-on: bool,
+    value: float,
+    unit: string,
+    value-label: string,
+}
+
+// ---- Tile data for the v2 paged grid. Populated by Rust after layout. ----
+export struct DeviceTileData {
+    name:           string,
+    icon:           string,
+    type-chip:      string,
+    state-text:     string,
+    value-text:     string,
+    room-hint:      string,
+    is-on:          bool,
+    is-unreachable: bool,
+    is-loading:     bool,
+    is-appearing:   bool,
+    is-removing:    bool,
+    is-scene:       bool,
+    is-special:     bool,
+    // "device"|"scene"|"security"|"energy"|"music"|"automations"|"activity"|"sensor"|"family"
+    tile-kind:      string,
+    is-wide:        bool,
+    grid-col:       int,
+    grid-row:       int,
+    page-index:     int,
+    device-id:      string,
+}
+
+// ---- Activity feed entry. ----
+export struct ActivityData {
+    id: int,
+    title: string,
+    subtitle: string,
+    relative-time: string,
+    icon-emoji: string,
+    accent: color,
+}
+
+// ---- Automation rule. ----
+export struct AutomationData {
+    id: string,
+    name: string,
+    description: string,
+    trigger: string,
+    icon-emoji: string,
+    enabled: bool,
+}
+
+// ---- Sensor aggregate (legacy SensorStrip; kept for ec-hero etc.). ----
+export struct SensorData {
+    temperature: float,
+    humidity: float,
+    power-w: float,
+    comfort: float,
+}

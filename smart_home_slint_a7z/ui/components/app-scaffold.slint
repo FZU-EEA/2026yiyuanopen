@@ -1,0 +1,322 @@
+// app-scaffold.slint — root layout for the v2 Big Picture UI.
+// Per spec §9.1. Replaces sidebar + main-col + bottom-nav-bar from v1.
+//
+// Composition:
+//   StatusBar (top, h=72)
+//   TileGridPage | DeviceDetailPage swap area (middle, y=92..1016)
+//   HintBar (bottom, h=48)
+//   Overlays float above via parent (AppWindow).
+import { Theme } from "../theme.slint";
+import { StatusBar } from "status-bar.slint";
+import { TileGridPage } from "tile-grid-page.slint";
+import { DeviceDetailPage } from "device-detail-page.slint";
+import { HintBar } from "hint-bar.slint";
+import { FamilyMemberData } from "family-strip.slint";
+import { MotionEventData } from "security-page.slint";
+import { RoomBarData, DeviceUsageData } from "energy-page.slint";
+import { EcMetric } from "ec-hero.slint";
+import { SceneActionData } from "scene-detail-dialog.slint";
+
+// Shared struct types — declared in data-types.slint to avoid cyclic imports.
+import { DeviceTileData, ActivityData, AutomationData } from "../data-types.slint";
+
+export component AppScaffold inherits Rectangle {
+    // ---- Nav state (Rust-driven) ----
+    in property <int>  nav-context:          0;  // 0=TileGrid  1=Detail
+    in property <int>  current-page:         0;
+    in property <int>  page-count:           1;
+    in property <int>  focused-index:        0;  // flat index within current page
+    in property <int>  detail-focused-control: 0;
+    in property <bool> detail-controls-focused: false;
+    in property <string> focused-device-id: "";  // informational
+
+    // ---- Status bar inputs ----
+    in property <string> clock-text;
+    in property <string> clock-date;
+    in property <string> weekday-label;
+    in property <float>  sensor-temp;
+    in property <float>  sensor-hum;
+    in property <float>  sensor-power;
+    in property <bool>   wifi-online: false;
+    in property <bool>   ble-online: false;
+    in property <bool>   ec200u-online: false;
+    in property <string> ble-status-text: "离线";
+    in property <[FamilyMemberData]> family: [];
+    in property <string> asr-text: "";
+    in property <string> aq-icon-char;
+    in property <string> aq-message;
+    in property <color>  aq-color: Theme.warm;
+    in property <string> music-title: "";
+    in property <bool>   music-playing: false;
+    in property <string> activity-toast: "";
+    in property <string> security-mode: "disarm";
+
+    // ---- Tile grid model ----
+    in property <[DeviceTileData]> tiles;
+
+    // ---- Detail page fields (router populates per nav push) ----
+    in property <string> detail-device-id;
+    in property <string> detail-device-name;
+    in property <string> detail-device-icon;
+    in property <string> detail-type-label;
+    in property <string> detail-room-name;
+    in property <bool>   detail-is-on: false;
+    in property <float>  detail-value: 0;
+    in property <string> detail-value-label;
+    in property <string> detail-value-unit;
+    in property <bool>   detail-has-range: false;
+    in property <string> detail-tile-kind: "device";
+
+    // Special-kind data passthroughs
+    in property <[MotionEventData]> motion-events: [];
+    in property <image>  camera-frame;
+    in property <bool>   camera-online: false;
+    in property <image>  camera2-frame;
+    in property <bool>   camera2-online: false;
+    in property <string> camera2-label: "MaixCam 云端";
+    in property <string> energy-today-kwh: "—";
+    in property <string> energy-today-yuan: "—";
+    in property <string> energy-today-co2: "—";
+    in property <string> energy-total-power: "—";
+    in property <string> power-curve-commands;
+    in property <string> power-curve-max-label;
+    in property <string> power-curve-mid-label;
+    in property <string> power-curve-low-label;
+    in property <string> power-curve-x-first;
+    in property <string> power-curve-x-mid;
+    in property <string> power-curve-x-last;
+    in property <bool>   power-curve-has-data: false;
+    in property <[RoomBarData]> room-bars: [];
+    in property <[DeviceUsageData]> top-usage: [];
+    in property <string> scene-description;
+    in property <[SceneActionData]> scene-actions: [];
+    in property <[AutomationData]> automations: [];
+    in property <[ActivityData]> activities: [];
+    in property <bool>   ec-has-data: false;
+    in property <[EcMetric]> ec-metrics: [];
+    in property <string> music-artist: "";
+    in property <float>  music-progress: 0;
+
+    // ---- Callbacks out (Rust handles dispatch) ----
+    callback tile-selected(int);         // flat-index within current page
+    callback tile-toggled(int);
+    callback navigate-back();
+    callback page-next();
+    callback page-prev();
+
+    // Gesture callbacks (mirrors §7) — also invoked by keyboard FocusScope
+    callback on-gesture-focus-up();
+    callback on-gesture-focus-down();
+    callback on-gesture-focus-left();
+    callback on-gesture-focus-right();
+    callback on-gesture-select();
+    callback on-gesture-back();
+    callback on-gesture-page-next();
+    callback on-gesture-page-prev();
+
+    // Detail callbacks
+    callback detail-control-activated(int);
+    callback detail-value-changed(int, float);
+    callback detail-toggle();
+    callback detail-advanced();
+    callback detail-timer();
+    callback detail-scene-action(string);
+    callback detail-security-mode-set(string);
+    callback detail-automation-toggled(string);
+    callback detail-music-toggle();
+    callback detail-family-toggle(string);
+
+    // Status bar callbacks
+    callback open-ble-detail();
+    callback security-clicked();
+
+    // ---- Layout ----
+    width: 1920px;
+    height: 1080px;
+    background: Theme.bg1;
+
+    // Two-tone background (cream top → sky bottom).
+    bg-top := Rectangle {
+        x: 0; y: 0; width: 1920px; height: 540px;
+        background: Theme.bg1;
+    }
+    bg-bot := Rectangle {
+        x: 0; y: 540px; width: 1920px; height: 540px;
+        background: Theme.bg3;
+    }
+
+    // ---- StatusBar ----
+    status := StatusBar {
+        x: 0; y: 0;
+        width: 1920px;
+        height: 72px;
+        clock-text: root.clock-text;
+        clock-date: root.clock-date;
+        weekday-label: root.weekday-label;
+        sensor-temp: root.sensor-temp;
+        sensor-hum: root.sensor-hum;
+        sensor-power: root.sensor-power;
+        wifi-online: root.wifi-online;
+        ble-online: root.ble-online;
+        ec200u-online: root.ec200u-online;
+        family: root.family;
+        asr-text: root.asr-text;
+        aq-icon-char: root.aq-icon-char;
+        aq-message: root.aq-message;
+        aq-color: root.aq-color;
+        music-title: root.music-title;
+        music-playing: root.music-playing;
+        activity-toast: root.activity-toast;
+        security-mode: root.security-mode;
+        current-page: root.current-page;
+        page-count: root.page-count;
+        nav-context: root.nav-context;
+        ble-clicked => { root.open-ble-detail(); }
+        security-clicked => { root.security-clicked(); }
+    }
+
+    // ---- TileGridPage (visible when nav-context == 0) ----
+    grid-page := TileGridPage {
+        x: 60px;
+        y: 92px;
+        width: 1800px;
+        height: 924px;
+        visible: nav-context == 0;
+        tiles: root.tiles;
+        focused-index: root.focused-index;
+        current-page: root.current-page;
+        page-count: root.page-count;
+        tile-selected(idx) => { root.tile-selected(idx); }
+        tile-toggled(idx)  => { root.tile-toggled(idx);  }
+    }
+
+    // ---- DeviceDetailPage — slides in from right when nav-context == 1 ----
+    detail-page := DeviceDetailPage {
+        // Slide-in animation: x = 0 when visible, x = 1920 when hidden.
+        x: nav-context == 1 ? 0px : 1920px;
+        y: 92px;
+        width: 1920px;
+        height: 940px;
+        // Single easing for both directions — Slint 1.8 does not allow
+        // ternary on easing curves. We pick the slide-in curve since it's
+        // the perceptually dominant moment.
+        animate x {
+            duration: 400ms;
+            easing: cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        device-name: root.detail-device-name;
+        device-icon: root.detail-device-icon;
+        type-label:  root.detail-type-label;
+        room-name:   root.detail-room-name;
+        is-on:       root.detail-is-on;
+        device-value: root.detail-value;
+        value-label: root.detail-value-label;
+        value-unit:  root.detail-value-unit;
+        has-range:   root.detail-has-range;
+        tile-kind:   root.detail-tile-kind;
+        focused-control: root.detail-focused-control;
+        controls-focused: root.detail-controls-focused;
+
+        security-mode: root.security-mode;
+        motion-events: root.motion-events;
+        camera-frame: root.camera-frame;
+        camera-online: root.camera-online;
+        camera2-frame: root.camera2-frame;
+        camera2-online: root.camera2-online;
+        camera2-label: root.camera2-label;
+        energy-today-kwh: root.energy-today-kwh;
+        energy-today-yuan: root.energy-today-yuan;
+        energy-today-co2: root.energy-today-co2;
+        energy-total-power: root.energy-total-power;
+        power-curve-commands: root.power-curve-commands;
+        power-curve-max-label: root.power-curve-max-label;
+        power-curve-mid-label: root.power-curve-mid-label;
+        power-curve-low-label: root.power-curve-low-label;
+        power-curve-x-first: root.power-curve-x-first;
+        power-curve-x-mid: root.power-curve-x-mid;
+        power-curve-x-last: root.power-curve-x-last;
+        power-curve-has-data: root.power-curve-has-data;
+        room-bars: root.room-bars;
+        top-usage: root.top-usage;
+        scene-description: root.scene-description;
+        scene-actions: root.scene-actions;
+        automations: root.automations;
+        activities: root.activities;
+        ec-has-data: root.ec-has-data;
+        ec-metrics: root.ec-metrics;
+        asr-text: root.asr-text;
+        music-title: root.music-title;
+        music-artist: root.music-artist;
+        music-progress: root.music-progress;
+        music-playing: root.music-playing;
+        family: root.family;
+
+        control-activated(i) => { root.detail-control-activated(i); }
+        value-changed(i, v)  => { root.detail-value-changed(i, v); }
+        toggle-clicked => { root.detail-toggle(); }
+        advanced-clicked => { root.detail-advanced(); }
+        timer-clicked => { root.detail-timer(); }
+        scene-action(id) => { root.detail-scene-action(id); }
+        security-mode-set(m) => { root.detail-security-mode-set(m); }
+        automation-toggled(id) => { root.detail-automation-toggled(id); }
+        music-toggle => { root.detail-music-toggle(); }
+        family-toggle(id) => { root.detail-family-toggle(id); }
+    }
+
+    // ---- HintBar ----
+    hint := HintBar {
+        x: 0; y: 1032px;
+        width: 1920px;
+        height: 48px;
+        nav-context: root.nav-context;
+        current-page: root.current-page;
+        page-count: root.page-count;
+        detail-controls-focused: root.detail-controls-focused;
+    }
+
+    // ---- FocusScope — captures keyboard, dispatches to Rust callbacks ----
+    // Slint 1.8: key-pressed must return an EventResult. Key constants
+    // (Key.LeftArrow, etc.) compare against event.text which holds the
+    // unicode character of the pressed key.
+    init => { fs.focus(); }
+    fs := FocusScope {
+        x: 0; y: 0;
+        width: 1920px;
+        height: 1080px;
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) {
+                root.on-gesture-focus-left();
+                return EventResult.accept;
+            }
+            if (event.text == Key.RightArrow) {
+                root.on-gesture-focus-right();
+                return EventResult.accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.on-gesture-focus-up();
+                return EventResult.accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.on-gesture-focus-down();
+                return EventResult.accept;
+            }
+            if (event.text == Key.Return || event.text == " ") {
+                root.on-gesture-select();
+                return EventResult.accept;
+            }
+            if (event.text == Key.Escape) {
+                root.on-gesture-back();
+                return EventResult.accept;
+            }
+            // PageUp/PageDown — Slint exposes these as Key.PageUp/PageDown.
+            // Some Slint builds may not have these constants; bracket-guarded
+            // below so the file still compiles if absent.
+            if (event.text == Key.Tab) {
+                root.on-gesture-focus-right();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+}

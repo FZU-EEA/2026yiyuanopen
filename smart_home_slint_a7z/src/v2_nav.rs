@@ -1,0 +1,749 @@
+//! v2 Navigation state + tile model construction + gesture dispatch.
+//!
+//! This module owns the new "Big Picture v2" runtime state. It does
+//! NOT replace the existing apply_state() flow in main.rs (which
+//! still hydrates rooms / scenes / sensors / activities / etc. from
+//! the Pi5 backend). Instead, it consumes that same `State` snapshot
+//! to derive the flat `DeviceTileData` model used by the v2 grid.
+//!
+//! Lifecycle:
+//!   1. Rust receives a `models::State` (HTTP /api/state or WS).
+//!   2. apply_state() in main.rs populates v1 properties as before.
+//!   3. apply_state() also calls `v2_nav::rebuild_tiles(...)` which
+//!      produces the v2 tile list + page-count + clamped focus.
+//!   4. Keyboard/mock gestures arrive via the AppScaffold callbacks
+//!      and are dispatched through `dispatch_gesture`, mutating the
+//!      shared `NavState`.
+
+use crate::models;
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+// Re-export the generated Slint types so callers can use `v2_nav::DeviceTileData`.
+pub use crate::DeviceTileData;
+pub use crate::AppWindow;
+
+// Per spec §2.1
+pub const COLS: usize = 6;
+pub const ROWS: usize = 3;
+pub const PER_PAGE: usize = COLS * ROWS;
+
+/// 2-context nav state. Mirrors §6.1 of the spec.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavContext {
+    TileGrid = 0,
+    Detail = 1,
+}
+
+/// What kind of detail page to push for a given tile.
+/// Mirrors §1.4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TileKind {
+    Device,
+    Scene,
+    Security,
+    Energy,
+    Music,
+    Automations,
+    Activity,
+    Sensor,
+    Family,
+}
+
+impl TileKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TileKind::Device => "device",
+            TileKind::Scene => "scene",
+            TileKind::Security => "security",
+            TileKind::Energy => "energy",
+            TileKind::Music => "music",
+            TileKind::Automations => "automations",
+            TileKind::Activity => "activity",
+            TileKind::Sensor => "sensor",
+            TileKind::Family => "family",
+        }
+    }
+
+    pub fn type_chip_label(self) -> &'static str {
+        match self {
+            TileKind::Device => "灯光",
+            TileKind::Scene => "场景",
+            TileKind::Security => "安防",
+            TileKind::Energy => "能耗",
+            TileKind::Music => "音乐",
+            TileKind::Automations => "自动化",
+            TileKind::Activity => "活动",
+            TileKind::Sensor => "传感器",
+            TileKind::Family => "家庭",
+        }
+    }
+}
+
+/// One row in the cached tile model. Persisted across gestures so the
+/// Rust state machine can answer "what tile did the user select?"
+/// without re-walking the Slint VecModel.
+#[derive(Debug, Clone)]
+pub struct TileEntry {
+    pub kind: TileKind,
+    pub device_id: String,    // empty for special-only tiles
+    pub name: String,
+    pub icon_glyph: String,   // already a SharedString-compatible UTF-8 glyph
+    pub state_text: String,
+    pub value_text: String,
+    pub room_hint: String,
+    pub is_on: bool,
+    pub is_unreachable: bool,
+    pub is_loading: bool,
+    pub is_scene: bool,
+    pub is_special: bool,
+    pub is_wide: bool,
+    pub type_chip: String,
+}
+
+/// Full v2 state — held in an Arc<Mutex<>> by main.rs so gesture
+/// callbacks can mutate it without per-callback Arc juggling.
+pub struct NavState {
+    pub context: NavContext,
+    pub current_page: u32,
+    pub focused_index_in_page: u32,
+    pub total_pages: u32,
+    pub saved_page: u32,
+    pub saved_index: u32,
+    pub detail_focused_control: u32,
+    pub detail_control_count: u32,
+    pub detail_controls_focused: bool,
+    pub input_locked: bool,
+    pub tiles: Vec<TileEntry>,
+}
+
+impl Default for NavState {
+    fn default() -> Self {
+        Self {
+            context: NavContext::TileGrid,
+            current_page: 0,
+            focused_index_in_page: 0,
+            total_pages: 1,
+            saved_page: 0,
+            saved_index: 0,
+            detail_focused_control: 0,
+            detail_control_count: 1,
+            detail_controls_focused: false,
+            input_locked: false,
+            tiles: Vec::new(),
+        }
+    }
+}
+
+impl NavState {
+    /// How many tiles live on `current_page` (last page may be short).
+    pub fn items_on_current_page(&self) -> usize {
+        let total = self.tiles.len();
+        let start = (self.current_page as usize) * PER_PAGE;
+        total.saturating_sub(start).min(PER_PAGE)
+    }
+
+    /// Absolute tile index for the currently focused slot, if any.
+    pub fn focused_absolute(&self) -> Option<usize> {
+        let on_page = self.items_on_current_page();
+        if on_page == 0 {
+            return None;
+        }
+        let idx = (self.focused_index_in_page as usize).min(on_page - 1);
+        Some((self.current_page as usize) * PER_PAGE + idx)
+    }
+
+    pub fn focused_entry(&self) -> Option<&TileEntry> {
+        self.focused_absolute().and_then(|i| self.tiles.get(i))
+    }
+}
+
+/// Recompute total-pages + clamp focused-index after the tile vec changes.
+fn relayout(state: &mut NavState) {
+    let total = state.tiles.len();
+    state.total_pages = (((total + PER_PAGE - 1) / PER_PAGE).max(1)) as u32;
+    if state.current_page >= state.total_pages {
+        state.current_page = state.total_pages - 1;
+    }
+    let on_page = state.items_on_current_page();
+    if on_page == 0 {
+        state.focused_index_in_page = 0;
+    } else if state.focused_index_in_page as usize >= on_page {
+        state.focused_index_in_page = (on_page - 1) as u32;
+    }
+}
+
+/// Convert a `TileEntry` vec into the Slint `DeviceTileData` model with
+/// page/col/row assigned per spec §4.1.
+pub fn build_slint_model(entries: &[TileEntry]) -> Vec<DeviceTileData> {
+    let mut out: Vec<DeviceTileData> = Vec::with_capacity(entries.len());
+    let mut grid_cursor: Vec<(u32, u32, u32)> = Vec::new(); // (page, col, row) per entry
+    let mut col = 0u32;
+    let mut row = 0u32;
+    let mut page = 0u32;
+    for e in entries {
+        // 2-wide tile would need col+1 ≤ COLS-1. If we'd overflow, push
+        // to next row (and wrap page if needed).
+        let span: u32 = if e.is_wide { 2 } else { 1 };
+        if col + span > COLS as u32 {
+            col = 0;
+            row += 1;
+            if row >= ROWS as u32 {
+                row = 0;
+                page += 1;
+            }
+        }
+        grid_cursor.push((page, col, row));
+        col += span;
+        if col >= COLS as u32 {
+            col = 0;
+            row += 1;
+            if row >= ROWS as u32 {
+                row = 0;
+                page += 1;
+            }
+        }
+    }
+    for (i, e) in entries.iter().enumerate() {
+        let (p, gc, gr) = grid_cursor[i];
+        out.push(DeviceTileData {
+            name: SharedString::from(e.name.as_str()),
+            icon: SharedString::from(e.icon_glyph.as_str()),
+            type_chip: SharedString::from(e.type_chip.as_str()),
+            state_text: SharedString::from(e.state_text.as_str()),
+            value_text: SharedString::from(e.value_text.as_str()),
+            room_hint: SharedString::from(e.room_hint.as_str()),
+            is_on: e.is_on,
+            is_unreachable: e.is_unreachable,
+            is_loading: e.is_loading,
+            is_appearing: false,
+            is_removing: false,
+            is_scene: e.is_scene,
+            is_special: e.is_special,
+            tile_kind: SharedString::from(e.kind.as_str()),
+            is_wide: e.is_wide,
+            grid_col: gc as i32,
+            grid_row: gr as i32,
+            page_index: p as i32,
+            device_id: SharedString::from(e.device_id.as_str()),
+        });
+    }
+    out
+}
+
+/// Build the tile entries from a backend `State` snapshot.
+///
+/// Order (per §1.2):
+///   1. Device tiles (sorted by room then by on-first)
+///   2. Scene tiles
+///   3. Special: 安防 / 能耗 / 音乐 / 自动化 / 活动 / 家庭
+///   4. 传感器 (2-wide) — always last
+pub fn build_tiles_from_state(
+    s: &models::State,
+    ec_has_data: bool,
+    asr_text: &str,
+    music_title: &str,
+) -> Vec<TileEntry> {
+    let mut out: Vec<TileEntry> = Vec::new();
+
+    // 1. Device tiles.
+    for room in &s.rooms {
+        let mut devs: Vec<&models::Device> = room.devices.iter().collect();
+        devs.sort_by(|a, b| b.on.cmp(&a.on));
+        for d in devs {
+            let icon = crate::glyph_str(crate::dev_icon(&d.r#type, &d.id));
+            let on_text = if d.on { "已开启" } else { "已关闭" };
+            let val = d.value_label.clone().unwrap_or_default();
+            let value_text = if !val.is_empty() {
+                val
+            } else if d.value > 0.0 && !d.unit.is_empty() {
+                format!("{}{}", d.value.round() as i64, d.unit)
+            } else {
+                String::new()
+            };
+            out.push(TileEntry {
+                kind: TileKind::Device,
+                device_id: d.id.clone(),
+                name: d.name.clone(),
+                icon_glyph: icon,
+                state_text: on_text.to_string(),
+                value_text,
+                room_hint: room.name.clone(),
+                is_on: d.on,
+                is_unreachable: false,
+                is_loading: false,
+                is_scene: false,
+                is_special: false,
+                is_wide: false,
+                type_chip: device_type_label(&d.r#type).to_string(),
+            });
+        }
+    }
+
+    // 2. Scene tiles.
+    for sc in &s.scenes {
+        out.push(TileEntry {
+            kind: TileKind::Scene,
+            device_id: sc.id.clone(),
+            name: sc.name.clone(),
+            icon_glyph: crate::glyph_str(crate::scene_icon(&sc.id)),
+            state_text: if sc.active { "已激活" } else { "" }.to_string(),
+            value_text: String::new(),
+            room_hint: String::new(),
+            is_on: sc.active,
+            is_unreachable: false,
+            is_loading: false,
+            is_scene: true,
+            is_special: true,
+            is_wide: false,
+            type_chip: "场景".to_string(),
+        });
+    }
+
+    // 3. Special tiles.
+    let sec_mode = s.security_mode.clone().unwrap_or_else(|| "disarm".into());
+    let sec_label = match sec_mode.as_str() {
+        "home" => "在家模式",
+        "away" => "外出模式",
+        "sleep" => "睡眠模式",
+        _ => "撤防",
+    };
+    out.push(TileEntry {
+        kind: TileKind::Security,
+        device_id: String::new(),
+        name: "安防".to_string(),
+        icon_glyph: crate::glyph_str(crate::icons::icon_char("security")),
+        state_text: sec_label.to_string(),
+        value_text: format!("{} 个事件", s.recent_motion.len()),
+        room_hint: String::new(),
+        is_on: sec_mode != "disarm",
+        is_unreachable: false,
+        is_loading: false,
+        is_scene: false,
+        is_special: true,
+        is_wide: false,
+        type_chip: "安防".to_string(),
+    });
+
+    let power_sum: f64 = s.telemetry.rooms.iter().map(|r| r.power_w).sum();
+    let today_kwh = s.cost.as_ref().map(|c| c.today_kwh).unwrap_or(0.0);
+    out.push(TileEntry {
+        kind: TileKind::Energy,
+        device_id: String::new(),
+        name: "能耗".to_string(),
+        icon_glyph: crate::glyph_str(crate::icons::icon_char("bolt_outlined")),
+        state_text: format!("当前 {} W", power_sum.round() as i64),
+        value_text: format!("今日 {:.2} kWh", today_kwh),
+        room_hint: String::new(),
+        is_on: false,
+        is_unreachable: false,
+        is_loading: false,
+        is_scene: false,
+        is_special: true,
+        is_wide: false,
+        type_chip: "能耗".to_string(),
+    });
+
+    out.push(TileEntry {
+        kind: TileKind::Music,
+        device_id: String::new(),
+        name: "音乐".to_string(),
+        icon_glyph: crate::glyph_str(crate::icons::icon_char("music_note")),
+        state_text: if music_title.is_empty() || music_title == "未在播放" {
+            "未播放".to_string()
+        } else {
+            "正在播放".to_string()
+        },
+        value_text: music_title.to_string(),
+        room_hint: String::new(),
+        is_on: !music_title.is_empty() && music_title != "未在播放",
+        is_unreachable: false,
+        is_loading: false,
+        is_scene: false,
+        is_special: true,
+        is_wide: false,
+        type_chip: "音乐".to_string(),
+    });
+
+    out.push(TileEntry {
+        kind: TileKind::Automations,
+        device_id: String::new(),
+        name: "自动化".to_string(),
+        icon_glyph: crate::glyph_str(crate::icons::icon_char("smart_toy_outlined")),
+        state_text: format!("{} 条规则", s.automations.len()),
+        value_text: format!(
+            "{} 启用",
+            s.automations.iter().filter(|a| a.enabled).count()
+        ),
+        room_hint: String::new(),
+        is_on: false,
+        is_unreachable: false,
+        is_loading: false,
+        is_scene: false,
+        is_special: true,
+        is_wide: false,
+        type_chip: "自动化".to_string(),
+    });
+
+    out.push(TileEntry {
+        kind: TileKind::Activity,
+        device_id: String::new(),
+        name: "活动".to_string(),
+        icon_glyph: crate::glyph_str(crate::icons::icon_char("history")),
+        state_text: format!("{} 条事件", s.recent_activity.len()),
+        value_text: s.recent_activity.first().map(|a| a.title.clone()).unwrap_or_default(),
+        room_hint: String::new(),
+        is_on: false,
+        is_unreachable: false,
+        is_loading: false,
+        is_scene: false,
+        is_special: true,
+        is_wide: false,
+        type_chip: "活动".to_string(),
+    });
+
+    // Family tile — visible-only-when-members (per §12 Q3 we still add a tile
+    // so users can toggle from detail panel).
+    if !s.family.is_empty() {
+        let present = s.family.iter().filter(|m| m.present).count();
+        out.push(TileEntry {
+            kind: TileKind::Family,
+            device_id: String::new(),
+            name: "家庭".to_string(),
+            icon_glyph: crate::glyph_str(crate::icons::icon_char("group_outlined")),
+            state_text: format!("{} / {} 在家", present, s.family.len()),
+            value_text: String::new(),
+            room_hint: String::new(),
+            is_on: present > 0,
+            is_unreachable: false,
+            is_loading: false,
+            is_scene: false,
+            is_special: true,
+            is_wide: false,
+            type_chip: "家庭".to_string(),
+        });
+    }
+
+    // 4. Sensor (EC200U) — always last, 2-wide. Per spec §1.2.
+    out.push(TileEntry {
+        kind: TileKind::Sensor,
+        device_id: String::new(),
+        name: "EC200U 传感器".to_string(),
+        icon_glyph: crate::glyph_str(crate::icons::icon_char("satellite_alt")),
+        state_text: if ec_has_data { "在线" } else { "等待数据" }.to_string(),
+        value_text: if !asr_text.is_empty() {
+            format!("ASR: {}", asr_text)
+        } else {
+            "GPS · 温湿度 · 加速度".to_string()
+        },
+        room_hint: String::new(),
+        is_on: ec_has_data,
+        is_unreachable: !ec_has_data,
+        is_loading: false,
+        is_scene: false,
+        is_special: true,
+        is_wide: true,
+        type_chip: "传感器".to_string(),
+    });
+
+    out
+}
+
+/// Replace the tile list with a fresh set (e.g. from inventory/state).
+/// Triggers a relayout (recompute pages + clamp focus).
+pub fn replace_tiles(state: &mut NavState, tiles: Vec<TileEntry>) {
+    state.tiles = tiles;
+    relayout(state);
+}
+
+/// Apply a `device_changed` mutation in-place if the tile exists.
+pub fn mutate_device(state: &mut NavState, device_id: &str, on: bool, value: f64, value_label: &str) {
+    if let Some(t) = state.tiles.iter_mut().find(|t| t.device_id == device_id && t.kind == TileKind::Device) {
+        t.is_on = on;
+        if !value_label.is_empty() {
+            t.value_text = value_label.to_string();
+        } else if value > 0.0 {
+            t.value_text = format!("{}", value.round() as i64);
+        }
+        t.state_text = if on { "已开启" } else { "已关闭" }.to_string();
+    }
+}
+
+/// Apply a `device_added` event.
+pub fn add_device(state: &mut NavState, entry: TileEntry) {
+    // Append device tiles before the first non-device tile (keeps grouping).
+    let insert_at = state
+        .tiles
+        .iter()
+        .position(|t| t.kind != TileKind::Device)
+        .unwrap_or(state.tiles.len());
+    state.tiles.insert(insert_at, entry);
+    relayout(state);
+}
+
+/// Apply a `device_removed` event. Applies §2.3 focus-collapse rule.
+pub fn remove_device(state: &mut NavState, device_id: &str) {
+    let prev_focus_abs = state.focused_absolute().unwrap_or(0);
+    if let Some(i) = state.tiles.iter().position(|t| t.device_id == device_id && t.kind == TileKind::Device) {
+        state.tiles.remove(i);
+    }
+    let new_total = state.tiles.len();
+    if new_total == 0 {
+        state.current_page = 0;
+        state.focused_index_in_page = 0;
+        state.total_pages = 1;
+        return;
+    }
+    // Recompute paging.
+    relayout(state);
+    // Collapse focus rule: min(F, newN - 1).
+    let new_focus_abs = prev_focus_abs.min(new_total - 1);
+    state.current_page = (new_focus_abs / PER_PAGE) as u32;
+    state.focused_index_in_page = (new_focus_abs % PER_PAGE) as u32;
+}
+
+/// Dispatch a gesture event. Returns true if the UI should be re-pushed
+/// to Slint (focus/page/context changed).
+pub fn dispatch(state: &mut NavState, g: crate::gesture_source::Gesture) -> bool {
+    use crate::gesture_source::Gesture as G;
+    if state.input_locked {
+        return false;
+    }
+    match (g, state.context) {
+        // ---- TileGrid context ----
+        (G::Right, NavContext::TileGrid) => {
+            let on_page = state.items_on_current_page();
+            if on_page == 0 {
+                return false;
+            }
+            let mut idx = state.focused_index_in_page as usize;
+            idx += 1;
+            if idx >= on_page {
+                // Try page-next
+                if (state.current_page + 1) < state.total_pages {
+                    state.current_page += 1;
+                    state.focused_index_in_page = 0;
+                } else {
+                    state.focused_index_in_page = (on_page - 1) as u32;
+                }
+            } else {
+                state.focused_index_in_page = idx as u32;
+            }
+            true
+        }
+        (G::Left, NavContext::TileGrid) => {
+            let mut idx = state.focused_index_in_page as i32;
+            idx -= 1;
+            if idx < 0 {
+                if state.current_page > 0 {
+                    state.current_page -= 1;
+                    let new_on_page = state.items_on_current_page();
+                    state.focused_index_in_page = if new_on_page == 0 { 0 } else { (new_on_page - 1) as u32 };
+                } else {
+                    state.focused_index_in_page = 0;
+                }
+            } else {
+                state.focused_index_in_page = idx as u32;
+            }
+            true
+        }
+        (G::Down, NavContext::TileGrid) => {
+            let on_page = state.items_on_current_page();
+            if on_page == 0 {
+                return false;
+            }
+            let cur = state.focused_index_in_page as usize;
+            let col = cur % COLS;
+            let row = cur / COLS;
+            if row + 1 < ROWS {
+                let cand = (row + 1) * COLS + col;
+                if cand < on_page {
+                    state.focused_index_in_page = cand as u32;
+                    return true;
+                }
+            }
+            // Try wrap to next page, same col.
+            if (state.current_page + 1) < state.total_pages {
+                state.current_page += 1;
+                let new_on_page = state.items_on_current_page();
+                let cand = col.min(new_on_page.saturating_sub(1));
+                state.focused_index_in_page = cand as u32;
+                return true;
+            }
+            false
+        }
+        (G::Up, NavContext::TileGrid) => {
+            let cur = state.focused_index_in_page as usize;
+            let col = cur % COLS;
+            let row = cur / COLS;
+            if row > 0 {
+                state.focused_index_in_page = ((row - 1) * COLS + col) as u32;
+                return true;
+            }
+            // Wrap to prev page bottom row, same col.
+            if state.current_page > 0 {
+                state.current_page -= 1;
+                let new_on_page = state.items_on_current_page();
+                let target_row = (ROWS - 1).min(if new_on_page == 0 { 0 } else { (new_on_page - 1) / COLS });
+                let cand = (target_row * COLS + col).min(new_on_page.saturating_sub(1));
+                state.focused_index_in_page = cand as u32;
+                return true;
+            }
+            false
+        }
+        (G::PageNext, NavContext::TileGrid) => {
+            if (state.current_page + 1) < state.total_pages {
+                state.current_page += 1;
+                state.focused_index_in_page = 0;
+                state.input_locked = true; // 550ms lock per §7.4
+                return true;
+            }
+            false
+        }
+        (G::PagePrev, NavContext::TileGrid) => {
+            if state.current_page > 0 {
+                state.current_page -= 1;
+                state.focused_index_in_page = 0;
+                state.input_locked = true;
+                return true;
+            }
+            false
+        }
+        (G::Select, NavContext::TileGrid) => {
+            // Save focus, push detail context.
+            state.saved_page = state.current_page;
+            state.saved_index = state.focused_index_in_page;
+            state.context = NavContext::Detail;
+            state.detail_focused_control = 0;
+            state.detail_controls_focused = false;
+            state.input_locked = true; // 450ms lock per §7.4
+            true
+        }
+        (G::Back, NavContext::TileGrid) => {
+            // No-op at grid level per §6.2 (could trigger lock screen).
+            false
+        }
+
+        // ---- Detail context ----
+        (G::Up, NavContext::Detail) => {
+            if state.detail_focused_control > 0 {
+                state.detail_focused_control -= 1;
+            }
+            state.detail_controls_focused = true;
+            true
+        }
+        (G::Down, NavContext::Detail) => {
+            if state.detail_focused_control + 1 < state.detail_control_count {
+                state.detail_focused_control += 1;
+            }
+            state.detail_controls_focused = true;
+            true
+        }
+        (G::Left, NavContext::Detail) | (G::Right, NavContext::Detail) => {
+            // Per-control semantics (slider − / +) handled by the caller
+            // after observing the focused control. Here we just flag a
+            // refresh so the caller can dispatch the value change.
+            state.detail_controls_focused = true;
+            true
+        }
+        (G::Select, NavContext::Detail) => {
+            // Caller observes detail_focused_control and dispatches the
+            // matching control-activated callback.
+            true
+        }
+        (G::Back, NavContext::Detail) => {
+            // Pop detail; restore saved focus.
+            state.context = NavContext::TileGrid;
+            state.current_page = state.saved_page;
+            state.focused_index_in_page = state.saved_index;
+            state.detail_controls_focused = false;
+            state.input_locked = true; // 400ms lock per §7.4
+            true
+        }
+        (G::PageNext, NavContext::Detail) | (G::PagePrev, NavContext::Detail) => {
+            false // page flips meaningless in Detail context
+        }
+    }
+}
+
+/// Push the current NavState into the Slint properties on `ui`.
+/// Called after every dispatch + after every tile model rebuild.
+pub fn push_to_ui(ui: &AppWindow, state: &NavState) {
+    ui.set_nav_context(state.context as i32);
+    ui.set_current_page(state.current_page as i32);
+    ui.set_page_count(state.total_pages as i32);
+    ui.set_focused_index(state.focused_index_in_page as i32);
+    ui.set_detail_focused_control(state.detail_focused_control as i32);
+    ui.set_detail_controls_focused(state.detail_controls_focused);
+    let focused_id = state
+        .focused_entry()
+        .map(|t| t.device_id.clone())
+        .unwrap_or_default();
+    ui.set_focused_device_id(SharedString::from(focused_id.as_str()));
+}
+
+/// Push the current tile list into the Slint VecModel on `ui`.
+pub fn push_tiles_to_ui(ui: &AppWindow, state: &NavState) {
+    let model = build_slint_model(&state.tiles);
+    ui.set_tiles(ModelRc::new(VecModel::from(model)));
+}
+
+/// Schedule an input-lock release on the UI thread.
+pub fn schedule_unlock(state_arc: Arc<Mutex<NavState>>, duration: Duration) {
+    let s2 = state_arc.clone();
+    slint::Timer::single_shot(duration, move || {
+        if let Ok(mut s) = s2.lock() {
+            s.input_locked = false;
+        }
+    });
+}
+
+/// When user presses Select on a tile, populate the detail-* properties
+/// before flipping nav-context. Called by the gesture handler in main.rs.
+pub fn populate_detail_for_focused(ui: &AppWindow, state: &NavState) {
+    let Some(entry) = state.focused_entry() else { return; };
+    ui.set_detail_device_id(SharedString::from(entry.device_id.as_str()));
+    ui.set_detail_device_name(SharedString::from(entry.name.as_str()));
+    ui.set_detail_device_icon(SharedString::from(entry.icon_glyph.as_str()));
+    ui.set_detail_type_label(SharedString::from(entry.type_chip.as_str()));
+    ui.set_detail_room_name(SharedString::from(entry.room_hint.as_str()));
+    ui.set_detail_is_on(entry.is_on);
+    ui.set_detail_tile_kind(SharedString::from(entry.kind.as_str()));
+
+    // For device tiles, read value/range from the cached state via the
+    // legacy device-dialog-* properties Rust already populated.
+    if matches!(entry.kind, TileKind::Device) {
+        ui.set_detail_value(ui.get_device_dialog_value());
+        ui.set_detail_value_label(ui.get_device_dialog_value_label());
+        ui.set_detail_value_unit(ui.get_device_dialog_value_unit());
+        ui.set_detail_has_range(ui.get_device_dialog_has_range());
+    } else {
+        ui.set_detail_value(0.0);
+        ui.set_detail_has_range(false);
+    }
+}
+
+// ---------- helpers reused from main.rs ----------
+fn device_type_label(ty: &str) -> &'static str {
+    match ty {
+        "light" | "lamp" => "灯光",
+        "ac" | "aircon" => "空调",
+        "tv" => "电视",
+        "curtain" | "blind" => "窗帘",
+        "robot" => "扫地机",
+        "humi" | "humidifier" => "加湿器",
+        "fan" => "油烟机",
+        "water" => "净水器",
+        "speaker" | "music" => "音箱",
+        "lock" | "door" => "门锁",
+        "camera" => "摄像头",
+        "plug" | "outlet" => "插座",
+        _ => "设备",
+    }
+}
+
+#[allow(dead_code)]
+fn debug_color() -> Color {
+    Color::from_rgb_u8(0, 122, 255)
+}

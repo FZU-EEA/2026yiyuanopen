@@ -1,0 +1,423 @@
+// status-bar.slint — persistent top chrome.
+// Per spec §9.5. Shows: home icon · clock · date | sensors | connectivity
+// dots | family presence dots · ASR pill · AQ pill · page indicator / Esc hint
+// · music mini-pill · activity toast.
+import { Theme } from "../theme.slint";
+import { FamilyMemberData } from "family-strip.slint";
+
+export component StatusBar inherits Rectangle {
+    // ---- Clock / date ----
+    in property <string> clock-text:    "00:00";
+    in property <string> clock-date:    "—";
+    in property <string> weekday-label: "";
+
+    // ---- Sensors ----
+    in property <float>  sensor-temp;
+    in property <float>  sensor-hum;
+    in property <float>  sensor-power;
+
+    // ---- Connectivity ----
+    in property <bool>   wifi-online:   false;
+    in property <bool>   ble-online:    false;
+    in property <bool>   ec200u-online: false;
+    in property <string> ble-status-text: "离线";
+
+    // ---- Family presence (rendered as 4 dots, max) ----
+    in property <[FamilyMemberData]> family: [];
+
+    // ---- ASR overlay (collapsed indicator) ----
+    in property <string> asr-text: "";
+
+    // ---- AQ advice ----
+    in property <string> aq-icon-char;
+    in property <string> aq-message;
+    in property <color>  aq-color: Theme.warm;
+
+    // ---- Music mini-pill ----
+    in property <string> music-title: "";
+    in property <bool>   music-playing: false;
+
+    // ---- Activity toast (latest) ----
+    in property <string> activity-toast: "";
+
+    // ---- Security mode pill ----
+    in property <string> security-mode: "disarm";
+
+    // ---- Page indicator / Esc hint ----
+    in property <int>    current-page: 0;
+    in property <int>    page-count:   1;
+    in property <int>    nav-context:  0;  // 0=TileGrid  1=Detail
+
+    callback ble-clicked();
+    callback security-clicked();
+
+    width: 1920px;
+    height: 72px;
+    background: Theme.bg1;
+    cache-rendering-hint: true;
+
+    bottom-sep := Rectangle {
+        x: 0; y: 71px;
+        width: 1920px;
+        height: 1px;
+        background: Theme.separator;
+    }
+
+    // ============ Left cluster — home icon + clock + date ============
+    Rectangle {
+        x: 24px; y: 0;
+        width: 460px;
+        height: 72px;
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            padding-top: 0;
+            padding-bottom: 0;
+
+            // Home icon
+            Rectangle {
+                width: 32px;
+                height: 72px;
+                Text {
+                    text: "\u{e88a}";  // home
+                    font-family: "Material Icons";
+                    font-size: 26px;
+                    color: Theme.accent;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            // Clock
+            Text {
+                text: clock-text;
+                font-family: "JetBrains Mono";
+                font-size: Theme.text-xl;
+                font-weight: 700;
+                color: Theme.text1;
+                vertical-alignment: center;
+            }
+            // Date / weekday
+            Text {
+                text: weekday-label + "  " + clock-date;
+                font-family: "JetBrains Mono";
+                font-size: Theme.text-sm;
+                color: Theme.text3;
+                vertical-alignment: center;
+            }
+            // Security mode pill (clickable opens security tile)
+            Rectangle {
+                width: 76px;
+                height: 26px;
+                border-radius: Theme.r-pill;
+                background: security-mode == "away" ? Theme.warm.with-alpha(0.18)
+                            : security-mode == "home" ? Theme.green.with-alpha(0.18)
+                            : security-mode == "sleep" ? Theme.purple.with-alpha(0.18)
+                            : Theme.pill-off;
+                border-width: 1px;
+                border-color: security-mode == "away" ? Theme.warm.with-alpha(0.4)
+                              : security-mode == "home" ? Theme.green.with-alpha(0.4)
+                              : security-mode == "sleep" ? Theme.purple.with-alpha(0.4)
+                              : transparent;
+                y: (parent.height - self.height) / 2;
+                Text {
+                    text: security-mode == "away" ? "外出" : security-mode == "home" ? "在家"
+                          : security-mode == "sleep" ? "睡眠" : "撤防";
+                    font-family: "JetBrains Mono";
+                    font-size: Theme.text-xs;
+                    color: security-mode == "away" ? Theme.warm
+                           : security-mode == "home" ? Theme.green
+                           : security-mode == "sleep" ? Theme.purple
+                           : Theme.text3;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                sec-ta := TouchArea { clicked => { root.security-clicked(); } }
+            }
+        }
+    }
+
+    // ============ Center — sensor summary ============
+    Rectangle {
+        x: 500px; y: 0;
+        width: 480px;
+        height: 72px;
+        HorizontalLayout {
+            spacing: 24px;
+            alignment: center;
+
+            Text {
+                text: "\u{e1ff} " + round(sensor-temp * 10) / 10 + "°C";  // thermostat
+                font-family: "JetBrains Mono";
+                font-size: Theme.text-md;
+                color: Theme.warm;
+                vertical-alignment: center;
+            }
+            Text {
+                text: "\u{e798} " + round(sensor-hum) + "%";  // water_drop
+                font-family: "JetBrains Mono";
+                font-size: Theme.text-md;
+                color: Theme.teal;
+                vertical-alignment: center;
+            }
+            Text {
+                text: "\u{ea0b} " + round(sensor-power) + "W";  // bolt
+                font-family: "JetBrains Mono";
+                font-size: Theme.text-md;
+                color: Theme.gold;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // ============ Mid-right — connectivity dots ============
+    Rectangle {
+        x: 1000px; y: 0;
+        width: 220px;
+        height: 72px;
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: center;
+
+            // WiFi
+            Rectangle {
+                width: 50px;
+                height: 72px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: center;
+                    Rectangle {
+                        width: 8px; height: 8px;
+                        border-radius: 4px;
+                        background: wifi-online ? Theme.green : Theme.text4;
+                        y: (parent.height - self.height) / 2;
+                        animate background { duration: 500ms; easing: ease-in-out; }
+                    }
+                    Text {
+                        text: "WiFi";
+                        font-family: "JetBrains Mono";
+                        font-size: Theme.text-xs;
+                        color: wifi-online ? Theme.text3 : Theme.text4;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // BLE (clickable)
+            Rectangle {
+                width: 48px;
+                height: 72px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: center;
+                    Rectangle {
+                        width: 8px; height: 8px;
+                        border-radius: 4px;
+                        background: ble-online ? Theme.accent : Theme.text4;
+                        y: (parent.height - self.height) / 2;
+                        animate background { duration: 500ms; easing: ease-in-out; }
+                    }
+                    Text {
+                        text: "BLE";
+                        font-family: "JetBrains Mono";
+                        font-size: Theme.text-xs;
+                        color: ble-online ? Theme.accent : Theme.text4;
+                        vertical-alignment: center;
+                    }
+                }
+                ble-ta := TouchArea { clicked => { root.ble-clicked(); } }
+            }
+
+            // EC200U
+            Rectangle {
+                width: 48px;
+                height: 72px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: center;
+                    Rectangle {
+                        width: 8px; height: 8px;
+                        border-radius: 4px;
+                        background: ec200u-online ? Theme.mint : Theme.text4;
+                        y: (parent.height - self.height) / 2;
+                        animate background { duration: 500ms; easing: ease-in-out; }
+                    }
+                    Text {
+                        text: "EC";
+                        font-family: "JetBrains Mono";
+                        font-size: Theme.text-xs;
+                        color: ec200u-online ? Theme.mint : Theme.text4;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    // ============ Far-right cluster — family dots, ASR, AQ, music, page indicator ============
+    Rectangle {
+        x: 1240px; y: 0;
+        width: 660px;
+        height: 72px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            padding-right: 24px;
+
+            // ---- Music mini-pill (when title non-empty) ----
+            if (music-title != "") : Rectangle {
+                height: 26px;
+                width: music-t.preferred-width + 28px;
+                border-radius: Theme.r-pill;
+                background: Theme.purple.with-alpha(0.18);
+                border-width: 1px;
+                border-color: Theme.purple.with-alpha(0.35);
+                y: (parent.height - self.height) / 2;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 10px;
+                    spacing: 4px;
+                    alignment: center;
+                    Text {
+                        text: music-playing ? "\u{e037}" : "\u{e038}";  // play_arrow / pause
+                        font-family: "Material Icons";
+                        font-size: 14px;
+                        color: Theme.purple;
+                        vertical-alignment: center;
+                    }
+                    music-t := Text {
+                        text: music-title;
+                        font-family: "JetBrains Mono";
+                        font-size: Theme.text-xs;
+                        color: Theme.purple;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            // ---- Activity toast (latest banner-equivalent in compact form) ----
+            if (activity-toast != "") : Rectangle {
+                height: 26px;
+                width: act-t.preferred-width + 28px;
+                border-radius: Theme.r-pill;
+                background: Theme.mint.with-alpha(0.20);
+                y: (parent.height - self.height) / 2;
+                act-t := Text {
+                    x: 10px;
+                    y: 0;
+                    height: 26px;
+                    text: activity-toast;
+                    font-family: "JetBrains Mono";
+                    font-size: Theme.text-xs;
+                    color: Theme.text2;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            // ---- Family presence dots ----
+            for m[i] in family: Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: m.present ? m.color : m.color.with-alpha(0.30);
+                border-width: 1px;
+                border-color: m.present ? m.color.with-alpha(0.7) : transparent;
+                opacity: m.present ? 1.0 : 0.55;
+                y: (parent.height - self.height) / 2;
+                animate opacity, background { duration: 300ms; easing: ease-out; }
+                visible: i < 4;  // cap at 4 dots per spec
+                Text {
+                    width: 22px;
+                    height: 22px;
+                    text: m.initial;
+                    font-family: "JetBrains Mono";
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: white;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // ---- ASR pill (when transcript active) ----
+            if (asr-text != "") : Rectangle {
+                height: 26px;
+                width: asr-t.preferred-width + 32px;
+                border-radius: Theme.r-pill;
+                background: Theme.warm.with-alpha(0.18);
+                border-width: 1px;
+                border-color: Theme.warm.with-alpha(0.40);
+                y: (parent.height - self.height) / 2;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 10px;
+                    spacing: 4px;
+                    alignment: center;
+                    Text {
+                        text: "\u{e029}";  // mic
+                        font-family: "Material Icons";
+                        font-size: 14px;
+                        color: Theme.warm;
+                        vertical-alignment: center;
+                    }
+                    asr-t := Text {
+                        text: asr-text;
+                        font-family: "JetBrains Mono";
+                        font-size: Theme.text-xs;
+                        color: Theme.warm;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            // ---- AQ pill ----
+            if (aq-message != "") : Rectangle {
+                height: 26px;
+                width: aq-t.preferred-width + 28px;
+                border-radius: Theme.r-pill;
+                background: aq-color.with-alpha(0.18);
+                y: (parent.height - self.height) / 2;
+                aq-t := Text {
+                    x: 10px;
+                    y: 0;
+                    height: 26px;
+                    text: aq-icon-char + " " + aq-message;
+                    font-family: "JetBrains Mono";
+                    font-size: Theme.text-xs;
+                    color: aq-color;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            // ---- Page indicator (TileGrid) OR Esc hint (Detail) ----
+            if (nav-context == 0 && page-count > 1) : Rectangle {
+                width: page-count * 14px;
+                height: 72px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: center;
+                    for i in page-count : Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: i == current-page ? Theme.accent : Theme.text4;
+                        y: (parent.height - self.height) / 2;
+                        animate background { duration: Theme.motion-fast; easing: ease-out; }
+                    }
+                }
+            }
+            if (nav-context == 1) : Text {
+                text: "← Esc 返回";
+                font-family: "JetBrains Mono";
+                font-size: Theme.text-sm;
+                font-weight: 600;
+                color: Theme.accent;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
