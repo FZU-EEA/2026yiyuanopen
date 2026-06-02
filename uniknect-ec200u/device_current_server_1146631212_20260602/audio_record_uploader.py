@@ -47,8 +47,11 @@ INDEX_FILE = "SD:rec_index.txt"
 NETWORK_RETRY = 20
 NETWORK_RETRY_INTERVAL_S = 1
 NETWORK_PREWARM_RETRY = 3                         # 启动预热网络重试次数
-UPLOAD_CHUNK = 4096                               # 增大分块，减少发送轮次
-UPLOAD_PROGRESS_STEP = 16384                      # 每16KB打印一次进度
+UPLOAD_CHUNK = 1024                               # Smaller chunks are more stable on EC200U TCP upload.
+UPLOAD_PROGRESS_STEP = 8192
+UPLOAD_CHUNK_DELAY_MS = 50
+UPLOAD_FINISH_WAIT_S = 2
+UPLOAD_RESPONSE_TIMEOUT_S = 30
 
 
 # =========================
@@ -341,15 +344,20 @@ def http_upload_file(url, path):
                     chunk = chunk.encode()
                 send_all(s, chunk)
                 sent += len(chunk)
+                if UPLOAD_CHUNK_DELAY_MS:
+                    time.sleep_ms(UPLOAD_CHUNK_DELAY_MS)
                 if sent >= next_progress or sent >= size:
                     print("upload progress:", sent, "/", size)
                     next_progress += UPLOAD_PROGRESS_STEP
         finally:
             f.close()
 
+        if UPLOAD_FINISH_WAIT_S:
+            time.sleep(UPLOAD_FINISH_WAIT_S)
+
         # Read only status line for faster completion perception.
         try:
-            s.settimeout(3)
+            s.settimeout(UPLOAD_RESPONSE_TIMEOUT_S)
         except Exception:
             pass
         resp = b""
@@ -363,7 +371,7 @@ def http_upload_file(url, path):
                     break
         except OSError as e:
             print("upload response read failed:", e)
-            return sent >= size
+            return False
         try:
             txt = resp.decode("utf-8", "ignore")
         except Exception:
@@ -374,7 +382,7 @@ def http_upload_file(url, path):
         first = txt.split("\r\n", 1)[0] if txt else ""
         print("upload response:", first)
         if not first:
-            return sent >= size
+            return False
         return (" 200 " in first) or first.endswith(" 200")
     finally:
         try:
