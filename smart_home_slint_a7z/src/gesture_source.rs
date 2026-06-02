@@ -16,7 +16,8 @@ use std::thread;
 use std::time::Duration;
 
 /// Unified gesture vocabulary. Mirrors §7.1 of
-/// docs/a7z-ui-redesign-steam-bigpic.md.
+/// docs/a7z-ui-redesign-steam-bigpic.md, plus the Phase G
+/// `Summon` event added for Option C (ambient ↔ conjured).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gesture {
     Up,
@@ -27,6 +28,11 @@ pub enum Gesture {
     Back,
     PageNext,
     PagePrev,
+    /// Phase G — toggle the conjured grid (Option C). Mirrors a single
+    /// gesture-button press, voice "展开", or the Space/H keyboard
+    /// shortcut. Each Summon resets the idle countdown via
+    /// `NavState::on_input` so repeated activations keep the grid up.
+    Summon,
 }
 
 /// Spawn a background thread that emits a demo sequence of gestures.
@@ -41,43 +47,40 @@ pub enum Gesture {
 /// `spawn_mock` does NOT take a UI handle; that decouples it from
 /// slint::Weak (which is not Send across threads).
 pub fn spawn_mock(tx: Sender<Gesture>) {
-    let sequence: Vec<Gesture> = vec![
-        Gesture::Right,
-        Gesture::Right,
-        Gesture::Select,    // enter device detail
-        Gesture::Down,      // move to slider control
-        Gesture::Right,     // increment value
-        Gesture::Right,
-        Gesture::Back,      // return to grid
-        Gesture::Right,
-        Gesture::Select,    // enter scene tile (or whatever lands here)
-        Gesture::Back,
-        Gesture::PageNext,
-        Gesture::Down,
-        Gesture::Right,
-        Gesture::Right,
-        Gesture::Select,
-        Gesture::Back,
-        Gesture::PagePrev,
-        Gesture::Up,
-        Gesture::Left,
+    // Phase G demo loop — Option C "Ambient Corners + Conjured Grid".
+    // Designed for the smoke shot timeline (sleep 6 + 4 → grid-shot;
+    // +6 → conjured-shot; +9 → after-shot). Cadence:
+    //   t≈12s  Summon       → conjured grid visible
+    //   t≈15s  Right/Right  → focus moves while grid up
+    //   t≈18s  Select       → push detail
+    //   t≈22s  Back         → pop to conjured
+    //   t≈27s  (idle 5s)    → auto-dismisses to ambient
+    //   loop
+    let sequence: Vec<(Gesture, u64)> = vec![
+        (Gesture::Summon,   12_000),
+        (Gesture::Right,     3_000),
+        (Gesture::Right,     3_000),
+        (Gesture::Select,    3_000),
+        (Gesture::Back,      4_000),
+        (Gesture::Right,     3_000),
+        (Gesture::PageNext,  6_000), // 5s idle elapsed; grid likely dismissed by now
     ];
 
     thread::Builder::new()
         .name("gesture-mock".into())
         .spawn(move || {
-            tracing::info!("gesture_source: mock auto-demo started");
+            tracing::info!("gesture_source: Option C mock auto-demo started");
             let mut idx: usize = 0;
             loop {
-                let g = sequence[idx % sequence.len()];
+                let (g, sleep_ms) = sequence[idx % sequence.len()];
                 idx = idx.wrapping_add(1);
+                thread::sleep(Duration::from_millis(sleep_ms));
                 if tx.send(g).is_err() {
                     tracing::info!(
                         "gesture_source: receiver dropped, stopping mock loop"
                     );
                     return;
                 }
-                thread::sleep(Duration::from_millis(3000));
             }
         })
         .expect("spawn gesture mock thread");

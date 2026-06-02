@@ -18,7 +18,7 @@
 use crate::models;
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 // Re-export the generated Slint types so callers can use `v2_nav::DeviceTileData`.
 pub use crate::DeviceTileData;
@@ -34,6 +34,29 @@ pub const PER_PAGE: usize = COLS * ROWS;
 pub enum NavContext {
     TileGrid = 0,
     Detail = 1,
+}
+
+/// Phase G — Option C ambient/conjured mode.
+///
+/// In `Ambient`, the AppScaffold renders only the four corner pills
+/// over a pure-transparent canvas (AR pass-through).
+/// In `Conjured`, the dark-glass tile grid + scrim + hint bar fade in
+/// over the corner pills. The user's last interaction at `last_input`
+/// is consulted by `tick()` to auto-revert back to ambient after the
+/// idle threshold elapses (default 5s per spec §C.4).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mode {
+    Ambient,
+    Conjured { last_input: Instant },
+}
+
+impl Mode {
+    pub fn as_i32(self) -> i32 {
+        match self {
+            Mode::Ambient => 0,
+            Mode::Conjured { .. } => 1,
+        }
+    }
 }
 
 /// What kind of detail page to push for a given tile.
@@ -116,6 +139,8 @@ pub struct NavState {
     pub detail_controls_focused: bool,
     pub input_locked: bool,
     pub tiles: Vec<TileEntry>,
+    /// Phase G — ambient/conjured mode.
+    pub mode: Mode,
 }
 
 impl Default for NavState {
@@ -132,11 +157,64 @@ impl Default for NavState {
             detail_controls_focused: false,
             input_locked: false,
             tiles: Vec::new(),
+            mode: Mode::Ambient,
         }
     }
 }
 
 impl NavState {
+    /// Phase G — bump the last-input timestamp inside Conjured mode so
+    /// the idle countdown restarts. No-op in Ambient mode (the only
+    /// way to enter Conjured is via Summon, which sets it directly).
+    pub fn on_input(&mut self) {
+        if let Mode::Conjured { ref mut last_input } = self.mode {
+            *last_input = Instant::now();
+        }
+    }
+
+    /// Phase G — promote ambient → conjured (or refresh the idle timer
+    /// when already conjured). Returns true if the mode actually changed.
+    pub fn summon(&mut self) -> bool {
+        let was_ambient = matches!(self.mode, Mode::Ambient);
+        self.mode = Mode::Conjured { last_input: Instant::now() };
+        was_ambient
+    }
+
+    /// Phase G — periodic tick from the Slint UI timer (200ms cadence).
+    /// Returns true if the mode just dropped to Ambient (caller pushes
+    /// updated mode + opacity into Slint properties). Detail context
+    /// never auto-dismisses — the user is actively in a detail page.
+    pub fn tick(&mut self, idle_threshold_secs: u64) -> bool {
+        if self.context != NavContext::TileGrid {
+            // Reset the idle timer while in Detail so popping back to
+            // the conjured grid still gives a fresh full window.
+            if let Mode::Conjured { ref mut last_input } = self.mode {
+                *last_input = Instant::now();
+            }
+            return false;
+        }
+        if let Mode::Conjured { last_input } = self.mode {
+            if last_input.elapsed().as_secs() >= idle_threshold_secs {
+                self.mode = Mode::Ambient;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Phase G — remaining-fraction (0..1) of the idle window for the
+    /// shrinking countdown bar. Returns 1.0 when ambient (bar hidden).
+    pub fn idle_progress(&self, idle_threshold_secs: u64) -> f32 {
+        match self.mode {
+            Mode::Ambient => 1.0,
+            Mode::Conjured { last_input } => {
+                let elapsed = last_input.elapsed().as_secs_f32();
+                let total = idle_threshold_secs as f32;
+                (1.0 - (elapsed / total)).clamp(0.0, 1.0)
+            }
+        }
+    }
+
     /// How many tiles live on `current_page` (last page may be short).
     pub fn items_on_current_page(&self) -> usize {
         let total = self.tiles.len();
@@ -350,10 +428,33 @@ pub fn remove_device(state: &mut NavState, device_id: &str) {
 
 /// Dispatch a gesture event. Returns true if the UI should be re-pushed
 /// to Slint (focus/page/context changed).
+///
+/// Phase G — every gesture (except the dedicated `Summon`) also calls
+/// `on_input()` so the idle countdown restarts. In Ambient mode any
+/// directional key implicitly summons the grid (per spec §C.4), so we
+/// promote to Conjured before the usual focus logic runs.
 pub fn dispatch(state: &mut NavState, g: crate::gesture_source::Gesture) -> bool {
     use crate::gesture_source::Gesture as G;
     if state.input_locked {
         return false;
+    }
+    // Dedicated Summon — toggles ambient ↔ conjured.
+    if let G::Summon = g {
+        let was_ambient = matches!(state.mode, Mode::Ambient);
+        if was_ambient {
+            let _ = state.summon();
+        } else {
+            // Pressing Summon while already conjured snaps back to ambient.
+            state.mode = Mode::Ambient;
+        }
+        return true;
+    }
+    // Any non-Summon gesture refreshes the idle timer when conjured,
+    // or implicitly summons when ambient + TileGrid context.
+    if matches!(state.mode, Mode::Ambient) && state.context == NavContext::TileGrid {
+        let _ = state.summon();
+    } else {
+        state.on_input();
     }
     match (g, state.context) {
         // ---- TileGrid context ----
@@ -509,11 +610,19 @@ pub fn dispatch(state: &mut NavState, g: crate::gesture_source::Gesture) -> bool
         (G::PageNext, NavContext::Detail) | (G::PagePrev, NavContext::Detail) => {
             false // page flips meaningless in Detail context
         }
+        // Phase G — Summon is handled by the early-return above; the
+        // match has to be exhaustive over the Gesture enum but this
+        // arm is statically unreachable.
+        (G::Summon, _) => unreachable!("Summon handled before match"),
     }
 }
 
 /// Push the current NavState into the Slint properties on `ui`.
 /// Called after every dispatch + after every tile model rebuild.
+///
+/// Phase G also propagates the ambient/conjured `mode` and the
+/// idle-progress (1.0..0.0) so the bottom countdown bar shrinks in
+/// real time. The idle threshold is hard-coded to 5s per spec C.4.
 pub fn push_to_ui(ui: &AppWindow, state: &NavState) {
     ui.set_nav_context(state.context as i32);
     ui.set_current_page(state.current_page as i32);
@@ -521,12 +630,18 @@ pub fn push_to_ui(ui: &AppWindow, state: &NavState) {
     ui.set_focused_index(state.focused_index_in_page as i32);
     ui.set_detail_focused_control(state.detail_focused_control as i32);
     ui.set_detail_controls_focused(state.detail_controls_focused);
+    ui.set_mode(state.mode.as_i32());
+    ui.set_idle_progress(state.idle_progress(IDLE_THRESHOLD_SECS));
     let focused_id = state
         .focused_entry()
         .map(|t| t.device_id.clone())
         .unwrap_or_default();
     ui.set_focused_device_id(SharedString::from(focused_id.as_str()));
 }
+
+/// Idle-window length per spec §C.4 — 5s after last interaction the
+/// conjured grid auto-fades back to ambient.
+pub const IDLE_THRESHOLD_SECS: u64 = 5;
 
 /// Push the current tile list into the Slint VecModel on `ui`.
 pub fn push_tiles_to_ui(ui: &AppWindow, state: &NavState) {

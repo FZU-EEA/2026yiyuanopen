@@ -18,6 +18,8 @@ export component TileGridPage inherits Rectangle {
     in property <int>              focused-index;     // flat index in current page
     in property <int>              current-page;
     in property <int>              page-count: 1;
+    // Phase G — propagate to children so DeviceTile flips to dark-glass.
+    in property <bool>             ar-mode: false;
 
     callback tile-selected(int);
     callback tile-toggled(int);
@@ -109,6 +111,7 @@ export component TileGridPage inherits Rectangle {
             tile-kind:      tile.tile-kind;
             is-wide:        tile.is-wide;
             grid-row:       tile.grid-row;
+            ar-mode:        root.ar-mode;
 
             // Emit ABSOLUTE tile index (0..tiles.length). Rust derives
             // the (page, flat-in-page) pair when it needs to update

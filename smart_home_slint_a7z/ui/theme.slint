@@ -66,4 +66,30 @@ export global Theme {
     out property <length> text-xl: 24px;
     out property <length> text-2xl: 32px;
     out property <length> text-huge: 44px;
+
+    // --------------------------------------------------------------
+    // Phase G — AR transparent palette (Option C: Ambient Corners +
+    // Conjured Grid). Pure black is the AR optic "pass-through"
+    // color; all surfaces are translucent so the world bleeds through.
+    // Tile tints follow the spec C.5 table — green for ON/focus,
+    // dark glass for OFF, warm for warning, red for unreachable.
+    // --------------------------------------------------------------
+    out property <color> ar-transparent: #000000;                 // pass-through
+    out property <color> ar-glass-dark:   rgba(40, 40, 40, 0.55);  // OFF tile
+    out property <color> ar-glass-on:     rgba(80, 200, 120, 0.18); // ON tile
+    out property <color> ar-glass-focus:  rgba(80, 200, 120, 0.55); // focused tile
+    out property <color> ar-glass-warn:   rgba(255, 176, 32, 0.5);  // warn
+    out property <color> ar-glass-danger: rgba(255, 80, 80, 0.5);   // unreachable
+    out property <color> ar-text:         rgba(245, 245, 245, 0.92);
+    out property <color> ar-text-dim:     rgba(245, 245, 245, 0.55);
+    out property <color> ar-accent:       #7BFF59;
+
+    // Dark-glass pill / scrim backgrounds (spec C.5 transparency strategy)
+    out property <color> ar-pill-bg:      rgba(0, 0, 0, 0.72);    // sharp corner pill
+    out property <color> ar-scrim:        rgba(0, 0, 0, 0.55);    // conjured backdrop
+    out property <color> ar-tile-idle:    rgba(0, 0, 0, 0.72);    // unfocused tile
+    out property <color> ar-tile-on:      rgba(8, 28, 12, 0.80);  // ON tile, dark green tint
+    out property <color> ar-tile-focused: rgba(0, 16, 48, 0.88);  // focused tile, dark blue tint
+    out property <color> ar-focus-ring:   rgba(64, 156, 255, 0.90);
+    out property <color> ar-green:        rgba(80, 220, 110, 1.0);
 }

@@ -1,23 +1,28 @@
-// app-scaffold.slint — root layout for the v2 Big Picture UI.
-// Per spec §9.1. Replaces sidebar + main-col + bottom-nav-bar from v1.
+// app-scaffold.slint — Option C "Ambient Corners + Conjured Grid" root.
 //
-// Composition:
-//   StatusBar (top, h=72)
-//   TileGridPage | DeviceDetailPage swap area (middle, y=92..1016)
-//   HintBar (bottom, h=48)
-//   Overlays float above via parent (AppWindow).
+// Replaces the prior v2 (StatusBar + grid + HintBar) chrome per
+// docs/a7z-ui-redesign-ar-options.md §815-1479. Two visible states:
+//
+//   - Ambient (default): full transparent canvas + 4 dark-glass corner
+//     pills (clock/sensors/conn/security/scene). Maximum AR pass-through.
+//   - Conjured (summoned by Space/H/Summon gesture): AmbientCorners
+//     stays + a dark scrim + the v3 6/4-col TileGridPage in dark-glass
+//     palette, plus an inline HintBar. Auto-fades back to ambient
+//     `idle-threshold-s` seconds after last interaction.
+//
+// The retired StatusBar lives on under components/_retired/ for
+// archaeology; the file remains importable but no longer mounted here.
+
 import { Theme } from "../theme.slint";
-import { StatusBar } from "status-bar.slint";
+import { AmbientCorners } from "ambient-corners.slint";
 import { TileGridPage } from "tile-grid-page.slint";
 import { DeviceDetailPage } from "device-detail-page.slint";
-import { HintBar } from "hint-bar.slint";
 import { FamilyMemberData } from "family-strip.slint";
 import { MotionEventData } from "security-page.slint";
 import { RoomBarData, DeviceUsageData } from "energy-page.slint";
 import { EcMetric } from "ec-hero.slint";
 import { SceneActionData } from "scene-detail-dialog.slint";
 
-// Shared struct types — declared in data-types.slint to avoid cyclic imports.
 import { DeviceTileData, ActivityData, AutomationData } from "../data-types.slint";
 
 export component AppScaffold inherits Rectangle {
@@ -28,9 +33,17 @@ export component AppScaffold inherits Rectangle {
     in property <int>  focused-index:        0;  // flat index within current page
     in property <int>  detail-focused-control: 0;
     in property <bool> detail-controls-focused: false;
-    in property <string> focused-device-id: "";  // informational
+    in property <string> focused-device-id: "";
 
-    // ---- Status bar inputs ----
+    // ---- Phase G — conjure state ----
+    // mode: 0 = Ambient (corner pills only), 1 = Conjured (grid visible).
+    // Driven by Rust (NavState.mode) — gesture handlers set it via push_to_ui.
+    in property <int>   mode: 0;
+    // Countdown progress 0..1 — 1 = just summoned, 0 = about to dismiss.
+    // Drives the bottom shrinking-bar UX cue per spec §C.4.
+    in property <float> idle-progress: 1.0;
+
+    // ---- Ambient corner data ----
     in property <string> clock-text;
     in property <string> clock-date;
     in property <string> weekday-label;
@@ -50,6 +63,8 @@ export component AppScaffold inherits Rectangle {
     in property <bool>   music-playing: false;
     in property <string> activity-toast: "";
     in property <string> security-mode: "disarm";
+    // Pre-formatted summary "主灯 80% · 已开启 3 设备" (Rust-built).
+    in property <string> active-summary: "";
 
     // ---- Tile grid model ----
     in property <[DeviceTileData]> tiles;
@@ -113,6 +128,8 @@ export component AppScaffold inherits Rectangle {
     callback on-gesture-back();
     callback on-gesture-page-next();
     callback on-gesture-page-prev();
+    // Phase G — Summon gesture from Space/H keys (Rust mirrors via mock loop).
+    callback on-gesture-summon();
 
     // Detail callbacks
     callback detail-control-activated(int);
@@ -126,80 +143,111 @@ export component AppScaffold inherits Rectangle {
     callback detail-music-toggle();
     callback detail-family-toggle(string);
 
-    // Status bar callbacks
+    // Legacy status-bar callbacks (kept for compat — AmbientCorners
+    // doesn't fire them itself; Rust callers can still wire if needed).
     callback open-ble-detail();
     callback security-clicked();
 
     // ---- Layout ----
     width: 1920px;
     height: 1080px;
-    background: Theme.bg1;
+    // PURE transparent root — AR optic sees the world through any
+    // pixel not covered by a pill / scrim / tile.
+    background: transparent;
 
-    // Two-tone background (cream top → sky bottom).
-    bg-top := Rectangle {
-        x: 0; y: 0; width: 1920px; height: 540px;
-        background: Theme.bg1;
-    }
-    bg-bot := Rectangle {
-        x: 0; y: 540px; width: 1920px; height: 540px;
-        background: Theme.bg3;
-    }
-
-    // ---- StatusBar ----
-    status := StatusBar {
+    // ============ Ambient — corner pills, always present ============
+    // Rendered first (lowest z) so the scrim + grid stack on top when
+    // conjured. The pills survive the conjure transition.
+    ambient := AmbientCorners {
         x: 0; y: 0;
         width: 1920px;
-        height: 72px;
+        height: 1080px;
         clock-text: root.clock-text;
-        clock-date: root.clock-date;
         weekday-label: root.weekday-label;
         sensor-temp: root.sensor-temp;
-        sensor-hum: root.sensor-hum;
-        sensor-power: root.sensor-power;
         wifi-online: root.wifi-online;
         ble-online: root.ble-online;
-        ec200u-online: root.ec200u-online;
-        family: root.family;
+        ec-online: root.ec200u-online;
         asr-text: root.asr-text;
-        aq-icon-char: root.aq-icon-char;
-        aq-message: root.aq-message;
-        aq-color: root.aq-color;
-        music-title: root.music-title;
-        music-playing: root.music-playing;
-        activity-toast: root.activity-toast;
         security-mode: root.security-mode;
-        current-page: root.current-page;
-        page-count: root.page-count;
-        nav-context: root.nav-context;
-        ble-clicked => { root.open-ble-detail(); }
-        security-clicked => { root.security-clicked(); }
+        family: root.family;
+        active-summary: root.active-summary;
+        ambient-opacity: 1.0;
     }
 
-    // ---- TileGridPage (visible when nav-context == 0) ----
+    // ============ Conjured — scrim + grid + hint bar ============
+    // All gated on `mode == 1 && nav-context == 0`. Detail page is its
+    // own slide-in (below) so it can overlay even from ambient mode.
+    property <bool> grid-visible: mode == 1 && nav-context == 0;
+
+    // Semi-transparent backdrop — dims the real world so dark-glass
+    // tiles remain legible. Per spec C.5: 55% black.
+    scrim := Rectangle {
+        x: 0; y: 0; width: 1920px; height: 1080px;
+        background: Theme.ar-scrim;
+        opacity: grid-visible ? 1.0 : 0.0;
+        animate opacity {
+            duration: 300ms;
+            easing: ease-in-out;
+        }
+    }
+
+    // Dark-glass tile grid. Slides in 24px from above on conjure
+    // (cubic-bezier(0.16,1,0.3,1) overshoot pop per spec C.5).
     grid-page := TileGridPage {
         x: 60px;
-        y: 92px;
+        y: grid-visible ? 92px : 116px;
         width: 1800px;
-        height: 924px;
-        visible: nav-context == 0;
+        height: 880px;
+        opacity: grid-visible ? 1.0 : 0.0;
+        ar-mode: true;
         tiles: root.tiles;
         focused-index: root.focused-index;
         current-page: root.current-page;
         page-count: root.page-count;
         tile-selected(idx) => { root.tile-selected(idx); }
         tile-toggled(idx)  => { root.tile-toggled(idx);  }
+        animate opacity { duration: 300ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        animate y       { duration: 300ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
     }
 
-    // ---- DeviceDetailPage — slides in from right when nav-context == 1 ----
+    // ---- Inline hint bar — only visible while conjured ----
+    hint := Rectangle {
+        x: 0; y: 996px; width: 1920px; height: 32px;
+        background: Theme.ar-pill-bg;
+        opacity: grid-visible ? 0.85 : 0.0;
+        animate opacity { duration: 300ms; easing: ease-in-out; }
+        Text {
+            x: 60px; y: 0; height: 32px; width: 1800px;
+            text: "← → 翻页   ↑↓ 选择   Enter 进入   Esc 收起";
+            font-family: "JetBrains Mono";
+            font-size: 18px;
+            color: Theme.ar-text-dim;
+            vertical-alignment: center;
+        }
+    }
+
+    // ---- Auto-dismiss countdown bar — thin shrinking line at the
+    // very bottom of the screen. Width scales with `idle-progress`
+    // (1.0 = just summoned, 0.0 = about to fade). Visible in conjured. ----
+    countdown := Rectangle {
+        x: 0; y: 1076px;
+        width: 1920px * idle-progress;
+        height: 4px;
+        background: Theme.ar-green;
+        opacity: grid-visible ? 0.85 : 0.0;
+        animate opacity { duration: 300ms; easing: ease-in-out; }
+        animate width   { duration: 200ms; easing: linear; }
+    }
+
+    // ============ DeviceDetailPage — slide-in overlay ============
+    // Still slides from the right when `nav-context == 1`; pops back
+    // returns to whatever mode (ambient or conjured) was active.
     detail-page := DeviceDetailPage {
-        // Slide-in animation: x = 0 when visible, x = 1920 when hidden.
         x: nav-context == 1 ? 0px : 1920px;
-        y: 92px;
+        y: 0;
         width: 1920px;
-        height: 940px;
-        // Single easing for both directions — Slint 1.8 does not allow
-        // ternary on easing curves. We pick the slide-in curve since it's
-        // the perceptually dominant moment.
+        height: 1080px;
         animate x {
             duration: 400ms;
             easing: cubic-bezier(0.16, 1, 0.3, 1);
@@ -264,21 +312,10 @@ export component AppScaffold inherits Rectangle {
         family-toggle(id) => { root.detail-family-toggle(id); }
     }
 
-    // ---- HintBar ----
-    hint := HintBar {
-        x: 0; y: 1032px;
-        width: 1920px;
-        height: 48px;
-        nav-context: root.nav-context;
-        current-page: root.current-page;
-        page-count: root.page-count;
-        detail-controls-focused: root.detail-controls-focused;
-    }
-
-    // ---- FocusScope — captures keyboard, dispatches to Rust callbacks ----
-    // Slint 1.8: key-pressed must return an EventResult. Key constants
-    // (Key.LeftArrow, etc.) compare against event.text which holds the
-    // unicode character of the pressed key.
+    // ============ FocusScope — captures keyboard ============
+    // Space and H both summon (per spec §C.4 "any directional key /
+    // gesture button / voice 展开"). Directional/select/back/page keys
+    // also implicitly summon (Rust on_input bumps the timer).
     init => { fs.focus(); }
     fs := FocusScope {
         x: 0; y: 0;
@@ -301,17 +338,20 @@ export component AppScaffold inherits Rectangle {
                 root.on-gesture-focus-down();
                 return EventResult.accept;
             }
-            if (event.text == Key.Return || event.text == " ") {
+            if (event.text == Key.Return) {
                 root.on-gesture-select();
+                return EventResult.accept;
+            }
+            if (event.text == " " || event.text == "h" || event.text == "H") {
+                // Phase G — Summon. Rust flips mode=Conjured + resets
+                // the idle timer to its full window.
+                root.on-gesture-summon();
                 return EventResult.accept;
             }
             if (event.text == Key.Escape) {
                 root.on-gesture-back();
                 return EventResult.accept;
             }
-            // PageUp/PageDown — Slint exposes these as Key.PageUp/PageDown.
-            // Some Slint builds may not have these constants; bracket-guarded
-            // below so the file still compiles if absent.
             if (event.text == Key.Tab) {
                 root.on-gesture-focus-right();
                 return EventResult.accept;

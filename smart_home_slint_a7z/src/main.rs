@@ -653,6 +653,11 @@ fn apply_state(
 
 /// Rebuild the v2 tile list from a state snapshot and push to UI.
 /// Called from the apply_state path (via apply_state_v2 wrapper).
+///
+/// Phase G — also refreshes the bottom-right corner-pill summary
+/// ("主灯 80% · 已开启 3 设备") used in ambient mode. The summary
+/// picks the first ON device (post-sort) and counts all ON devices
+/// across all rooms.
 fn rebuild_v2_tiles(
     ui: &AppWindow,
     s: &State,
@@ -662,6 +667,31 @@ fn rebuild_v2_tiles(
     let asr_text = ui.get_asr_text().to_string();
     let music_title = ui.get_music_title().to_string();
     let entries = v2_nav::build_tiles_from_state(s, ec_has_data, &asr_text, &music_title);
+
+    // Active-summary for the bottom-right corner pill.
+    let all_devs: Vec<&models::Device> =
+        s.rooms.iter().flat_map(|r| r.devices.iter()).collect();
+    let on_count = all_devs.iter().filter(|d| d.on).count();
+    let top_on = all_devs.iter().find(|d| d.on);
+    let active_summary = if let Some(d) = top_on {
+        let val = d.value_label.clone().unwrap_or_default();
+        let val_str = if !val.is_empty() {
+            val
+        } else if d.value > 0.0 && !d.unit.is_empty() {
+            format!("{}{}", d.value.round() as i64, d.unit)
+        } else {
+            String::new()
+        };
+        if val_str.is_empty() {
+            format!("{} · 已开启 {} 设备", d.name, on_count)
+        } else {
+            format!("{} {} · 已开启 {} 设备", d.name, val_str, on_count)
+        }
+    } else {
+        String::new()
+    };
+    ui.set_active_summary(SharedString::from(active_summary.as_str()));
+
     if let Ok(mut state) = nav.lock() {
         v2_nav::replace_tiles(&mut state, entries);
         v2_nav::push_to_ui(ui, &state);
@@ -1221,6 +1251,8 @@ fn main() -> anyhow::Result<()> {
     wire_gesture!(on_on_gesture_back, gesture_source::Gesture::Back);
     wire_gesture!(on_on_gesture_page_next, gesture_source::Gesture::PageNext);
     wire_gesture!(on_on_gesture_page_prev, gesture_source::Gesture::PagePrev);
+    // Phase G — Summon (Space/H or mock loop) toggles ambient ↔ conjured.
+    wire_gesture!(on_on_gesture_summon, gesture_source::Gesture::Summon);
 
     // ---- Mock gesture demo (opt-in via env). ----
     if std::env::var("GESTURE_AUTO_DEMO").as_deref() == Ok("1") {
@@ -1247,6 +1279,32 @@ fn main() -> anyhow::Result<()> {
         );
         // Leak the timer — it must outlive `main` to keep firing.
         Box::leak(Box::new(mock_timer));
+    }
+
+    // ---- Phase G — Option C idle tick (200ms cadence). ----
+    // Calls nav.tick(5s); when it returns true the mode dropped to
+    // Ambient and the grid fades out. Always re-pushes mode +
+    // idle-progress so the countdown bar shrinks in real time.
+    {
+        let nav = nav.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        let idle_timer = slint::Timer::default();
+        idle_timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(200),
+            move || {
+                let mut s = match nav.lock() { Ok(s) => s, Err(_) => return };
+                let _dismissed = s.tick(v2_nav::IDLE_THRESHOLD_SECS);
+                let mode_i = s.mode.as_i32();
+                let progress = s.idle_progress(v2_nav::IDLE_THRESHOLD_SECS);
+                drop(s);
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_mode(mode_i);
+                    ui.set_idle_progress(progress);
+                }
+            },
+        );
+        Box::leak(Box::new(idle_timer));
     }
 
     // ---- tile-selected callback (mouse click on a tile = Select) ----

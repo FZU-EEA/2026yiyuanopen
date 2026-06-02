@@ -1,0 +1,233 @@
+// ambient-corners.slint — Option C ambient state (Phase G).
+//
+// Four corner status pills float at the edges of an otherwise fully
+// transparent AR canvas. Pure-black backgrounds (ar-pill-bg) read as
+// "pass-through" on the AR optic; the actual world shows around them.
+//
+// Layout (per docs/a7z-ui-redesign-ar-options.md §C.1):
+//   - TopLeft  (x=16,    y=16):   clock + room temp
+//   - TopRight (anchored right): WiFi / BLE / EC dots + ASR
+//   - BottomLeft (anchored bot): security mode + family present count
+//   - BottomRight (anchored br): top-1 scene shortcut + arrow hint
+//
+// All pills cross-fade their content via opacity animations — pure
+// declarative, no per-frame Rust mutation per spec constraint.
+
+import { Theme } from "../theme.slint";
+import { FamilyMemberData } from "family-strip.slint";
+
+// ---------------------------------------------------------------------------
+// CornerPill — single reusable dark-glass capsule.
+// Variable width (intrinsic from inner Text); fixed height = 52px.
+// ---------------------------------------------------------------------------
+component CornerPill inherits Rectangle {
+    in property <string> text;
+    in property <color> text-color: Theme.ar-text;
+    in property <length> min-w: 220px;
+
+    height: 52px;
+    width: max(min-w, label.preferred-width + 36px);
+    border-radius: 26px;
+    background: Theme.ar-pill-bg;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+    cache-rendering-hint: true;
+
+    label := Text {
+        x: 18px;
+        y: 0;
+        height: parent.height;
+        text: parent.text;
+        font-family: "JetBrains Mono";
+        font-size: 22px;
+        font-weight: 500;
+        color: parent.text-color;
+        vertical-alignment: center;
+        horizontal-alignment: left;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ConnectivityPill — top-right variant with 3 colored dots + label
+// for WiFi / BLE / EC, optionally followed by [ASR] suffix.
+// ---------------------------------------------------------------------------
+component ConnectivityPill inherits Rectangle {
+    in property <bool>   wifi-online: false;
+    in property <bool>   ble-online: false;
+    in property <bool>   ec-online: false;
+    in property <string> asr-text: "";
+
+    height: 52px;
+    width: hl.preferred-width + 36px;
+    border-radius: 26px;
+    background: Theme.ar-pill-bg;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+    cache-rendering-hint: true;
+
+    hl := HorizontalLayout {
+        x: 18px;
+        y: 0;
+        height: parent.height;
+        spacing: 14px;
+        alignment: start;
+        padding-top: 0;
+        padding-bottom: 0;
+        padding-right: 0;
+
+        // WiFi
+        Rectangle {
+            width: 56px; height: parent.height;
+            HorizontalLayout {
+                alignment: center; spacing: 6px;
+                Rectangle {
+                    width: 10px; height: 10px; border-radius: 5px;
+                    background: wifi-online ? Theme.ar-green : rgba(245,245,245,0.30);
+                    y: (parent.height - self.height) / 2;
+                    animate background { duration: 400ms; easing: ease-in-out; }
+                }
+                Text {
+                    text: "WiFi"; font-family: "JetBrains Mono"; font-size: 18px;
+                    color: wifi-online ? Theme.ar-text : Theme.ar-text-dim;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        // BLE
+        Rectangle {
+            width: 52px; height: parent.height;
+            HorizontalLayout {
+                alignment: center; spacing: 6px;
+                Rectangle {
+                    width: 10px; height: 10px; border-radius: 5px;
+                    background: ble-online ? rgba(100, 220, 255, 1.0) : rgba(245,245,245,0.30);
+                    y: (parent.height - self.height) / 2;
+                    animate background { duration: 400ms; easing: ease-in-out; }
+                }
+                Text {
+                    text: "BLE"; font-family: "JetBrains Mono"; font-size: 18px;
+                    color: ble-online ? Theme.ar-text : Theme.ar-text-dim;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        // EC200U
+        Rectangle {
+            width: 46px; height: parent.height;
+            HorizontalLayout {
+                alignment: center; spacing: 6px;
+                Rectangle {
+                    width: 10px; height: 10px; border-radius: 5px;
+                    background: ec-online ? rgba(110, 232, 174, 1.0) : rgba(245,245,245,0.30);
+                    y: (parent.height - self.height) / 2;
+                    animate background { duration: 400ms; easing: ease-in-out; }
+                }
+                Text {
+                    text: "EC"; font-family: "JetBrains Mono"; font-size: 18px;
+                    color: ec-online ? Theme.ar-text : Theme.ar-text-dim;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        // ASR (variable-width, hides when empty)
+        Rectangle {
+            width: asr-text != "" ? (asr-t.preferred-width + 24px) : 0px;
+            height: parent.height;
+            visible: asr-text != "";
+            asr-t := Text {
+                x: 8px;
+                y: 0; height: parent.height;
+                text: "[ASR " + asr-text + "]";
+                font-family: "JetBrains Mono"; font-size: 18px;
+                color: rgba(255, 160, 60, 1.0);
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AmbientCorners — root wrapper. Renders all four pills directly.
+// Parent positions this at x=0/y=0 with the full window size; pills are
+// absolute-positioned within.
+// ---------------------------------------------------------------------------
+export component AmbientCorners inherits Rectangle {
+    // TopLeft data
+    in property <string> clock-text: "00:00";
+    in property <string> weekday-label: "";
+    in property <float>  sensor-temp: 0;
+
+    // TopRight data
+    in property <bool>   wifi-online: false;
+    in property <bool>   ble-online: false;
+    in property <bool>   ec-online: false;
+    in property <string> asr-text: "";
+
+    // BottomLeft data — security mode + family present count
+    in property <string> security-mode: "disarm";
+    in property <[FamilyMemberData]> family: [];
+
+    // BottomRight data — top active device summary + arrow hint
+    in property <string> active-summary: "";    // pre-formatted by Rust
+
+    // Visibility — animates opacity (used by AppScaffold during conjure)
+    in property <float>  ambient-opacity: 1.0;
+
+    width: 1920px;
+    height: 1080px;
+    background: transparent;
+    opacity: ambient-opacity;
+    animate opacity { duration: 300ms; easing: ease-in-out; }
+
+    // ============ TopLeft — clock + date + room temp ============
+    tl := CornerPill {
+        x: 16px; y: 16px;
+        min-w: 320px;
+        text: "\u{25c8} " + root.clock-text + "  " + root.weekday-label
+              + (root.sensor-temp > 0 ? "  " + round(root.sensor-temp * 10) / 10 + "\u{00b0}C" : "");
+    }
+
+    // ============ TopRight — connectivity + ASR ============
+    tr := ConnectivityPill {
+        x: 1920px - self.width - 16px; y: 16px;
+        wifi-online: root.wifi-online;
+        ble-online: root.ble-online;
+        ec-online: root.ec-online;
+        asr-text: root.asr-text;
+    }
+
+    // ============ BottomLeft — security mode + family present count ============
+    // Compose mode label + " · 在家 N" by counting `family` rows with present=true.
+    bl := CornerPill {
+        x: 16px; y: 1080px - self.height - 16px;
+        min-w: 360px;
+        text: (root.security-mode == "away"  ? "\u{1f6e1} 外出"
+              : root.security-mode == "home"  ? "\u{1f6e1} 在家"
+              : root.security-mode == "sleep" ? "\u{1f6e1} 睡眠"
+              : "\u{1f6e1} 撤防")
+              + "  ·  在家 " + presence-count + " 人";
+        text-color: root.security-mode == "away" ? rgba(255, 160, 60, 1.0)
+                    : root.security-mode == "home" ? Theme.ar-green
+                    : root.security-mode == "sleep" ? rgba(195, 100, 255, 1.0)
+                    : Theme.ar-text;
+    }
+
+    // Count of present family members (computed from `family` model).
+    property <int> presence-count: family.length > 0
+        ? (family[0].present ? 1 : 0)
+          + (family.length > 1 && family[1].present ? 1 : 0)
+          + (family.length > 2 && family[2].present ? 1 : 0)
+          + (family.length > 3 && family[3].present ? 1 : 0)
+        : 0;
+
+    // ============ BottomRight — top scene/device summary + arrow hint ============
+    br := CornerPill {
+        x: 1920px - self.width - 16px; y: 1080px - self.height - 16px;
+        min-w: 440px;
+        text: root.active-summary != ""
+              ? "\u{25c9} " + root.active-summary + "   \u{2192}"
+              : "\u{25cb} 全部关闭   \u{2192}";
+        text-color: root.active-summary != "" ? Theme.ar-green : Theme.ar-text-dim;
+    }
+}

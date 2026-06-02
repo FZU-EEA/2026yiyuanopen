@@ -98,7 +98,9 @@ export component AppWindow inherits Window {
     // 1920×1080 per spec §2.1 — no DPI scaling on A7Z X11.
     preferred-width: 1920px;
     preferred-height: 1080px;
-    background: Theme.bg1;
+    // Phase G — root window must be transparent for the AR optic to
+    // see the real world behind the corner pills (Option C).
+    background: transparent;
 
     // ============ V2 Nav state (Rust-driven) ============
     in property <int>    nav-context: 0;       // 0=TileGrid  1=Detail
@@ -108,6 +110,15 @@ export component AppWindow inherits Window {
     in property <int>    detail-focused-control: 0;
     in property <bool>   detail-controls-focused: false;
     in property <string> focused-device-id: "";
+
+    // ============ Phase G — Option C ambient/conjured state =====
+    // mode: 0 = Ambient (default), 1 = Conjured (grid visible).
+    // idle-progress: 1.0 immediately after Summon, 0.0 just before
+    // auto-dismiss. Drives the bottom shrinking countdown bar.
+    in property <int>    mode: 0;
+    in property <float>  idle-progress: 1.0;
+    // Pre-formatted bottom-right corner summary, e.g. "主灯 80% · 3 设备开启".
+    in property <string> active-summary: "";
 
     // ============ Tile grid model ============
     in property <[DeviceTileData]> tiles: [];
@@ -357,6 +368,8 @@ export component AppWindow inherits Window {
     callback on-gesture-back();
     callback on-gesture-page-next();
     callback on-gesture-page-prev();
+    // Phase G — Option C summon gesture (Space / H / mock loop).
+    callback on-gesture-summon();
     callback tile-selected(int);
     callback tile-toggled(int);
 
@@ -374,6 +387,9 @@ export component AppWindow inherits Window {
         detail-focused-control: root.detail-focused-control;
         detail-controls-focused: root.detail-controls-focused;
         focused-device-id: root.focused-device-id;
+        mode: root.mode;
+        idle-progress: root.idle-progress;
+        active-summary: root.active-summary;
 
         clock-text: root.clock-time;
         clock-date: root.clock-date;
@@ -452,6 +468,7 @@ export component AppWindow inherits Window {
         on-gesture-back        => { root.on-gesture-back(); }
         on-gesture-page-next   => { root.on-gesture-page-next(); }
         on-gesture-page-prev   => { root.on-gesture-page-prev(); }
+        on-gesture-summon      => { root.on-gesture-summon(); }
 
         detail-control-activated(i) => {
             // Map control index → existing callbacks where meaningful.

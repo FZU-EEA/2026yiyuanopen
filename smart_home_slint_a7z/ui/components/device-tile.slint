@@ -35,6 +35,12 @@ export component DeviceTile inherits Rectangle {
     in property <bool>    is-wide:         false;
     in property <int>     grid-row:        0;
 
+    // Phase G — AR palette switch. When `ar-mode` is true, the tile
+    // paints with dark-glass translucent backgrounds (rgba(0,0,0,.55–.88))
+    // + near-white text per spec C.5. The previous pastel/cream
+    // styling stays the default so Option C is purely additive.
+    in property <bool>    ar-mode:         false;
+
     callback selected();
     callback toggled();
 
@@ -70,21 +76,35 @@ export component DeviceTile inherits Rectangle {
     animate opacity { duration: Theme.motion-fast; easing: ease-out; }
 
     // ---- Card surface ----
+    // In `ar-mode` (Option C — conjured grid), swap to dark-glass tints
+    // and the AR focus-ring color. Spec C.5: focused = ar-glass-focus
+    // (55% green), on = ar-glass-on (18% green) + ar-green border,
+    // off = ar-glass-dark (55% dark gray glass), unreachable = ar-glass-danger.
     card := GlassCard {
         width: 100%;
         height: 100%;
         radius: 28px;
-        tint: is-unreachable
-              ? rgba(142, 142, 147, 0.15)
-              : is-on
-                  ? rgba(240, 255, 244, 0.82)
-                  : is-special
-                      ? root.accent-color.with-alpha(0.08)
-                      : (is-focused ? Theme.glass-card-strong : Theme.glass-card);
-        border-color-override: is-focused
-            ? (is-on ? Theme.green : root.accent-color)
-            : (is-on ? rgba(52, 199, 89, 0.6)
-                     : (is-unreachable ? Theme.separator : Theme.glass-stroke));
+        tint: ar-mode
+              ? (is-unreachable
+                    ? Theme.ar-glass-danger
+                    : is-focused
+                        ? Theme.ar-glass-focus
+                        : (is-on ? Theme.ar-glass-on : Theme.ar-glass-dark))
+              : (is-unreachable
+                    ? rgba(142, 142, 147, 0.15)
+                    : is-on
+                        ? rgba(240, 255, 244, 0.82)
+                        : is-special
+                            ? root.accent-color.with-alpha(0.08)
+                            : (is-focused ? Theme.glass-card-strong : Theme.glass-card));
+        border-color-override: ar-mode
+              ? (is-focused
+                    ? Theme.ar-focus-ring
+                    : (is-on ? rgba(80, 200, 120, 0.7) : rgba(255, 255, 255, 0.08)))
+              : (is-focused
+                    ? (is-on ? Theme.green : root.accent-color)
+                    : (is-on ? rgba(52, 199, 89, 0.6)
+                             : (is-unreachable ? Theme.separator : Theme.glass-stroke)));
         animate tint, border-color-override { duration: Theme.motion-mid; easing: ease-in-out; }
     }
 
@@ -117,16 +137,20 @@ export component DeviceTile inherits Rectangle {
         height: 18px;
         width: chip-text.preferred-width + 12px;
         border-radius: Theme.r-pill;
-        background: is-special || is-scene
-                    ? root.accent-color.with-alpha(0.18)
-                    : Theme.pill-off;
+        background: ar-mode
+                    ? rgba(255, 255, 255, 0.08)
+                    : (is-special || is-scene
+                        ? root.accent-color.with-alpha(0.18)
+                        : Theme.pill-off);
         chip-text := Text {
             x: 6px;
             y: 2px;
             text: type-chip-text;
             font-family: "JetBrains Mono";
             font-size: Theme.text-xs;
-            color: is-special || is-scene ? root.accent-color : Theme.text3;
+            color: ar-mode
+                   ? Theme.ar-text-dim
+                   : (is-special || is-scene ? root.accent-color : Theme.text3);
         }
     }
 
@@ -137,11 +161,13 @@ export component DeviceTile inherits Rectangle {
         width: 48px;
         height: 48px;
         border-radius: Theme.r-md;
-        background: is-on
-            ? rgba(0, 122, 255, 0.18)
-            : (is-special || is-scene
-                ? root.accent-color.with-alpha(0.15)
-                : rgba(0, 0, 0, 0.05));
+        background: ar-mode
+            ? (is-on ? rgba(80, 200, 120, 0.30) : rgba(255, 255, 255, 0.08))
+            : (is-on
+                ? rgba(0, 122, 255, 0.18)
+                : (is-special || is-scene
+                    ? root.accent-color.with-alpha(0.15)
+                    : rgba(0, 0, 0, 0.05)));
         animate background { duration: Theme.motion-mid; easing: cubic-bezier(0.33, 1, 0.68, 1); }
 
         icon-t := Text {
@@ -150,8 +176,10 @@ export component DeviceTile inherits Rectangle {
             text: tile-icon;
             font-family: "Material Icons";
             font-size: 24px;
-            color: is-on ? Theme.green
-                         : (is-special || is-scene ? root.accent-color : Theme.text3);
+            color: ar-mode
+                ? (is-on ? Theme.ar-green : Theme.ar-text)
+                : (is-on ? Theme.green
+                         : (is-special || is-scene ? root.accent-color : Theme.text3));
             animate color { duration: Theme.motion-mid; easing: cubic-bezier(0.33, 1, 0.68, 1); }
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -167,7 +195,9 @@ export component DeviceTile inherits Rectangle {
         font-family: "JetBrains Mono";
         font-size: Theme.text-lg;
         font-weight: 600;
-        color: is-unreachable ? Theme.text3 : Theme.text1;
+        color: ar-mode
+               ? (is-unreachable ? Theme.ar-text-dim : Theme.ar-text)
+               : (is-unreachable ? Theme.text3 : Theme.text1);
         overflow: elide;
     }
 
@@ -179,11 +209,14 @@ export component DeviceTile inherits Rectangle {
         text: is-unreachable ? "无法连接" : (is-loading ? "···" : state-text);
         font-family: "JetBrains Mono";
         font-size: Theme.text-sm;
-        color: is-focused
-            ? (is-on ? Theme.green : root.accent-color)
-            : (is-on ? Theme.green
-                     : (is-unreachable ? Theme.text4
-                                       : (is-special || is-scene ? root.accent-color : Theme.text3)));
+        color: ar-mode
+               ? (is-on ? Theme.ar-green
+                        : (is-unreachable ? rgba(255, 80, 80, 1.0) : Theme.ar-text-dim))
+               : (is-focused
+                    ? (is-on ? Theme.green : root.accent-color)
+                    : (is-on ? Theme.green
+                             : (is-unreachable ? Theme.text4
+                                               : (is-special || is-scene ? root.accent-color : Theme.text3))));
         animate color { duration: Theme.motion-mid; easing: ease-in-out; }
         overflow: elide;
     }
@@ -196,7 +229,7 @@ export component DeviceTile inherits Rectangle {
         text: room-hint;
         font-family: "JetBrains Mono";
         font-size: Theme.text-xs;
-        color: Theme.text4;
+        color: ar-mode ? Theme.ar-text-dim : Theme.text4;
         visible: room-hint != "";
         overflow: elide;
     }
@@ -209,7 +242,9 @@ export component DeviceTile inherits Rectangle {
         text: value-text;
         font-family: "JetBrains Mono";
         font-size: Theme.text-md;
-        color: is-on ? Theme.text1 : Theme.text2;
+        color: ar-mode
+               ? (is-on ? Theme.ar-green : Theme.ar-text-dim)
+               : (is-on ? Theme.text1 : Theme.text2);
         horizontal-alignment: right;
     }
 
