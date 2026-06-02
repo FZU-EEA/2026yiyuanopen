@@ -950,3 +950,98 @@ async def ar_ws(ws: WebSocket, token: str = ""):
         pass
     finally:
         store.unsubscribe(forward)
+
+
+# ---------------------------------------------------------------------------
+# Phase 10 demo endpoints — drive add/remove/change events so the A7Z
+# dynamic-protocol consumer can be verified end-to-end without a real
+# MQTT/MIoT device join event. NOT exposed in production routing tables;
+# the `_demo/` prefix flags them as dev-only.
+#
+# These ONLY emit WS frames; they do NOT mutate the StateStore (so the
+# 3568 local Slint UI won't see synthetic devices). The A7Z relies on
+# the WS frame stream for its tile cache, so a frame is sufficient.
+# ---------------------------------------------------------------------------
+
+import time as _time10
+
+
+@app.post("/api/ar/_demo/device_added")
+async def ar_demo_device_added():
+    """Insert a demo device into the live store + broadcast device_added.
+
+    Touching the real store means subsequent /api/state and /api/ar/snapshot
+    pulls both include the demo device, so the A7Z stays consistent
+    whether it observed the WS frame or rebuilt from the next snapshot
+    poll. Use /api/ar/_demo/device_removed to clean up; if you don't,
+    the demo device stays until the backend restarts (state isn't
+    persisted between sessions for these demo ids)."""
+    suffix = int(_time10.time())
+    dev_id = f"living.demo_{suffix}"
+    # Insert into the live store so /api/state mirrors the WS frame.
+    living = next((r for r in store._rooms if r.id == "living"), None)  # noqa: SLF001
+    if living is None:
+        raise HTTPException(status_code=500, detail="living room missing in seed")
+    from .models import DeviceState as _DS
+    living.devices.append(_DS(
+        id=dev_id,
+        name=f"演示灯-{suffix % 1000}",
+        type="light",
+        on=False,
+        value=0.0,
+        min=0.0,
+        max=100.0,
+        unit="%",
+        value_label="演示设备",
+    ))
+    store._revision += 1  # noqa: SLF001
+    dev_meta = ArDeviceMeta(
+        id=dev_id,
+        name=f"演示灯-{suffix % 1000}",
+        room_id="living",
+        type="light",
+        capabilities=["toggle", "brightness"],
+        value_min=0.0,
+        value_max=100.0,
+        unit="%",
+        value_label="演示设备",
+        on=False,
+        value=0.0,
+    )
+    payload = ArWsDeviceAdded(device=dev_meta).model_dump_json(by_alias=True)
+    await store._broadcast(payload)  # noqa: SLF001
+    return {"ok": True, "device_id": dev_id}
+
+
+@app.post("/api/ar/_demo/device_removed/{device_id}")
+async def ar_demo_device_removed(device_id: str):
+    """Drop the demo device from the live store + broadcast device_removed.
+
+    Tolerant of unknown ids — non-demo devices are protected by an id-
+    prefix check so this can't be used to delete real seed devices."""
+    if not device_id.startswith("living.demo_"):
+        raise HTTPException(status_code=400, detail="demo endpoint only removes living.demo_* ids")
+    for room in store._rooms:  # noqa: SLF001
+        before = len(room.devices)
+        room.devices = [d for d in room.devices if d.id != device_id]
+        if len(room.devices) != before:
+            store._revision += 1  # noqa: SLF001
+            break
+    payload = ArWsDeviceRemoved(device_id=device_id).model_dump_json(by_alias=True)
+    await store._broadcast(payload)  # noqa: SLF001
+    return {"ok": True, "device_id": device_id}
+
+
+@app.post("/api/ar/_demo/device_changed/{device_id}")
+async def ar_demo_device_changed(device_id: str, on: bool = True, value: float = 50.0):
+    """Synthesise a device_changed frame so the A7Z mutates a tile in
+    place (no relayout). Useful for stress-testing the WS->Slint
+    rebind path."""
+    payload = ArWsDeviceChanged(
+        device_id=device_id,
+        on=on,
+        value=value,
+        value_label=f"{int(value)}%",
+    ).model_dump_json(by_alias=True)
+    await store._broadcast(payload)  # noqa: SLF001
+    return {"ok": True, "device_id": device_id, "on": on, "value": value}

@@ -2214,6 +2214,19 @@ fn main() -> anyhow::Result<()> {
             while let Some(frame) = frame_rx.recv().await {
                 match frame {
                     api::DynamicFrame::Inventory(devs) => {
+                        // Phase 10 backend emits an inventory frame at WS
+                        // connect time BEFORE the hello frame populates the
+                        // store-derived ArSnapshot — but _project_inventory()
+                        // returns devices=[] at that instant. Treat an empty
+                        // inventory as a noop so we don't blow away the real
+                        // 17-device list that apply_state() builds from
+                        // /api/state. Future inventory frames carrying a real
+                        // device list (e.g. after a mass MQTT join) still go
+                        // through the replace path.
+                        if devs.is_empty() {
+                            tracing::debug!("dynamic: skip empty inventory frame");
+                            continue;
+                        }
                         let ui_weak = ui_weak.clone();
                         let nav = nav.clone();
                         let _ = slint::invoke_from_event_loop(move || {

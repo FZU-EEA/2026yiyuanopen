@@ -130,11 +130,16 @@ impl Api {
         let ws_scheme = base_url
             .replace("https://", "wss://")
             .replace("http://", "ws://");
+        // Phase 10 — switch from legacy /api/ws (full-fat broadcast) to
+        // /api/ar/ws (projected ArWs* frames including device_added /
+        // device_removed / device_changed / inventory). Required for the
+        // dynamic-device protocol consumer in api.rs::parse_dynamic_frame
+        // to ever see those frame kinds.
         let ws = if token.is_empty() {
-            format!("{}/api/ws", ws_scheme.trim_end_matches('/'))
+            format!("{}/api/ar/ws", ws_scheme.trim_end_matches('/'))
         } else {
             format!(
-                "{}/api/ws?token={}",
+                "{}/api/ar/ws?token={}",
                 ws_scheme.trim_end_matches('/'),
                 urlencode(token),
             )
