@@ -23,6 +23,7 @@ If you already had a working `XR_HUD_ESP32` firmware, **rename the GAP name to `
 | Item | Value |
 |------|-------|
 | GAP advertised name | `200helmet` (no suffix; the A7Z-side switcher matches this string exactly) |
+| Advertised service UUIDs | include the network-membership UUID `5c8e7a00-9b21-4c3e-9a10-9d6f5b3a0000` **and** the telemetry service `4fafc201-1fb5-459e-8fcc-c5c9c331914b` so the A7Z discovery filter surfaces the helmet in a crowded RF room |
 | Connectable | yes, ADV_IND (default LE undirected) |
 | Advertising interval | 100–200 ms while unpaired; can throttle to 1000 ms once connected |
 | Pairing | **None / Just Works** (no PIN). Bonding optional, not required by the consumer. |
@@ -112,6 +113,16 @@ closing_kmh  := float, signed; positive = closing
 ```
 
 Up to 3 threats per frame. Glasses pick the closest per lane and stack into the three on-screen bars. If no `RADAR:` line is ever sent, glasses display "RADAR OFFLINE".
+
+#### 2.2.5 Optional line integrity (mixed-fleet testing)
+
+On a busy multi-device bench you MAY append an NMEA-style checksum before the
+`\n`: `*HH`, where `HH` is the 2-hex-digit XOR of every byte of the line
+*before* the `*`. Example: `HR:142;SPD:28*1F\n`. The consumer validates the
+checksum when a `*` is present and **drops the line on mismatch**; lines with no
+`*` are accepted exactly as before (back-compat). You MAY also send a
+`SRC:200helmet` key so logs attribute each line to its device. Both are ignored
+by legacy parsers (unknown keys / trailing suffix), so adding them is safe.
 
 ---
 

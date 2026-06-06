@@ -1,0 +1,28 @@
+[package]
+name = "ar-ble-hub"
+version = "0.1.0"
+edition = "2021"
+description = "A7Z sole BLE-central hub: persistent glove input plane + helmet telemetry + UI mode arbitration (see ar-network-spec/10-ble-connection-scheme.md)"
+
+[[bin]]
+name = "ar-ble-hub"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Same feature shape as ar-mode-switcher / ar-hud-slint so the arm64 native
+# build needs no libdbus-1-dev / libbluetooth-dev.
+bluer = { version = "0.17", default-features = false, features = ["bluetoothd"] }
+
+# current-thread runtime: rt+macros for #[tokio::main], time for sleeps, sync
+# for the event channel, process for systemctl, signal for SIGTERM.
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "time", "sync", "process", "signal"] }
+futures = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = false
+strip = true

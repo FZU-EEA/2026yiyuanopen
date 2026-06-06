@@ -1,0 +1,28 @@
+[Unit]
+Description=AR BLE hub (sole hci0 owner: glove input plane + helmet telemetry + UI mode arbitration)
+# bluetoothd must be up before we open a bluer Session; network-online so the
+# smart-home UI's gateway HTTP/WS settles right after we start it.
+After=bluetooth.service network-online.target
+Wants=bluetooth.service
+# v2 replaces ar-mode-switcher; don't run both (they would fight over hci0).
+Conflicts=ar-mode-switcher.service
+
+[Service]
+Type=simple
+User=root
+# Needs CAP_SYS_ADMIN for systemctl start/stop of the UI units, and (once
+# wired) write access to /dev/uinput for the glove input plane.
+ExecStart=/usr/local/bin/ar-ble-hub
+Environment=RUST_LOG=info
+# AR_HOME_SSID = the fixed home AP SSID used to detect "at home" (mode.rs).
+# Put it in /etc/ar-ble-hub/env as: AR_HOME_SSID=YourHomeSSID
+# Without it, home detection is disabled and the arbiter relies on helmet
+# presence + hold-last. AR_BLE_NOFILTER=1 there disables the discovery filter.
+EnvironmentFile=-/etc/ar-ble-hub/env
+Restart=on-failure
+RestartSec=3
+StandardOutput=append:/var/log/ar-ble-hub.log
+StandardError=append:/var/log/ar-ble-hub.log
+
+[Install]
+WantedBy=multi-user.target

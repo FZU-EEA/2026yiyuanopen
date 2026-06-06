@@ -1,7 +1,7 @@
 //! Phase 9 — BLE provision / heartbeat side-channel (Stage 4).
 //!
 //! Scope:
-//!   * Scan for the gateway's `ARHUD-GW` LE advertisement and report
+//!   * Scan for the gateway's `qsm368_home` LE advertisement and report
 //!     the result to the UI via a `BleProvState` mpsc message.
 //!   * Acts purely as a *liveness indicator* in Stage 4 — actual
 //!     SSID/PSK push over GATT is future work.
@@ -10,7 +10,7 @@
 //!   * This module runs a single one-shot scan (default 30 s) at
 //!     startup and then exits its thread, releasing the adapter so
 //!     `ble.rs` can connect to the XR_HUD_ESP32 GATT peripheral.
-//!   * If the scan finds ARHUD-GW we hold `Found` state forever
+//!   * If the scan finds qsm368_home we hold `Found` state forever
 //!     (no periodic re-scan) so we don't fight ble.rs's connection
 //!     once the bike sensor is paired.
 
@@ -24,7 +24,7 @@ use tracing::{debug, info, warn};
 
 /// Gateway BLE advertised name — matches
 /// /opt/smart-home-backend/tools/ar-provision-bringup.sh.
-const GATEWAY_NAME: &str = "ARHUD-GW";
+const GATEWAY_NAME: &str = "qsm368_home";
 
 /// Time we'll keep the central in `discover_devices` before giving up.
 const SCAN_WINDOW: Duration = Duration::from_secs(30);

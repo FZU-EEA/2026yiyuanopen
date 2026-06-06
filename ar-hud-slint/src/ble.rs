@@ -1,6 +1,6 @@
 //! Real BLE data source — port of `BleManager.kt` from the Android XRHUD app.
 //!
-//! Connects to a BLE peripheral advertising as `XR_HUD_ESP32`, subscribes to
+//! Connects to a BLE peripheral advertising as `200helmet` (or legacy `XR_HUD_ESP32`), subscribes to
 //! the notify characteristic, falls back to periodic polling (500 ms), parses
 //! the ASCII `KEY:value;KEY:value;...\n` protocol and ships `HudData`
 //! snapshots over the same `mpsc::Sender<HudData>` that `demo.rs` uses.
@@ -28,7 +28,10 @@ use tracing::{debug, error, info, warn};
 use crate::data::{HudData, TurnDirection};
 
 // ----- Protocol constants — must match BleManager.kt -----
-const DEVICE_NAME: &str = "XR_HUD_ESP32";
+/// GAP names accepted for the bike sensor. `200helmet` is the V2 name
+/// (ar-network-spec/20-ble-helmet-protocol.md); `XR_HUD_ESP32` is the legacy
+/// firmware name, kept so old units still pair. Either one matches.
+const DEVICE_NAMES: &[&str] = &["200helmet", "XR_HUD_ESP32"];
 const SERVICE_UUID: Uuid = Uuid::from_u128(0x4fafc201_1fb5_459e_8fcc_c5c9c331914b);
 const CHAR_UUID:    Uuid = Uuid::from_u128(0xbeb5483e_36e1_4688_b7f5_ea07361b26a8);
 
@@ -90,7 +93,7 @@ async fn try_once(tx: &Sender<HudData>) -> bluer::Result<()> {
     }
 
     let address = scan_for_device(&adapter).await?;
-    info!("BLE: found {DEVICE_NAME} at {address}, connecting…");
+    info!("BLE: found bike sensor at {address}, connecting…");
 
     let device = adapter.device(address)?;
     connect_with_retry(&device).await?;
@@ -126,7 +129,7 @@ async fn wait_for_adapter(session: &Session) -> bluer::Result<Adapter> {
 
 /// Scan up to SCAN_TIMEOUT for `DEVICE_NAME`, returning its address.
 async fn scan_for_device(adapter: &Adapter) -> bluer::Result<Address> {
-    info!("BLE: scanning for {DEVICE_NAME} (timeout {:?})", SCAN_TIMEOUT);
+    info!("BLE: scanning for {DEVICE_NAMES:?} (timeout {:?})", SCAN_TIMEOUT);
     let events = adapter.discover_devices().await?;
     pin_mut!(events);
 
@@ -138,7 +141,7 @@ async fn scan_for_device(adapter: &Adapter) -> bluer::Result<Address> {
                     let name = dev.name().await.ok().flatten();
                     if let Some(n) = name.as_deref() {
                         debug!("BLE: discovered {addr} name={n}");
-                        if n == DEVICE_NAME {
+                        if DEVICE_NAMES.contains(&n) {
                             return Ok::<Address, bluer::Error>(addr);
                         }
                     }
@@ -155,7 +158,7 @@ async fn scan_for_device(adapter: &Adapter) -> bluer::Result<Address> {
         Ok(r) => r,
         Err(_) => Err(bluer::Error {
             kind: bluer::ErrorKind::NotFound,
-            message: format!("scan timeout, no {DEVICE_NAME}"),
+            message: format!("scan timeout, no {DEVICE_NAMES:?}"),
         }),
     }
 }

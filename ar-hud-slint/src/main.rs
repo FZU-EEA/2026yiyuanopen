@@ -8,6 +8,7 @@
 //! and pushes HudData into the window properties via Weak upgrade.
 
 mod ble;
+mod ble_multi;
 mod ctl_bridge;
 mod ctl_input;
 mod data;
@@ -70,8 +71,16 @@ fn main() -> anyhow::Result<()> {
     if use_demo {
         info!("HUD source: demo (synthetic V2)");
         demo::run(tx);
+    } else if std::env::var("AR_BLE_MULTI").ok().as_deref() == Some("1") {
+        // Item 1 prototype: multi-source scan-once→connect-N→subscribe-N over
+        // real hardware (helmet + gloves), logging merged frames. It does not
+        // parse into HudData yet, so keep the UI alive with the demo source.
+        // See ar-network-spec/10-ble-connection-scheme.md and src/ble_multi.rs.
+        info!("HUD source: demo + BLE MULTI-SOURCE prototype (AR_BLE_MULTI=1)");
+        demo::run(tx);
+        ble_multi::run_demo();
     } else {
-        info!("HUD source: BLE (XR_HUD_ESP32 over BlueZ)");
+        info!("HUD source: BLE (200helmet / XR_HUD_ESP32 over BlueZ)");
         ble::run(tx);
     }
 

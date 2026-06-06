@@ -44,6 +44,7 @@ pairable on
 system-alias qsm368_home
 menu advertise
 name qsm368_home
+uuids 5c8e7a00-9b21-4c3e-9a10-9d6f5b3a0000
 discoverable on
 back
 advertise on
