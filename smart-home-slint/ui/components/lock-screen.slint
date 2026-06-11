@@ -135,9 +135,11 @@ export component LockScreen inherits Rectangle {
     // A single calm "glass" recipe used by every card so the screen
     // reads as one cohesive surface family rather than 7 mismatched
     // rectangles. Kept subtle (no shadow / no blur — Mali G52 fillrate).
-    property <color> card-fill: rgba(255, 255, 255, 0.10);
-    property <color> card-stroke: rgba(255, 255, 255, 0.16);
-    property <color> hairline: rgba(255, 255, 255, 0.14);
+    // Glass recipe — bumped for a clearer, more premium frosted look
+    // (the old 0.10/0.16 read almost flat against the gradient).
+    property <color> card-fill: rgba(255, 255, 255, 0.15);
+    property <color> card-stroke: rgba(255, 255, 255, 0.26);
+    property <color> hairline: rgba(255, 255, 255, 0.20);
 
     // ============================================================
     // content-wrap — the animated slider. Holds gradient + ALL visuals.
@@ -281,7 +283,7 @@ export component LockScreen inherits Rectangle {
                         Text {
                             text: greeting;
                             font-size: 14px;
-                            font-weight: 600;
+                            font-weight: 700;
                             color: white;
                             letter-spacing: 0.6px;
                             vertical-alignment: center;
@@ -297,7 +299,7 @@ export component LockScreen inherits Rectangle {
                     height: parent.height;
                     text: clock-date + "  ·  " + weekday-label;
                     font-size: 16px;
-                    font-weight: 500;
+                    font-weight: 700;
                     color: rgba(255,255,255,0.82);
                     letter-spacing: 0.3px;
                     overflow: elide;
@@ -325,7 +327,7 @@ export component LockScreen inherits Rectangle {
                     Rectangle {
                         horizontal-stretch: 0;
                         width: 40px; height: 40px; border-radius: 13px;
-                        background: accent-warm.with-alpha(0.30);
+                        background: accent-warm.with-alpha(0.36);
                         y: (parent.height - self.height) / 2;
                         Text {
                             text: "\u{f04c}";  // auto_awesome_outlined
@@ -352,7 +354,7 @@ export component LockScreen inherits Rectangle {
                                 ? "室内 " + round(indoor-temp * 10) / 10 + "°  ·  正在加载今日信息…"
                                 : briefing-highlights;
                             font-size: 14px;
-                            font-weight: 600;
+                            font-weight: 700;
                             color: white;
                             overflow: elide;
                         }
@@ -378,7 +380,7 @@ export component LockScreen inherits Rectangle {
                     Text {
                         text: period-label;
                         font-size: 14px;
-                        font-weight: 600;
+                        font-weight: 700;
                         color: rgba(255,255,255,0.62);
                         letter-spacing: 4px;
                         horizontal-alignment: center;
@@ -391,7 +393,7 @@ export component LockScreen inherits Rectangle {
                         Text {
                             text: clock-hour;
                             font-size: 168px;
-                            font-weight: 200;
+                            font-weight: 400;
                             color: rgba(255, 255, 255, 0.98);
                             letter-spacing: -5px;
                             vertical-alignment: center;
@@ -421,7 +423,7 @@ export component LockScreen inherits Rectangle {
                         Text {
                             text: clock-minute;
                             font-size: 168px;
-                            font-weight: 200;
+                            font-weight: 400;
                             color: rgba(255, 255, 255, 0.98);
                             letter-spacing: -5px;
                             vertical-alignment: center;
@@ -457,7 +459,7 @@ export component LockScreen inherits Rectangle {
                         alignment: center;
                         Rectangle {
                             width: 38px; height: 38px; border-radius: 12px;
-                            background: accent-warm.with-alpha(0.30);
+                            background: accent-warm.with-alpha(0.36);
                             Text {
                                 text: "\u{e656}";  // thermostat
                                 font-family: "Material Icons";
@@ -481,7 +483,7 @@ export component LockScreen inherits Rectangle {
                         alignment: center;
                         Rectangle {
                             width: 38px; height: 38px; border-radius: 12px;
-                            background: accent-cool.with-alpha(0.30);
+                            background: accent-cool.with-alpha(0.36);
                             Text {
                                 text: "\u{e0ee}";  // bolt
                                 font-family: "Material Icons";
@@ -505,7 +507,7 @@ export component LockScreen inherits Rectangle {
                         alignment: center;
                         Rectangle {
                             width: 38px; height: 38px; border-radius: 12px;
-                            background: accent-cool.with-alpha(0.30);
+                            background: accent-cool.with-alpha(0.36);
                             Text {
                                 text: "\u{efba}";  // devices_other_outlined
                                 font-family: "Material Icons";
@@ -529,7 +531,7 @@ export component LockScreen inherits Rectangle {
                         alignment: center;
                         Rectangle {
                             width: 38px; height: 38px; border-radius: 12px;
-                            background: accent-warm.with-alpha(0.30);
+                            background: accent-warm.with-alpha(0.36);
                             Text {
                                 text: "\u{e0ed}";  // blur_on
                                 font-family: "Material Icons";
@@ -577,7 +579,7 @@ export component LockScreen inherits Rectangle {
                             width: 58px; height: 58px;
                             y: (parent.height - self.height) / 2;
                             border-radius: 17px;
-                            background: accent-warm.with-alpha(0.26);
+                            background: accent-warm.with-alpha(0.34);
                             Text {
                                 text: weather-icon-char;
                                 font-family: "Material Icons";
@@ -595,14 +597,14 @@ export component LockScreen inherits Rectangle {
                             Text {
                                 text: weather-condition;
                                 font-size: 14px;
-                                font-weight: 600;
+                                font-weight: 700;
                                 color: rgba(255,255,255,0.74);
                                 letter-spacing: 0.4px;
                             }
                             Text {
                                 text: weather-temp-text;
                                 font-size: 42px;
-                                font-weight: 300;
+                                font-weight: 400;
                                 color: rgba(255,255,255,0.98);
                                 letter-spacing: -1px;
                             }
@@ -626,7 +628,7 @@ export component LockScreen inherits Rectangle {
                                 }
                                 Text {
                                     text: weather-humi-text;
-                                    font-size: 13px; font-weight: 500;
+                                    font-size: 13px; font-weight: 700;
                                     color: rgba(255,255,255,0.85);
                                     vertical-alignment: center;
                                 }
@@ -643,7 +645,7 @@ export component LockScreen inherits Rectangle {
                                 }
                                 Text {
                                     text: weather-aqi-text;
-                                    font-size: 13px; font-weight: 500;
+                                    font-size: 13px; font-weight: 700;
                                     color: rgba(255,255,255,0.85);
                                     vertical-alignment: center;
                                 }
@@ -680,7 +682,7 @@ export component LockScreen inherits Rectangle {
                             Text {
                                 text: day.high-text + " / " + day.low-text;
                                 font-size: 12px;
-                                font-weight: 600;
+                                font-weight: 700;
                                 color: white;
                                 letter-spacing: 0.2px;
                                 horizontal-alignment: center;
@@ -791,7 +793,7 @@ export component LockScreen inherits Rectangle {
                     Text {
                         text: "上滑唤醒";
                         font-size: 12px;
-                        font-weight: 500;
+                        font-weight: 700;
                         color: rgba(255,255,255,0.92);
                         horizontal-alignment: center;
                         letter-spacing: 2.4px;

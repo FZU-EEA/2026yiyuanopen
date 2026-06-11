@@ -8,6 +8,12 @@ export component FavoriteTile inherits Rectangle {
     in property <string> icon;
     in property <string> value-text;
     in property <bool> is-on: false;
+    in property <int> hue: 0;
+    property <color> dev-accent:
+        hue == 1 ? Theme.warm : hue == 2 ? Theme.teal :
+        hue == 3 ? Theme.purple : hue == 4 ? Theme.green :
+        hue == 5 ? Theme.mint : hue == 6 ? Theme.rose :
+        hue == 7 ? Theme.gold : Theme.accent;
     callback clicked();
 
     min-width: 140px;
@@ -27,8 +33,8 @@ export component FavoriteTile inherits Rectangle {
         width: 100%;
         height: 100%;
         active: is-on;
-        // ON 时用 accent-soft 染色 — 仍是实色 alpha-blend，但单层
-        tint: is-on ? Theme.accent-soft : Theme.glass-card;
+        // ON 时用设备色相染底（多色）
+        tint: is-on ? dev-accent.with-alpha(0.14) : Theme.glass-card;
         animate tint {
             duration: Theme.motion-mid;
             easing: Theme.standard-ease;
@@ -40,10 +46,10 @@ export component FavoriteTile inherits Rectangle {
         spacing: 0;
 
         Rectangle {
-            width: 36px;
-            height: 36px;
-            border-radius: 10px;
-            background: is-on ? Theme.accent-soft-2 : Theme.pill-off;
+            width: 38px;
+            height: 38px;
+            border-radius: self.width / 2;     // circular, Apple Home style
+            background: is-on ? dev-accent : Theme.pill-off;   // ON = solid device hue
             animate background {
                 duration: Theme.motion-mid;
                 easing: Theme.standard-ease;
@@ -51,10 +57,10 @@ export component FavoriteTile inherits Rectangle {
             Text {
                 text: icon;
                 font-family: "Material Icons";
-                font-size: 16px;
+                font-size: 17px;
                 horizontal-alignment: center;
                 vertical-alignment: center;
-                color: is-on ? Theme.accent : Theme.text3;
+                color: is-on ? Theme.on-accent : Theme.text3;   // white icon on solid accent
                 animate color {
                     duration: Theme.motion-mid;
                     easing: Theme.standard-ease;
@@ -67,14 +73,15 @@ export component FavoriteTile inherits Rectangle {
         Text {
             text: name;
             font-size: 12.5px;
-            font-weight: 600;
+            font-weight: 700;
             color: Theme.text1;
             overflow: elide;
         }
         Text {
             text: value-text;
-            font-size: 10.5px;
-            color: is-on ? Theme.text2 : Theme.text3;
+            font-size: 11px;
+            font-weight: 700;
+            color: is-on ? dev-accent : Theme.text3;
             animate color {
                 duration: Theme.motion-mid;
                 easing: Theme.standard-ease;

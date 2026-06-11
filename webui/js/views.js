@@ -59,6 +59,20 @@ class View {
 const titleBar = (t, right) => h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
   [h('div.page-title', { text: t }), right || null]);
 
+// Page header with subtitle + right-aligned summary pills.
+// pills: [{ v, k, cls }]  cls = '' | 'accent' | 'good'
+function pageHead(title, sub, pills) {
+  return h('div.page-head', {}, [
+    h('div', {}, [h('div.page-title', { text: title }), sub ? h('div.page-sub', { text: sub }) : null]),
+    pills && pills.length ? h('div.head-pills', {}, pills.map(p =>
+      h('div.head-pill' + (p.cls ? '.' + p.cls : ''), {}, [h('b', { text: String(p.v) }), h('span.hp-k', { text: p.k })]))) : null,
+  ]);
+}
+// section title with an optional count badge
+function sectionTitle(label, count) {
+  return h('div.section-title', {}, [label, count != null ? h('span.st-count', { text: String(count) }) : null]);
+}
+
 // A titled dashboard card. `body` may be a node or an array of nodes.
 function panel(title, body) {
   return h('div.card.panel', {}, [ title ? h('div.panel-h', { text: title }) : null, body ]);
@@ -361,11 +375,17 @@ export class DevicesView extends View {
   mount(el) { this.attach(el);this.bindRender(['hello','rooms']); this.render(); }
   render() {
     const el = this.el; clear(el);
-    el.appendChild(titleBar('设备'));
+    const all = store.allDevices();
+    const on = all.filter(d => d.on).length;
+    el.appendChild(pageHead('设备', `${store.rooms.length} 个房间 · ${all.length} 台设备`, [
+      { v: on, k: '开启', cls: 'accent' },
+      { v: all.length - on, k: '关闭' },
+    ]));
     if (!store.rooms.length) { el.appendChild(h('div.empty', { text: '暂无设备' })); return; }
     store.rooms.forEach(r => {
       if (!r.devices || !r.devices.length) return;
-      el.appendChild(h('div.section-title', { text: r.name }));
+      const onN = r.devices.filter(d => d.on).length;
+      el.appendChild(sectionTitle(r.name, onN ? onN + ' 开' : null));
       const g = h('div.grid.auto');
       r.devices.forEach(d => g.appendChild(deviceTile(this, d)));
       el.appendChild(g);
@@ -383,8 +403,12 @@ export class LightsView extends View {
   render() {
     const el = this.el; clear(el);
     const status = store.lamps.status || '—';
-    el.appendChild(titleBar('灯带', h('span.chip' + (status === 'online' ? '.active' : ''), { text: 'MQTT · ' + status })));
     const lamps = store.lamps.lamps || [];
+    const onN = lamps.filter(l => l.state && l.state.power).length;
+    el.appendChild(pageHead('灯带', 'MQTT 智能灯带 · ' + (status === 'online' ? '已连接' : status), [
+      { v: lamps.length, k: '灯具' },
+      { v: onN, k: '点亮', cls: 'accent' },
+    ]));
     if (!lamps.length) { el.appendChild(h('div.empty', { text: store.lamps.status === 'online' ? '未发现灯具' : 'MQTT 未连接 / 无灯具' })); return; }
     el.appendChild(masonry(lamps.map(l => this.lampCard(l))));
   }
@@ -452,8 +476,12 @@ export class XiaomiView extends View {
   mount(el) { this.attach(el);this.bindRender(['xiaomi']); store.refreshXiaomi(); this.render(); }
   render() {
     const el = this.el; clear(el);
-    el.appendChild(titleBar('米家'));
     const devs = (store.xiaomi && store.xiaomi.devices) || [];
+    const onN = devs.filter(d => d.on).length;
+    el.appendChild(pageHead('米家', 'Xiaomi MIoT 设备', [
+      { v: devs.length, k: '设备' },
+      { v: onN, k: '开启', cls: 'accent' },
+    ]));
     if (!devs.length) { el.appendChild(h('div.empty', { text: '未发现米家设备' })); return; }
     el.appendChild(masonry(devs.map(d => this.devCard(d))));
   }
@@ -524,11 +552,45 @@ function nowPlayingCard(view, mini) {
   return card;
 }
 export class MediaView extends View {
-  mount(el) { this.attach(el);this.sub('music', () => this.rerender()); this.sub('hello', () => this.rerender()); this.render(); }
+  mount(el) { this.attach(el); this.sub('music', () => this.rerender()); this.sub('hello', () => this.rerender()); this.render(); }
   render() {
+    this.timers.forEach(clearInterval); this.timers = [];
     const el = this.el; clear(el);
-    el.appendChild(titleBar('音乐'));
-    el.appendChild(h('div.media-center', {}, [nowPlayingCard(this, false)]));
+    el.appendChild(pageHead('音乐', '正在播放'));
+    el.appendChild(h('div.media-center', {}, [this.immersive()]));
+  }
+  immersive() {
+    const np = store.nowPlaying || {};
+    const tint = argbToCss(np.coverColor) || '#3b82f6';
+    const card = h('div.np-hero', { style: { '--np': tint } });
+    card.appendChild(h('div.np-cover', { html: ic('music', 56) }));
+    card.appendChild(h('div.np-title', { text: np.title || '未在播放' }));
+    card.appendChild(h('div.np-artist', { text: (np.artist || '') + (np.album ? ' · ' + np.album : '') }));
+
+    const bar = h('div.np-prog', {}, [h('i')]);
+    const fill = bar.querySelector('i');
+    const tCur = h('span', { text: '0:00' }), tDur = h('span', { text: fmtTime(np.durationS) });
+    card.appendChild(bar);
+    card.appendChild(h('div.np-time', {}, [tCur, tDur]));
+
+    const startedAt = Date.now() / 1000;
+    const tick = () => {
+      const cur = store.nowPlaying || {};
+      const dur = cur.durationS || 1;
+      let pos = cur.positionS || 0;
+      if (cur.playing) pos = Math.min(dur, (cur.positionS || 0) + (Date.now() / 1000 - startedAt));
+      fill.style.width = Math.min(100, (pos / dur) * 100) + '%';
+      tCur.textContent = fmtTime(pos); tDur.textContent = fmtTime(dur);
+    };
+    this.every(1000, tick); tick();
+
+    const cmd = (c) => act(() => api.musicCommand(c), '操作失败');
+    card.appendChild(h('div.np-transport', {}, [
+      h('div.tbtn', { html: ic('prev', 22), onclick: () => cmd('prev') }),
+      h('div.tbtn.play', { html: ic(np.playing ? 'pause' : 'play', 26), onclick: () => cmd('toggle') }),
+      h('div.tbtn', { html: ic('next', 22), onclick: () => cmd('next') }),
+    ]));
+    return card;
   }
 }
 
@@ -602,14 +664,20 @@ export class NetworkView extends View {
   mount(el) {
     this.attach(el);
     this.wifiNets = []; this.btScanList = []; this.btPairedList = [];
-    this.sub('wifi', () => this.renderWifi());
-    this.sub('bluetooth', () => this.renderBt());
+    // re-render the whole page (header pills + panel) when status lands;
+    // scan lists live on the instance so they survive the rebuild.
+    this.sub('wifi', () => this.rerender());
+    this.sub('bluetooth', () => this.rerender());
     store.refreshWifi(); store.refreshBluetooth();
     this.render();
   }
   render() {
     const el = this.el; clear(el);
-    el.appendChild(titleBar('网络'));
+    const w = store.wifi || {}, b = store.bt || {};
+    el.appendChild(pageHead('网络', 'Wi-Fi 与蓝牙', [
+      { v: w.ssid ? '已连' : '未连', k: 'Wi-Fi', cls: w.ssid ? 'good' : '' },
+      { v: b.powered ? '开' : '关', k: '蓝牙', cls: b.powered ? 'good' : '' },
+    ]));
     this.wifiCard = h('div');
     this.btCard = h('div');
     el.appendChild(masonry([ panel('Wi-Fi', this.wifiCard), panel('蓝牙', this.btCard) ]));

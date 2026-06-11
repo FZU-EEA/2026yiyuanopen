@@ -63,7 +63,13 @@ bytes = "1"
 [target.'cfg(unix)'.dependencies]
 slint = { version = "1.8", default-features = false, features = [
   "backend-linuxkms-noseat",
-  "renderer-skia",
+  # renderer-femtovg (was renderer-skia): skia-bindings has no prebuilt
+  # aarch64-linux binary and its source build pulls Google deps via
+  # git-sync-deps, which times out from the CN build host. femtovg is
+  # pure-Rust + GLES (no clang / no external fetch), cross-compiles
+  # cleanly. Trade-off: heavier CPU path tessellation vs skia's
+  # GPU stencil-and-cover — acceptable for this theme refresh.
+  "renderer-femtovg",
 ] }
 
 # Windows dev host: no GPU OpenGL in a remote-desktop session, so use

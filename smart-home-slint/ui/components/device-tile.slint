@@ -25,6 +25,13 @@ export component DeviceTile inherits Rectangle {
     in property <string> value-label;
     in property <bool> is-on: false;
     in property <string> icon: "\u{e1ca}";
+    // Per-device-type color index → Theme color family (multi-color tiles).
+    in property <int> hue: 0;
+    property <color> dev-accent:
+        hue == 1 ? Theme.warm : hue == 2 ? Theme.teal :
+        hue == 3 ? Theme.purple : hue == 4 ? Theme.green :
+        hue == 5 ? Theme.mint : hue == 6 ? Theme.rose :
+        hue == 7 ? Theme.gold : Theme.accent;
 
     // ---- tile state ----
     // NOTE: `col` and `row` are reserved by Slint's GridLayout property
@@ -126,10 +133,10 @@ export component DeviceTile inherits Rectangle {
     // it reads as "absent slot" rather than a real surface.
     border-radius: Theme.r-md;
     background: hidden ? Theme.bg3
-        : (is-on ? Theme.accent-soft : Theme.glass-card);
-    border-width: hidden ? 1px : (is-on ? 2px : 1px);
+        : (is-on ? dev-accent.with-alpha(0.14) : Theme.glass-card);
+    border-width: hidden ? 1px : (is-on ? 1.5px : 1px);
     border-color: hidden ? Theme.glass-stroke
-        : (is-on ? Theme.stroke-active : Theme.glass-stroke);
+        : (is-on ? dev-accent.with-alpha(0.55) : Theme.glass-stroke);
     animate background, border-color, border-width {
         duration: Theme.motion-mid;
         easing: Theme.standard-ease;
@@ -142,13 +149,13 @@ export component DeviceTile inherits Rectangle {
         spacing: 6px;
         alignment: space-between;
 
-        // Icon disc
+        // Icon disc — circular (Apple Home style)
         Rectangle {
             horizontal-stretch: 0;
             width: tile-size == TileSize.Small ? 32px : 40px;
             height: self.width;
-            border-radius: self.width / 3;
-            background: is-on ? Theme.accent : Theme.bg3;
+            border-radius: self.width / 2;
+            background: is-on ? dev-accent : Theme.bg3;
             animate background {
                 duration: Theme.motion-mid;
                 easing: Theme.standard-ease;
@@ -176,7 +183,10 @@ export component DeviceTile inherits Rectangle {
             if (tile-size != TileSize.Small && value-label != "") : Text {
                 text: value-label;
                 font-size: 11px;
-                color: Theme.text3;
+                font-weight: 700;
+                // ON state: value in the device's own hue for a clear hierarchy
+                color: is-on ? dev-accent : Theme.text3;
+                animate color { duration: Theme.motion-mid; easing: Theme.standard-ease; }
                 overflow: elide;
             }
         }
@@ -219,7 +229,7 @@ export component DeviceTile inherits Rectangle {
         Text {
             text: "—";
             font-size: 16px;
-            font-weight: 800;
+            font-weight: 700;
             color: #FFFFFF;
             horizontal-alignment: center;
             vertical-alignment: center;

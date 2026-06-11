@@ -1,76 +1,80 @@
-// Design tokens — Daylight (day) ↔ Quiet Console (night).
+// Design tokens — Light (Apple HIG) ↔ Dark (Google Material 3).
 //
-// 两套配色由全局 `Theme.dark-mode: bool` 控制；改这一个属性，
-// 任何引用 Theme.* 的 .slint 自动跟着重绘整屏。
+// 配色取自真实系统规范（非凭印象）：
+//   Light  : Apple HIG / iOS —— systemGroupedBackground (#F2F2F7) 暖灰底 +
+//            secondarySystemGroupedBackground (#FFFFFF) 白卡，systemBlue
+//            (#007AFF) 强调，iOS 语义色 (orange #FF9500 / teal #5AC8FA /
+//            purple #AF52DE / green #34C759 / red #FF3B30 / mint #00C7BE)，
+//            label/secondaryLabel/tertiary 文本层级。
+//   Dark   : Google Material 3 baseline (tone-based surface) —— surface
+//            #141218 → surface-container #211F26 → -high #2B2930，
+//            on-surface #E6E0E9 / on-surface-variant #CAC4D0 / outline
+//            #938F99，Google Blue (#8AB4F8) 强调 + Material You tonal 多彩。
 //
-// Day 配色  : "Daylight" — 暖珊瑚橙 (#D97757) on 暖白 (#FAFAF7)
-// Night 配色: "Quiet Console" — 暖琥珀 (#E5A36B) on OLED 黑 (#0B0B0F)
-//
-// 两套都是原创暖色板，不复刻 iOS / Material 任何品牌色。
-//
-// 名字与原版完全一致；新增 4 个向后兼容 token
-// (accent-soft / accent-soft-2 / on-press / on-accent)。
-// Rust src/*.rs 不需要任何修改。
+// on-accent 随模式取值：Light 强调 #007AFF(中深蓝)→白字；Dark 强调
+// #8AB4F8(浅蓝)→深蓝字 (M3 on-primary 思路)，保证图标/文字在 accent 上
+// 两个模式都达 WCAG 对比。Rust src/*.rs 无需改动。
 export global Theme {
-    // ===== 主题开关 (默认夜间 — 当前部署版本) =====
+    // ===== 主题开关 (默认夜间) =====
     in-out property <bool> dark-mode: true;
 
     // ===== 背景三段 =====
-    out property <color> bg1: dark-mode ? #0B0B0F : #FAFAF7;     // 主屏底色
-    out property <color> bg2: dark-mode ? #15151B : #FFFFFF;     // 一级 surface
-    out property <color> bg3: dark-mode ? #1E1E26 : #F1EFEA;     // 二级 / pressed-active
+    // Light: iOS grouped-bg / 白卡 / systemGray5 pressed
+    // Dark : M3 surface / surface-container / surface-container-high
+    out property <color> bg1: dark-mode ? #141218 : #F2F2F7;     // 主屏底色
+    out property <color> bg2: dark-mode ? #211F26 : #FFFFFF;     // 一级 surface
+    out property <color> bg3: dark-mode ? #2B2930 : #E5E5EA;     // 二级 / pressed-active
 
     // ===== Surface / "Glass" tokens =====
-    out property <color> glass-card:        dark-mode ? #15151B : #FFFFFF;
-    out property <color> glass-card-strong: dark-mode ? #1E1E26 : #FFFFFF;
-    out property <color> glass-card-soft:   dark-mode ? #11111660 : #FFFFFFB0;
-    out property <color> glass-stroke:      dark-mode ? #26262E : #E8E5DE;
-    out property <color> glass-stroke-hi:   dark-mode ? #353540 : #D8D4CB;
-    out property <color> stroke-active:     dark-mode ? #E5A36B : #D97757;   // = accent
+    out property <color> glass-card:        dark-mode ? #211F26 : #FFFFFF;
+    out property <color> glass-card-strong: dark-mode ? #2B2930 : #FFFFFF;
+    out property <color> glass-card-soft:   dark-mode ? #211F26B0 : #FFFFFFB0;
+    out property <color> glass-stroke:      dark-mode ? #38353F : #E5E5EA;
+    out property <color> glass-stroke-hi:   dark-mode ? #49454F : #D1D1D6;   // M3 outline-variant / iOS systemGray4
+    out property <color> stroke-active:     dark-mode ? #8AB4F8 : #007AFF;   // = accent
 
     // ===== Shadow tokens =====
-    out property <color> card-shadow:        dark-mode ? #00000066 : #00000014;
+    out property <color> card-shadow:        dark-mode ? #00000066 : #00000018;
     out property <color> card-shadow-strong: dark-mode ? #00000099 : #00000026;
 
     // ===== Pills / 分隔 =====
-    out property <color> pill-off:  dark-mode ? #1E1E26 : #F0EDE6;
-    out property <color> separator: dark-mode ? #26262E : #ECE8E0;
+    out property <color> pill-off:  dark-mode ? #2B2930 : #E9E9EF;
+    out property <color> separator: dark-mode ? #36343B : #E0E0E5;   // M3 surface-container-highest / iOS separator
 
     // ===== 文本层级 =====
-    // Day:   warm dark grays on warm white  — 暖偏的高对比
-    // Night: warm whites on near-OLED black — 暖偏的低对比 + 无过曝
-    out property <color> text1: dark-mode ? #EDEDE8 : #1A1817;
-    out property <color> text2: dark-mode ? #B8B8B0 : #4A4744;
-    out property <color> text3: dark-mode ? #7A7A82 : #82807C;
-    out property <color> text4: dark-mode ? #545460 : #B5B2AC;
+    // Light: iOS label / secondaryLabel / systemGray / systemGray3
+    // Dark : M3 on-surface / on-surface-variant / outline / dim
+    out property <color> text1: dark-mode ? #E6E0E9 : #1C1C1E;
+    out property <color> text2: dark-mode ? #CAC4D0 : #6C6C70;
+    out property <color> text3: dark-mode ? #938F99 : #8E8E93;
+    out property <color> text4: dark-mode ? #6E6A75 : #C7C7CC;
 
     // ===== 重点色 =====
-    // 两个模式都是暖色板；同一 oklch 色相环上的相近色（accent + warm + gold
-    // 同族暖系，teal + purple + mint 冷系），保证主题切换时心理颜色一致
-    out property <color> accent: dark-mode ? #E5A36B : #D97757;   // 主色 (amber / coral)
-    out property <color> warm:   dark-mode ? #D9885F : #E89A56;
-    out property <color> teal:   dark-mode ? #6BA9C5 : #3F8B8B;
-    out property <color> purple: dark-mode ? #9B7BC4 : #7B6BBF;
-    out property <color> green:  dark-mode ? #6BAB78 : #4A9B5C;   // armed / ok
-    out property <color> rose:   dark-mode ? #C56B6B : #C04848;   // alert
-    out property <color> gold:   dark-mode ? #C9A36B : #B8924A;
-    out property <color> mint:   dark-mode ? #7BC2A1 : #6FB294;
+    // Light = iOS 系统语义色 (亮色变体)；Dark = Google / Material You tonal。
+    out property <color> accent: dark-mode ? #8AB4F8 : #007AFF;   // Google Blue / systemBlue
+    out property <color> warm:   dark-mode ? #FCC934 : #FF9500;   // Google Yellow / systemOrange
+    out property <color> teal:   dark-mode ? #78D9EC : #5AC8FA;   // Google Cyan / systemTeal
+    out property <color> purple: dark-mode ? #D0BCFF : #AF52DE;   // M3 primary 紫 / systemPurple
+    out property <color> green:  dark-mode ? #81C995 : #34C759;   // Google Green / systemGreen (armed/ok)
+    out property <color> rose:   dark-mode ? #F2B8B5 : #FF3B30;   // M3 error / systemRed (alert)
+    out property <color> gold:   dark-mode ? #FDD663 : #FF9F0A;
+    out property <color> mint:   dark-mode ? #6DD58C : #00C7BE;   // Google Green / systemMint
 
     // ===== Helper tokens (两个模式都有) =====
-    // ON 状态软填充 — 替代散落的 .with-alpha(0.x)，shader 算得更少
-    out property <color> accent-soft:    dark-mode ? #E5A36B26 : #D9775714;   // accent @ ~8-15%
-    out property <color> accent-soft-2:  dark-mode ? #E5A36B40 : #D9775726;   // accent @ ~15-25%
+    // ON 状态软填充 — 暗色透明度更高 (深底上需更明显)
+    out property <color> accent-soft:    dark-mode ? #8AB4F829 : #007AFF14;   // accent @ ~8-16%
+    out property <color> accent-soft-2:  dark-mode ? #8AB4F840 : #007AFF29;   // accent @ ~16-25%
     // 通用按下蒙层
     out property <color> on-press:       dark-mode ? #FFFFFF14 : #00000008;
-    // 坐在 accent 实色上的文字/图标颜色 — 两个模式都用白
-    // (#D97757 和 #E5A36B 都是中等明度，白字在两者上都足够对比)
-    out property <color> on-accent: #FFFFFF;
+    // 坐在 accent 实色上的文字/图标颜色：
+    //   Light accent #007AFF → 白字 ；Dark accent #8AB4F8 → 深蓝字 (M3 on-primary)
+    out property <color> on-accent: dark-mode ? #0A2E4D : #FFFFFF;
 
-    // ===== 圆角 (主题无关) =====
-    out property <length> r-sm: 12px;
-    out property <length> r-md: 18px;
-    out property <length> r-lg: 24px;
-    out property <length> r-xl: 28px;
+    // ===== 圆角 (主题无关) — 加大到 Apple Home / Material 3 现代圆润度 =====
+    out property <length> r-sm: 14px;
+    out property <length> r-md: 22px;
+    out property <length> r-lg: 28px;
+    out property <length> r-xl: 32px;
     out property <length> r-pill: 999px;
 
     // ===== 间距 (主题无关) =====
@@ -82,17 +86,13 @@ export global Theme {
     out property <length> sp-6: 24px;
 
     // ===== Motion (两个模式同步) =====
-    // 64Hz 面板：15.6 ms/frame。这套时长在 day + night 都跑过且觉得舒服。
-    //   • motion-fast 140 ms ≈ 9 帧   — 颜色 / 高亮 / 小图标
-    //   • motion-mid  220 ms ≈ 14 帧  — 主属性变化
-    //   • motion-slow 320 ms ≈ 20 帧  — 大尺寸过渡
     out property <duration> motion-fast: 140ms;
     out property <duration> motion-mid:  220ms;
     out property <duration> motion-slow: 320ms;
     out property <duration> press-duration: 200ms;
     out property <duration> tab-fade-duration: 200ms;
 
-    // Material standard easing — 均匀 per-frame delta，避免 snappy plateau
+    // Material standard easing — 均匀 per-frame delta
     out property <easing> standard-ease: cubic-bezier(0.2, 0, 0.2, 1);
 
     // ===== Font (主题无关) =====

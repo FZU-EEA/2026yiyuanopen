@@ -169,7 +169,7 @@ export component NotificationBanner inherits Rectangle {
                 Text {
                     text: title;
                     font-size: expanded ? 20px : 15px;
-                    font-weight: 800;
+                    font-weight: 700;
                     color: Theme.dark-mode ? #FFFFFF : Theme.text1;
                     animate color, font-size {
                         duration: Theme.motion-mid;
@@ -193,7 +193,7 @@ export component NotificationBanner inherits Rectangle {
                 if (expanded) : Text {
                     text: "↑ 上滑或 ← → 侧滑关闭  ·  点击折叠";
                     font-size: 10px;
-                    font-weight: 500;
+                    font-weight: 700;
                     color: Theme.dark-mode ? #6F6F75 : Theme.text4;
                     horizontal-alignment: left;
                 }

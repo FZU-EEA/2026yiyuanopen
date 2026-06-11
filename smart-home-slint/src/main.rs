@@ -44,6 +44,23 @@ fn glyph(c: char) -> SharedString {
     SharedString::from(c.encode_utf8(&mut buf) as &str)
 }
 
+/// Device-type → color hue index (0-7), mapped to Theme color family in
+/// the .slint side (device-tile / favorite-tile `dev-accent`). Gives each
+/// device family its own color so the home grid reads as multi-color
+/// rather than a single accent. 0=accent 1=warm 2=teal 3=purple 4=green
+/// 5=mint 6=rose 7=gold.
+fn dev_hue(ty: &str) -> i32 {
+    match ty {
+        "light" | "lamp" => 1,                       // warm (amber)
+        "ac" | "aircon" | "fan" => 2,                // teal (cool)
+        "curtain" | "blind" | "robot" => 3,          // purple
+        "lock" | "door" | "sensor" => 4,             // green
+        "humi" | "humidifier" | "water" => 5,        // mint
+        "heater" | "kettle" => 6,                    // rose (warm/hot)
+        _ => 0,                                       // tv/speaker/plug/camera → accent blue
+    }
+}
+
 /// Material Icon glyph char for a device type + id. Mirrors Flutter
 /// _DeviceIcon._iconFor (main.dart ~line 1802). Special-cased ids
 /// (kettle/heater/pendant) fall back to the generic lightbulb.
@@ -306,6 +323,7 @@ fn update_current_room_ui(ui: &AppWindow, s: &State, active_id: &str) {
                 value: d.value as f32,
                 unit: SharedString::from(d.unit.as_str()),
                 value_label: SharedString::from(dev_value_label(d)),
+                hue: dev_hue(&d.r#type),
             })
             .collect();
         ui.set_current_devices(ModelRc::new(VecModel::from(devs)));
@@ -335,6 +353,7 @@ fn apply_state(
                     value: d.value as f32,
                     unit: SharedString::from(d.unit.as_str()),
                     value_label: SharedString::from(dev_value_label(d)),
+                    hue: dev_hue(&d.r#type),
                 })
                 .collect();
             RoomData {
@@ -405,6 +424,7 @@ fn apply_state(
                     "关闭".into()
                 }),
                 is_on: d.on,
+                hue: dev_hue(&d.r#type),
             })
         })
         .collect();
