@@ -1,4 +1,8 @@
 app/build/
 .gradle/
 *.hprof
-.omc/
+.omc/# cloud-service reference dumps — contain live API keys, never commit
+voice_ref/
+xiaozhi_ref/
+# webui local backend reference (pulled from board ad-hoc)
+webui/_backend_ref/
