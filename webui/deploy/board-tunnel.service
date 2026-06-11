@@ -1,0 +1,31 @@
+# Persistent reverse SSH tunnel: board -> cloud.
+# Install on the BOARD (192.168.3.200) as /etc/systemd/system/board-tunnel.service
+#
+#   systemctl daemon-reload
+#   systemctl enable --now board-tunnel.service
+#
+# The board has `ssh` but not `autossh`, so we lean on systemd's
+# Restart=always plus ssh keepalives (ServerAliveInterval) to recover
+# from drops. ExitOnForwardFailure makes ssh die (and systemd restart)
+# if the remote port bind fails, instead of silently running half-open.
+[Unit]
+Description=Reverse SSH tunnel to cloud (smart-home WebUI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ssh -NT \
+  -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+  -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=accept-new \
+  -o UserKnownHostsFile=/root/.ssh/known_hosts_tunnel \
+  -i /root/.ssh/tunnel_key \
+  -R 127.0.0.1:18765:127.0.0.1:8765 \
+  -R 127.0.0.1:18090:127.0.0.1:8090 \
+  shtunnel@114.66.31.212
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=0
+
+[Install]
+WantedBy=multi-user.target
