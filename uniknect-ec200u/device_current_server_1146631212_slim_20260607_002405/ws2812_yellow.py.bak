@@ -1,0 +1,160 @@
+# -*- coding: UTF-8 -*-
+# WS2812B yellow light test for UniKnect STM32F413ZH.
+# Left strip is the previously verified PG8/G8 data line.
+# Fill RIGHT_DATA_PIN_NAMES after confirming the right strip data GPIO.
+
+import time
+import machine
+from machine import Pin
+
+
+LEFT_DATA_PIN_NAMES = ("G8", "PG8")
+RIGHT_DATA_PIN_NAMES = ()
+
+LEFT_LED_COUNT = 8
+RIGHT_LED_COUNT = 8
+
+BRIGHTNESS = 32  # 0..255. Keep low first to limit current.
+YELLOW_RGB = (255, 180, 0)
+
+# machine.bitstream timing tuple in ns: T0H, T0L, T1H, T1L.
+WS2812B_TIMING_NS = (400, 850, 800, 450)
+
+
+def log(*args):
+    print("[WS2812-YELLOW]", " ".join([str(arg) for arg in args]))
+
+
+def sleep_ms(ms):
+    if hasattr(time, "sleep_ms"):
+        time.sleep_ms(ms)
+    else:
+        time.sleep(ms / 1000.0)
+
+
+def dim(value):
+    return (value * BRIGHTNESS) // 255
+
+
+def dim_rgb(rgb):
+    red, green, blue = rgb
+    return (dim(red), dim(green), dim(blue))
+
+
+def to_grb_bytes(colors):
+    data = bytearray()
+    for red, green, blue in colors:
+        red, green, blue = dim_rgb((red, green, blue))
+        data.append(green)
+        data.append(red)
+        data.append(blue)
+    return data
+
+
+def make_pin(label, pin_names):
+    if not pin_names:
+        log(label, "pin not configured")
+        return None
+
+    last_error = None
+    for name in pin_names:
+        try:
+            pin = Pin(name, Pin.OUT, Pin.PULL_NONE, value=0)
+            log(label, "using pin", name)
+            return pin
+        except Exception as exc:
+            last_error = exc
+            log(label, "pin init failed", name, exc)
+
+    raise RuntimeError("{} cannot init pins {}: {}".format(label, pin_names, last_error))
+
+
+def make_neopixel_writer(label, pin, count):
+    try:
+        import neopixel
+    except Exception as exc:
+        log(label, "neopixel unavailable:", exc)
+        return None
+
+    try:
+        strip = neopixel.NeoPixel(pin, count)
+    except Exception as exc:
+        log(label, "neopixel init failed:", exc)
+        return None
+
+    def write(colors):
+        for index in range(count):
+            strip[index] = dim_rgb(colors[index])
+        strip.write()
+
+    log(label, "driver=neopixel")
+    return write
+
+
+def make_bitstream_writer(label, pin, count):
+    if not hasattr(machine, "bitstream"):
+        log(label, "machine.bitstream unavailable")
+        return None
+
+    def write(colors):
+        machine.bitstream(pin, 0, WS2812B_TIMING_NS, to_grb_bytes(colors))
+
+    try:
+        write([(0, 0, 0)] * count)
+    except Exception as exc:
+        log(label, "machine.bitstream init/test failed:", exc)
+        return None
+
+    log(label, "driver=machine.bitstream")
+    return write
+
+
+def make_writer(label, pin, count):
+    writer = make_neopixel_writer(label, pin, count)
+    if writer:
+        return writer
+
+    writer = make_bitstream_writer(label, pin, count)
+    if writer:
+        return writer
+
+    raise RuntimeError(
+        "{} has no WS2812B driver; firmware needs neopixel or machine.bitstream".format(label)
+    )
+
+
+def fill(count, color):
+    return [color] * count
+
+
+def init_strip(label, pin_names, count):
+    pin = make_pin(label, pin_names)
+    if pin is None:
+        return None
+    writer = make_writer(label, pin, count)
+    return (label, writer, count)
+
+
+def run():
+    strips = []
+
+    left = init_strip("left", LEFT_DATA_PIN_NAMES, LEFT_LED_COUNT)
+    if left:
+        strips.append(left)
+
+    right = init_strip("right", RIGHT_DATA_PIN_NAMES, RIGHT_LED_COUNT)
+    if right:
+        strips.append(right)
+
+    if not strips:
+        raise RuntimeError("no WS2812 strips configured")
+
+    log("yellow rgb={} brightness={}".format(YELLOW_RGB, BRIGHTNESS))
+    while True:
+        for label, writer, count in strips:
+            writer(fill(count, YELLOW_RGB))
+            log(label, "yellow on count={}".format(count))
+        sleep_ms(2000)
+
+
+run()
