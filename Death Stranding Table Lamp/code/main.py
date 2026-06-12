@@ -19,6 +19,12 @@ LED_ORDER = "GRB"                      # standard WS2812(B) byte order
 
 MQTT_BROKER = "192.168.3.193"          # WSL2 Mosquitto broker on the LAN
 MQTT_PORT = 1883
+MQTT_SOCK_TIMEOUT = 5                   # s — bound the MQTT connect/IO so an
+                                       # unreachable broker can't wedge the main
+                                       # loop in a blocking C call (that wedge is
+                                       # what stops Ctrl-C landing → "serial
+                                       # locked out on power-up").
+WDT_TIMEOUT_MS = 20000                  # hardware watchdog window (auto-reboot)
 
 # Default Wi-Fi network. Used when no wifi.json has been provisioned
 # over BLE, so the lamp joins the network straight after flashing.
@@ -397,16 +403,46 @@ def setup_ble():
     print("BLE advertising:", DEVICE_NAME)
 
 # ============= MQTT =============
+def _tcp_reachable(host, port, tout):
+    """Bounded TCP probe. The stock umqtt.simple has no socket_timeout, so its
+    connect() can block ~25 s on an unreachable broker — longer than the WDT
+    window, which would turn 'broker down' into a reboot loop. Probing with our
+    own socket (settimeout) first means the blocking connect only ever runs
+    against a host that is already answering."""
+    import socket
+    try:
+        ai = socket.getaddrinfo(host, port)[0][-1]
+    except OSError:
+        return False
+    s = socket.socket()
+    s.settimeout(tout)
+    try:
+        s.connect(ai)
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
 def setup_mqtt():
     global mqtt_client
     from umqtt.simple import MQTTClient
+    if not _tcp_reachable(MQTT_BROKER, MQTT_PORT, MQTT_SOCK_TIMEOUT):
+        raise OSError("broker %s:%d unreachable (tcp probe)" % (MQTT_BROKER, MQTT_PORT))
     def cb(_topic, msg):
         try:
             handle_cmd(json.loads(msg), "mqtt")
         except Exception as e:
             print("mqtt parse:", e)
-    cli = MQTTClient(client_id=DEVICE_NAME, server=MQTT_BROKER,
-                     port=MQTT_PORT, keepalive=60)
+    try:
+        cli = MQTTClient(client_id=DEVICE_NAME, server=MQTT_BROKER,
+                         port=MQTT_PORT, keepalive=60,
+                         socket_timeout=MQTT_SOCK_TIMEOUT)
+    except TypeError:
+        # Older umqtt.simple without socket_timeout: connect may block until
+        # the OS TCP timeout, but the early WDT still backstops a long wedge.
+        cli = MQTTClient(client_id=DEVICE_NAME, server=MQTT_BROKER,
+                         port=MQTT_PORT, keepalive=60)
     cli.set_callback(cb)
     cli.set_last_will(TOPIC_STATE.encode(),
                       json.dumps({"online": False, "name": DEVICE_NAME}).encode(),
@@ -460,23 +496,25 @@ def boot_button_held():
     return held > 15
 
 def main():
+    # Hardware watchdog FIRST — armed before BLE/network setup so a wedge
+    # anywhere downstream auto-reboots within WDT_TIMEOUT_MS and frees the
+    # serial/REPL, instead of locking the board out ("can't get in on
+    # power-up"). The blocking MQTT connect is now bounded (socket_timeout),
+    # so the window leaves ample margin for every normal step. Guarded so the
+    # firmware still runs on a build without machine.WDT.
+    # NOTE: on ESP32 a WDT cannot be stopped once armed — every path below
+    # must stay either fast or watchdog-fed.
+    try:
+        wdt = machine.WDT(timeout=WDT_TIMEOUT_MS)
+    except Exception as e:
+        wdt = None
+        print("WDT unavailable:", e)
+
     if boot_button_held():
         print("BOOT held → clearing Wi-Fi")
         clear_wifi()
 
     setup_ble()
-
-    # Hardware watchdog: if the main loop ever wedges (e.g. a network
-    # stack deadlock) and stops feeding it, the chip auto-reboots after
-    # ~30 s instead of hanging forever and needing a manual reset. 30 s
-    # leaves ample margin for the slowest normal step (a blocking MQTT
-    # connect). Guarded so the firmware still runs if a given
-    # MicroPython build lacks machine.WDT.
-    try:
-        wdt = machine.WDT(timeout=30000)
-    except Exception as e:
-        wdt = None
-        print("WDT unavailable:", e)
 
     last_mqtt = 0
     last_frame = 0
@@ -492,6 +530,8 @@ def main():
         if lamp["wifi"] and not lamp["mqtt"]:
             if time.ticks_diff(now, last_mqtt) > MQTT_RETRY * 1000:
                 last_mqtt = now
+                if wdt:
+                    wdt.feed()  # full WDT budget for probe (5s) + connect
                 try:
                     setup_mqtt()
                 except Exception as e:
