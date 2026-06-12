@@ -2,7 +2,7 @@
 
 **Audience**: Embedded engineer building the new control-glove firmware (ESP32-S3 or equivalent).
 **Consumer**: AR HMD on Radxa A7Z — a single BLE central (`ar-ble-hub`) that connects to **both** gloves at once. See `10-ble-connection-scheme.md` for how the gloves fit into the wider connection scheme.
-**Status**: v1 (greenfield — the gloves do **not** yet exist in the repo; the old `esp_gloves/` tree is unrelated legacy and is **not** the reference).
+**Status**: v1 (greenfield — the gloves do **not** yet exist in the repo; the old `a7z_ar/esp_gloves/` tree is unrelated legacy and is **not** the reference).
 **Implementation**: the chosen glove MCU is the **Quectel FCM360W** — see [`22-glove-fcm360w-implementation.md`](22-glove-fcm360w-implementation.md) for the sensor-acquisition + CLI-BLE transport implementation and its deviations from this spec (fixed 16-bit UUIDs, no membership UUID in ADV, hex-ASCII payload wrapper, raw-IMU always on).
 
 ---

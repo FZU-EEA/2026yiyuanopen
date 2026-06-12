@@ -1,7 +1,7 @@
 # AR HMD BLE Multi-Device Connection Scheme v2
 
 **Board**: Radxa A7Z (Cubie A7Z), sole BLE central.
-**Status**: design — supersedes the mode-exclusive single-source model in `docs/CHANGELOG-2026-05-31.md` Phase C.
+**Status**: design — supersedes the mode-exclusive single-source model in `a7z_ar/docs/CHANGELOG-2026-05-31.md` Phase C.
 **Validated hardware**: A7Z USB BT = **AICSemi AIC8800D80, BT 5.4**. On-device HCI probe (`AR_linux_a7z/tools/bt_capacity_probe.py`) reports **14 LE ACL buffers + 14-slot LE white list**, dual-role, concurrent scan+connect states → provisioned for **~14 simultaneous LE links**. Our worst case here is 3 (1 helmet + 2 gloves), with headroom to spare.
 
 ---

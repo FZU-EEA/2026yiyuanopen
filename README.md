@@ -2,23 +2,25 @@
 
 2026 年度项目仓库，涵盖 **XR HUD 导航眼镜**、**60GHz 毫米波 BSD 盲区检测**、**ESP32 智能手套**、**RK3568 智能家居中控** 四大子系统。所有子系统通过 BLE 互联，形成完整的嵌入式 IoT 解决方案。
 
+> **2026-06 重组**：Radxa A7Z（AR 眼镜端）的全部项目——板侧服务、协议/设计规范、手套固件、部署工具及淘汰方案归档——已整合到 [`a7z_ar/`](./a7z_ar/README.md)。网关侧（QSM368ZP）项目仍在根目录。本 README 其余部分写于重组前，描述的是各子系统的初代（Android/pygame 时代）实现。
+
 ---
 
 ## 项目总览
 
 | 子系统 | 目录 | 硬件平台 | 技术栈 |
 |--------|------|----------|--------|
-| XR HUD 导航眼镜 | `HUD/XRHUD` | ESP32-S3 + Android | Kotlin / Jetpack / MicroPython / BLE |
-| BSD 盲区检测 | `BSD/` + `BsdApp/` | ESP32-S3 + 60GHz 雷达 | MicroPython / Kotlin Compose / AT6010 HCI |
-| 智能手套 | `esp_gloves/` | XIAO ESP32-S3 | MicroPython / MPU6050 / WS2812 / BLE |
+| XR HUD 导航眼镜 | `a7z_ar/_archive/AR_hud/HUD/XRHUD` | ESP32-S3 + Android | Kotlin / Jetpack / MicroPython / BLE |
+| BSD 盲区检测 | `a7z_ar/_archive/AR_hud/BSD/` + `a7z_ar/_archive/AR_hud/BsdApp/` | ESP32-S3 + 60GHz 雷达 | MicroPython / Kotlin Compose / AT6010 HCI |
+| 智能手套 | `a7z_ar/esp_gloves/` | XIAO ESP32-S3 | MicroPython / MPU6050 / WS2812 / BLE |
 | 智能家居中控 | `smart-home-ui/` + `touch-driver/` + `ubuntu-port/` | QSM368ZP-WF (RK3568) | Python / pygame / C / KMSDRM |
-| 3D 打印模型 | 根目录 `*.stl` / `*.3mf` | - | SolidWorks / 3MF |
+| 3D 打印模型 | `3D_print_models/`（AR 眼镜件在 `a7z_ar/3D_print_models/`） | - | SolidWorks / 3MF |
 
 ---
 
 ## 1. XR HUD 导航眼镜
 
-**目录**: `HUD/XRHUD`
+**目录**: `a7z_ar/_archive/AR_hud/HUD/XRHUD`
 
 基于 AR 眼镜的骑行/驾驶 HUD 系统，ESP32 通过 BLE 向 Android App 发送导航数据，App 在摄像头预览上叠加透明 HUD 信息层。
 
@@ -50,7 +52,7 @@ HR:72;SPD:35;DEST:公司;TIME:00:15;DIST:3.2km;LOC:中山路;TURN:L;TDIST:200m;L
 
 ## 2. BSD 盲区检测系统
 
-**目录**: `BSD/` (固件 + 上位机) + `BsdApp/` (Android App)
+**目录**: `a7z_ar/_archive/AR_hud/BSD/` (固件 + 上位机) + `a7z_ar/_archive/AR_hud/BsdApp/` (Android App)
 
 基于 MS60-3015 60GHz 毫米波雷达模组 (AT6010 SoC) 的汽车盲区检测系统。ESP32-S3 解析雷达 HCI 协议后通过 BLE 和串口同时上报目标信息。
 
@@ -102,7 +104,7 @@ BSD payload: u16 obj_num + u16 reserved + [s8 range, s8 angle, s8 velo, u8 id] �
 
 ## 3. ESP32 智能手套
 
-**目录**: `esp_gloves/`
+**目录**: `a7z_ar/esp_gloves/`
 
 基于 XIAO ESP32-S3 的可穿戴智能手套，集成 MPU6050 惯性传感器、压敏电阻、WS2812 灯条和振动马达。
 
@@ -192,14 +194,14 @@ sudo cp libfastrotate.so /usr/lib/aarch64-linux-gnu/
 
 ## 5. 3D 打印模型
 
-| 文件 | 说明 |
-|------|------|
-| `ar眼镜框架.3mf` | AR 眼镜结构框架 |
-| `连接适配器kit.3mf` / `v2.3mf` | 连接适配器套件 (含 v2 迭代) |
-| `EDF_Rotor.stl` | EDF 涵道风扇转子 |
-| `Wide_Chord_Fan_Blade.stl` | 宽弦风扇叶片 |
-| `Gyroid_Laptop_Stand_Part.stl` | Gyroid 结构笔记本支架 |
-| `0506-bbglasses-all-asm_asm.stp` | 眼镜完整装配体 (STEP) |
+| 文件 | 位置 | 说明 |
+|------|------|------|
+| `ar眼镜框架.3mf` | `a7z_ar/3D_print_models/` | AR 眼镜结构框架 |
+| `连接适配器kit.3mf` / `v2.3mf` | `a7z_ar/3D_print_models/` | 连接适配器套件 (含 v2 迭代) |
+| `0506-bbglasses-all-asm_asm.stp` | `a7z_ar/3D_print_models/` | 眼镜完整装配体 (STEP) |
+| `EDF_Rotor.stl` | `3D_print_models/` | EDF 涵道风扇转子 |
+| `Wide_Chord_Fan_Blade.stl` | `3D_print_models/` | 宽弦风扇叶片 |
+| `Gyroid_Laptop_Stand_Part.stl` | `3D_print_models/` | Gyroid 结构笔记本支架 |
 
 ---
 
@@ -207,19 +209,19 @@ sudo cp libfastrotate.so /usr/lib/aarch64-linux-gnu/
 
 ```
 .
-├── HUD/XRHUD/                  # XR HUD Android App + ESP32 固件
+├── a7z_ar/_archive/AR_hud/HUD/XRHUD/                  # XR HUD Android App + ESP32 固件
 │   ├── app/src/main/java/      #   Kotlin: MainActivity, HudView, BleManager, HudData
 │   ├── esp32_hud_sender/       #   ESP32 MicroPython BLE 数据发送
 │   └── tools/                  #   地图瓦片下载工具
-├── BSD/                        # 60GHz BSD 盲区检测
+├── a7z_ar/_archive/AR_hud/BSD/                        # 60GHz BSD 盲区检测
 │   ├── bsd_ble.py              #   ESP32 BLE + 雷达解析
 │   ├── bsd_bridge.py           #   ESP32 串口桥接
 │   ├── bsd_radar.py            #   雷达 UART 驱动
 │   ├── bsd_monitor.py          #   PC 图形化监控
 │   └── MS60-3015S80M4-BSD/     #   雷达模组资料/工具/文档
-├── BsdApp/                     # BSD Android App (Jetpack Compose)
+├── a7z_ar/_archive/AR_hud/BsdApp/                     # BSD Android App (Jetpack Compose)
 │   └── app/src/main/java/      #   Kotlin: RadarScreen, BleManager, RadarCanvas
-├── esp_gloves/                 # ESP32 智能手套
+├── a7z_ar/esp_gloves/                 # ESP32 智能手套
 │   ├── glove_main.py           #   三模式主程序 (冲击/按压/Yaw)
 │   ├── ble_server.py           #   BLE Server + 波浪动效
 │   ├── ble_client.py           #   BLE Client
@@ -234,8 +236,8 @@ sudo cp libfastrotate.so /usr/lib/aarch64-linux-gnu/
 │   └── gt911-touch.service     #   systemd 服务
 ├── ubuntu-port/                # Ubuntu 22.04 移植配置
 │   └── rtk-bt.service          #   RTL8821CS 蓝牙初始化
-├── AR_hud/                     # Android Studio 中文语言包资料
-├── *.stl / *.3mf / *.stp      # 3D 打印模型文件
+├── a7z_ar/                     # A7Z（AR 眼镜端）项目集，见 a7z_ar/README.md
+├── 3D_print_models/            # 3D 打印模型（非 AR 眼镜部分）
 └── README.md
 ```
 

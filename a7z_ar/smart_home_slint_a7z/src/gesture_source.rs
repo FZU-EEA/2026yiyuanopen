@@ -16,7 +16,7 @@ use std::thread;
 use std::time::Duration;
 
 /// Unified gesture vocabulary. Mirrors §7.1 of
-/// docs/a7z-ui-redesign-steam-bigpic.md, plus the Phase G
+/// a7z_ar/docs/a7z-ui-redesign-steam-bigpic.md, plus the Phase G
 /// `Summon` event added for Option C (ambient ↔ conjured).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gesture {

@@ -69,7 +69,7 @@ Client → server over `POST /api/ar/control`:
 
 **Closed loop**: `POST /api/ar/control` → backend mutates store → broadcast →
 `device_update` echoes back over WS in < 1 s → UI re-renders. Verified in the
-2026-05-31 integration sprint (`docs/CHANGELOG-2026-05-31.md`).
+2026-05-31 integration sprint (`a7z_ar/docs/CHANGELOG-2026-05-31.md`).
 
 ---
 

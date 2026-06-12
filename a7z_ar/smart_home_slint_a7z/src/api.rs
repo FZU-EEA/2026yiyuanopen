@@ -22,7 +22,7 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::models::{BleStatus, State};
 
 /// Dynamic-protocol frame variants. Phase 10 spec at
-/// docs/dynamic-device-protocol.md §1. Subset — fields we route into
+/// a7z_ar/docs/dynamic-device-protocol.md §1. Subset — fields we route into
 /// v2_nav. `device_update` is the Phase 9 legacy emit; consumers
 /// dedupe by id per §4 (prefer device_changed in the same tick).
 #[derive(Debug, Clone)]
