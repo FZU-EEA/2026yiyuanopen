@@ -1,51 +1,15 @@
-# Smart Home — Slint port
+# new — 集成冲刺期间的临时工作副本（已冻结）
 
-Rust + Slint rewrite of the QSM368ZP Flutter smart-home UI, targeting
-60 fps on RK3568 Mali G52.
+> **这不是正式项目。** 2026-05-28 前后从 `smart-home-slint/` 派生的 scratch 副本，
+> 用于 "AR HMD ↔ qsm368 网关" 集成冲刺的 phase 0/A/B/C 实验
+> （见 `a7z_ar/docs/CHANGELOG-2026-05-31.md`），此后未再维护。
 
-## Why
+与正式代码的关系：
 
-The Flutter version was CPU-bound on the Mali G52 + A55 combo (Skia
-command generation on a weak CPU, multiple tree traversals per frame,
-Dart GC pauses).  Slint compiles the declarative UI to fine-grained
-reactive bindings and a flat scene graph — the same hardware that
-couldn't sustain 60 fps in Flutter comfortably does so in Slint.
+- 网关本机 UI 的正式代码：[`smart-home-slint/`](../smart-home-slint/)
+- A7Z 客户端的正式代码：[`a7z_ar/smart_home_slint_a7z/`](../a7z_ar/smart_home_slint_a7z/)
+  （在本副本的基础上继续演进，新增 `gesture_source.rs`、`v2_nav.rs` 等）
 
-The backend (Pi5 FastAPI at `http://192.168.6.187:8765`) is reused
-unchanged; this is a pure client rewrite.
-
-## Layout
-
-```
-src/
-  main.rs       # entry, event loop, state bridge
-  api.rs        # HTTP + WebSocket client
-  models.rs     # serde structs mirroring /api/state JSON
-ui/
-  main.slint    # AppWindow + sidebar + main area
-  theme.slint   # design tokens (1:1 port of Flutter AppColors)
-  components/
-    glass-card.slint   # _FrostedPanel equivalent
-    device-card.slint  # _DeviceCard equivalent
-    sensor-card.slint
-    room-row.slint
-    scene-tile.slint
-MIGRATION_PLAN.md      # remaining phases
-```
-
-## Dev loop
-
-```bash
-cd /home/ysara/work/smart_home_slint
-BACKEND_URL=http://192.168.6.187:8765 cargo run
-```
-
-## Board build
-
-```bash
-cargo build --release --target aarch64-unknown-linux-gnu
-```
-
-The board binary targets DRM+KMS directly via
-`slint::backend::linuxkms-noseat` — drop-in replacement for
-`flutter-pi`.
+本副本的 `DEFAULT_BACKEND` 已切到 `http://127.0.0.1:8765`（Phase 8 本机后端模型），
+src 中无 AR 专属代码——内容本质仍是网关 UI，故未并入 `a7z_ar/`。
+确认无须回溯后可整目录删除。
