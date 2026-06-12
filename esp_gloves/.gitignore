@@ -1,0 +1,21 @@
+# huge / third-party (re-obtainable, not project IP)
+ecr6600_sdk/
+ecr6600_sdk.zip
+Community-document/
+docs/
+drivers/
+examples/
+fcm360w_demo/
+fs/
+quecpython_api_stubs/
+QuecPython_lib_bundles/
+thonny-quecpython/
+wiki/
+flash_tmp/
+
+# build / transient
+__pycache__/
+*.pyc
+*.png
+FCM360W_test_code_*.zip
+FCM360W_glove_complete_*.zip

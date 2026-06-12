@@ -1,0 +1,38 @@
+[PC-SCAN] 42:DB:D2:9E:6B:34 rssi -46 ''
+[PC-SCAN] F7:AB:3E:00:BF:40 rssi -42 '200helmet'
+[PC-SCAN] FC:70:2E:F9:F4:23 rssi -58 ''
+[PC-SCAN] 08:F0:B0:C5:9B:D0 rssi -40 'EDIFIER BLE'
+[PC-SCAN] 25:18:EC:3D:0A:C1 rssi -18 ''
+[PC-SCAN] 4E:1E:E2:D0:A3:E5 rssi -46 ''
+[PC-SCAN] 07:1F:98:3A:96:45 rssi -34 ''
+[PC-SCAN] 00:9C:17:26:48:59 rssi -32 'FCM360W_TEST'
+[PC-SCAN] 16:DA:EC:71:F1:89 rssi -40 ''
+[PC-SCAN] 23:67:F8:1D:4C:09 rssi -60 ''
+[PC-SCAN] 38:B2:D8:D2:46:C8 rssi -32 ''
+[PC-SCAN] 0A:13:56:7B:87:3F rssi -32 ''
+[PC-SCAN] 3A:31:25:95:32:5B rssi -74 ''
+[PC-SCAN] 50:B6:AD:0A:21:6E rssi -72 ''
+[PC-SCAN] 61:5F:62:94:04:5D rssi -64 ''
+[PC-SCAN] C6:9C:54:53:89:FD rssi -76 ''
+[PC-SCAN] 26:5A:C0:CC:65:99 rssi -34 ''
+[PC-SCAN] 22:D8:03:CB:52:04 rssi -34 ''
+[PC-SCAN] 7C:F0:87:A0:5F:52 rssi -74 ''
+[PC-SCAN] 18:81:7A:F9:8A:17 rssi -30 ''
+[PC-SCAN] EC:23:09:14:A5:A1 rssi -50 ''
+[PC-SCAN] C8:FD:19:50:CB:1F rssi -60 ''
+[PC-SCAN] 31:2A:1D:5C:4F:21 rssi -54 ''
+[PC-SCAN] 4B:7D:F9:37:A2:1E rssi -44 ''
+[PC-SCAN] 14:75:32:C9:DF:F4 rssi -40 ''
+[PC-SCAN] 48:75:8C:8E:22:E7 rssi -58 ''
+[PC-SCAN] 6C:E5:7A:E8:56:4C rssi -70 ''
+[PC-SCAN] 55:15:4E:2F:CD:69 rssi -72 ''
+[PC-SCAN] 42:FD:EC:9A:A0:35 rssi -72 ''
+[PC-SCAN] 48:C9:A6:DE:43:EA rssi -74 ''
+[PC-SCAN] E8:91:6B:D9:93:A4 rssi -46 ''
+[PC] total devices: 31 target: 00:9C:17:26:48:59
+[PC] connected: True
+[PC] svc 00001800-0000-1000-8000-00805f9b34fb
+[PC] svc 00001801-0000-1000-8000-00805f9b34fb
+[PC] service count: 2
+[PC] pair result: None
+[PC] disconnected

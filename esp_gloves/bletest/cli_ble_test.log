@@ -1,0 +1,77 @@
+ble_switch_mode ecr_ble_cmd
+[01:37:20.959]BLE switch cmd mode success
+[01:37:20.968]BE2:0x7f00c
+[01:37:20.969]BE3:0x7f00f
+[01:37:20.972]BE4:0xf
+[01:37:20.973]device config complete
+[01:37:20.977]OK
+[01:37:20.978][53]standalone:ble get_dev_name
+[01:37:21.532]ble_dev_name: FCM360W_CLI
+[01:37:21.533]OK
+[01:37:21.536][54]standalone:ble init 0
+[01:37:22.101]BE2:0x7f00c
+[01:37:22.102]BE3:0x7f00f
+[01:37:22.105]BE4:0xf
+[01:37:22.106]device config complete
+[01:37:22.111]OK
+[01:37:22.111][55]standalone:ble set_dev_name FCM360W_CLI
+[01:37:22.673]OK
+[01:37:22.673][56]standalone:ble show_char_handle
+[01:37:23.225]=============service 0=============
+[01:37:23.227]service handle: 14
+[01:37:23.230]char 0, char handle: 16
+[01:37:23.235]char 1, char handle: 19
+[01:37:23.238]char 2, char handle: 22
+[01:37:23.241]====================================
+[01:37:23.246]=============service 1=============
+[01:37:23.249]service handle: 24
+[01:37:23.252]char 0, char handle: 26
+[01:37:23.257]char 1, char handle: 29
+[01:37:23.260]char 2, char handle: 32
+[01:37:23.263]====================================
+[01:37:23.268]=============service 2=============
+[01:37:23.271]service handle: 34
+[01:37:23.273]char 0, char handle: 36
+[01:37:23.276]char 1, char handle: 39
+[01:37:23.282]char 2, char handle: 42
+[01:37:23.284]====================================
+[01:37:23.290]OK
+[01:37:23.290][57]standalone:ble start_adv 1 0x30 0x30 7
+[01:37:23.833]adv activity success
+[01:37:23.835]OK
+[01:37:23.837][58]standalone:
+[01:37:25.634]Device Connect Success, conn_handle = 0x01
+[01:37:25.639]Device connect succcess
+[01:37:25.641]Adv Stopped_Reason=00
+[01:37:25.644]stop adv success
+[01:37:25.647]delete activity complete
+[01:37:25.666]MTU_Size_After_The_Exchange=512
+[01:37:27.884]conn_interval=0x000c
+[01:37:27.886]conn_latency=0x0000
+[01:37:27.889]conn_sup_timeout=0x03c0
+Char handle:0x14, write_data:
+[01:37:28.606]Char handle:0x28, write_data:
+[01:37:28.636]Char handle:0x10, write_data:PING_FROM_PC
+[01:37:29.775]conn_interval=0x0030
+[01:37:29.775]conn_latency=0x0000
+[01:37:29.781]conn_sup_timeout=0x03c0
+ble notify 1 19 HELLO_0
+The operation of notify/indicate char handle 0x13 is proceed
+[01:37:34.370]OK
+[01:37:34.371][59]standalone:ble notify 1 19 HELLO_1
+[01:37:37.952]The operation of notify/indicate char handle 0x13 is proceed
+[01:37:37.958]OK
+[01:37:37.959][60]standalone:ble notify 1 19 HELLO_2
+[01:37:40.535]The operation of notify/indicate char handle 0x13 is proceed
+[01:37:40.541]OK
+[01:37:40.541][61]standalone:
+[01:38:01.814]Device_Disconnect_Reason=0x13
+ble start_adv 1 0x30 0x30 7
+[01:38:02.360]adv activity success
+[01:38:02.362]OK
+[01:38:02.363][62]standalone:ble stop_adv
+[01:38:35.181]Adv Stopped_Reason=00
+[01:38:35.182]stop adv success
+[01:38:35.185]delete activity complete
+[01:38:35.190]OK
+[01:38:35.191][63]standalone:

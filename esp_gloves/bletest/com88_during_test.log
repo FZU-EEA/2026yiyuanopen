@@ -1,0 +1,158 @@
+
+[00:08:12.498]mac in amt
+[00:08:12.505]device config complete
+[00:08:12.513]BE2:0x7f00c
+[00:08:12.515]BE3:0x7f00f
+[00:08:12.515]BE4:0xf
+[00:08:12.518]device config complete
+[00:08:14.526]mac in amt
+[00:08:14.559][modble][qpy_ble_data_print, L59][0-5]0x02,0x01,0x06,0x0d,0x09,0x46[modble][qpy_ble_data_print, L59][6-11]0x43,0x4d,0x33,0x36,0x30,0x57[modble][qpy_ble_data_print, L70][12-17]0x5f,0x54,0x45,0x53,0x54[modble][qpy_ble_data_print, L59][0-5]0x0d,0x09,0x46,0x43,0x4d,0x33[modble][qpy_ble_data_print, L59][6-11]0x36,0x30,0x57,0x5f,0x54,0x45[modble][qpy_ble_data_print, L70][12-17]0x53,0x54BE2:0x7f00c
+[00:08:14.601]BE3:0x7f00f
+[00:08:14.604]BE4:0xf
+[00:08:14.605]device config complete
+[00:08:14.609]adv activity success
+[00:08:27.364]Device Connect Success, conn_handle = 0x01
+[00:08:27.368]Device connect code: 0x00
+[00:08:27.371]Device connect succcess, handle=1
+[00:08:27.374]connect adv addr:A8:E2:91:4B:F8:33
+Adv Stopped_Reason=00
+[00:08:27.382]stop adv success
+[00:08:27.385]delete activity complete
+[00:08:28.416]MTU_Size_After_The_Exchange=512
+[00:08:28.420][p_event->type] 1
+[00:08:28.422]p_event->conn_handle:0x1
+[00:08:28.425]p_event->gatt_event.exchange_mtu:0x200
+[00:08:30.813]conn_interval=0x000c
+[00:08:30.816]conn_latency=0x0000
+[00:08:30.818]conn_sup_timeout=0x03c0
+Device param update success
+[00:08:30.858]Device_Discovery_Service_Successfully
+[00:08:30.862][p_event->type] 2
+[00:08:30.865]services start handle:0x1
+[00:08:30.868]services end handle:0x9
+[00:08:30.871]services uuid:0x1800
+[00:08:30.873]ASSERT: PERIPHERA_MODE == get_ble_work_mode()
+[00:08:30.879]Device_Discovery_Service_Successfully
+[00:08:30.884][p_event->type] 2
+[00:08:30.887]services start handle:0xa
+[00:08:30.890]services end handle:0x11
+[00:08:30.892]services uuid:0x1801
+[00:08:30.898]ASSERT: PERIPHERA_MODE == get_ble_work_mode()
+[00:08:30.903]Device_Discovery_Service_Successfully
+[00:08:30.906][p_event->type] 2
+[00:08:30.909]services start handle:0x12
+[00:08:30.914]services end handle:0x14
+[00:08:30.917]services uuid:0x180a
+[00:08:30.920]ASSERT: PERIPHERA_MODE == get_ble_work_mode()
+[00:08:30.925]Device_Discovery_Service_Successfully
+[00:08:30.931][p_event->type] 2
+[00:08:30.933]services start handle:0x15
+[00:08:30.936]services end handle:0x39
+[00:08:30.939]services uuid:0x184c
+[00:08:30.942]ASSERT: PERIPHERA_MODE == get_ble_work_mode()
+[00:08:30.947]Device_Discovery_Service_Successfully
+[00:08:30.953][p_event->type] 2
+[00:08:30.955]services start handle:0x3a
+[00:08:30.958]services end handle:0x59
+[00:08:30.961]services uuid:0x1849
+[00:08:30.966]ASSERT: PERIPHERA_MODE == get_ble_work_mode()
+[00:08:30.972]Device_Discovery_Service_Successfully
+[00:08:30.974][p_event->type] 2
+[00:08:30.977]services start handle:0x5a
+[00:08:30.983]services end handle:0x5c
+[00:08:30.985]services uuid:0x1855
+[00:08:30.988]ASSERT: PERIPHERA_MODE == get_ble_work_mode()
+[00:08:31.029][p_event->type] 2
+[00:08:33.367]conn_interval=0x0030
+[00:08:33.368]conn_latency=0x0000
+[00:08:33.371]conn_sup_timeout=0x03c0
+Device param update success
+[00:08:33.546]Device_Discovery_Service_Successfully
+[00:08:33.549][p_event->type] 2
+[00:08:33.552]services start handle:0x1
+[00:08:33.555]services end handle:0x9
+[00:08:33.560]services uuid:0x1800
+[00:08:33.563]ASSERT: PERIPHERA_MODE == get_ble_work_mode()
+[00:08:33.569]Device_Discovery_Service_Successfully
+[00:08:33.571][p_event->type] 2
+[00:08:33.574]services start handle:0xa
+[00:08:33.580]services end handle:0x11
+[00:08:33.582]services uuid:0x1801
+[00:08:33.585]ASSERT: PERIPHERA_MODE == get_ble_work_mode()
+[00:08:33.590]Device_Discovery_Service_Successfully
+[00:08:33.596][p_event->type] 2
+[00:08:33.599]services start handle:0x12
+[00:08:33.601]services end handle:0x14
+[00:08:33.604]services uuid:0x180a
+[00:08:33.607]ASSERT: PERIPHERA_MODE == get_ble_work_mode()
+[00:08:33.612]Device_Discovery_Service_Successfully
+[00:08:33.618][p_event->type] 2
+[00:08:33.621]services start handle:0x15
+[00:08:33.623]services end handle:0x39
+[00:08:33.629]services uuid:0x184c
+[00:08:33.631]ASSERT: PERIPHERA_MODE == get_ble_work_mode()
+[00:08:33.637]Device_Discovery_Service_Successfully
+[00:08:33.640][p_event->type] 2
+[00:08:33.642]services start handle:0x3a
+[00:08:33.648]services end handle:0x59
+[00:08:33.651]services uuid:0x1849
+[00:08:33.653]ASSERT: PERIPHERA_MODE == get_ble_work_mode()
+[00:08:33.659]Device_Discovery_Service_Successfully
+[00:08:33.664][p_event->type] 2
+[00:08:33.667]services start handle:0x5a
+[00:08:33.670]services end handle:0x5c
+[00:08:33.672]services uuid:0x1855
+[00:08:33.675]ASSERT: PERIPHERA_MODE == get_ble_work_mode()
+[00:08:33.784][p_event->type] 2
+[00:08:42.907]Device_Disconnect_Reason=0x13
+[00:08:42.910]Device disconnect success
+[00:08:42.913]adv activity success
+[00:08:54.688][modble][qpy_ble_data_print, L59][0-5]0x00,0x00,0x00,0x00,0x00,0x00[modble][qpy_ble_data_print, L59][6-11]0x00,0x00,0x00,0x00,0x00,0x00[modble][qpy_ble_data_print, L70][12-17]0x00,0x00,0x00,0x00this first service
+[00:08:54.706] first add service_map
+[00:08:54.713][modble][qpy_ble_data_print, L59][0-5]0x00,0x00,0x00,0x00,0x00,0x00[modble][qpy_ble_data_print, L59][6-11]0x00,0x00,0x00,0x00,0x00,0x00[modble][qpy_ble_data_print, L70][12-17]0x00,0x00,0x00,0x00first chara_param
+[00:08:54.732]servic_count1
+[00:08:54.735]had service_map
+[00:08:54.738]first chara_map
+[00:08:54.743][modble][qpy_ble_gatt_add_chara_value, L803]long uuid:[modble][qpy_ble_data_print, L59][0-5]0x00,0x00,0x00,0x00,0x00,0x00[modble][qpy_ble_data_print, L59][6-11]0x00,0x00,0x00,0x00,0x00,0x00[modble][qpy_ble_data_print, L70][12-17]0x00,0x00,0x00,0x00[modble][qpy_ble_gatt_add_chara_value, L805]characteristic value:[modble][qpy_ble_data_print, L70][0-5]0x00service_map_uuid 0
+[00:08:54.776]chara_num 1  
+[00:08:54.779]chara_para->char_uuid.uuid_type 0  
+[00:08:54.781]chara_param->char_uuid.uuid.uuid16 65505  
+[00:08:54.787]chara_para->char_uuid.uuid.uuid16 65505  
+[00:08:54.792]chara_param->char_uuid.uuid.uuid16 65505  
+[00:08:54.798]servic_count1
+[00:08:54.801]had service_map
+[00:08:54.803]had chara_map
+[00:08:54.804]servic_count1
+[00:08:54.806]had service_map
+[00:08:54.809]had chara_map  
+[00:08:54.813][modble][qpy_ble_gatt_add_chara_desc, L845]long uuid:[modble][qpy_ble_data_print, L59][0-5]0x00,0x00,0x00,0x00,0x00,0x00[modble][qpy_ble_data_print, L59][6-11]0x00,0x00,0x00,0x00,0x00,0x00[modble][qpy_ble_data_print, L70][12-17]0x00,0x00,0x00,0x00[modble][qpy_ble_gatt_add_chara_desc, L847]characteristic description value:[modble][qpy_ble_data_print, L70][0-5]0x00,0x00BE2:0x7f00c
+[00:08:56.861]BE3:0x7f00f
+[00:08:56.864]BE4:0xf
+[00:08:56.865]device config complete
+[00:08:57.871]mac in amt
+[00:08:57.872]device config complete
+[00:08:57.882]BE2:0x7f00c
+[00:08:57.882]BE3:0x7f00f
+[00:08:57.884]BE4:0xf
+[00:08:57.887]device config complete
+[00:09:00.408]adv_addr:4B:7D:F9:37:A2:1E
+rssi:-76 dBm
+adv_addr:4B:7D:F9:37:A2:1E
+rssi:-62 dBm
+get name: [HEEYX]adv_addr:FC:70:2E:F9:F4:23
+rssi:-71 dBm
+adv_addr:48:75:8C:8E:22:E7
+rssi:-74 dBm
+get name: [0��]adv_addr:48:75:8C:8E:22:E7
+rssi:-62 dBm
+adv_addr:61:5F:62:94:04:5D
+rssi:-79 dBm
+get name: [pz Mate8…]adv_addr:61:5F:62:94:04:5D
+rssi:-61 dBm
+get name: [LE-黑奕奕的bose qc u]adv_addr:4E:1E:E2:D0:A3:E5
+rssi:-68 dBm
+adv_addr:18:81:7A:F9:8A:17
+rssi:-76 dBm
+adv_addr:23:67:F8:1D:4C:09
+rssi:-62 dBm
+

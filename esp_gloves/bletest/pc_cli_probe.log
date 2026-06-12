@@ -1,0 +1,18 @@
+[PC-SCAN] TARGET FOUND 00:9C:17:26:48:59 rssi -26 ''
+[PC] unpair result: None
+[PC] connected: True (attempt 0)
+[PC] svc 0000180b-0000-1000-8000-00805f9b34fb
+[PC]   char 00002a2d-0000-1000-8000-00805f9b34fb handle 15 props ['write', 'write-without-response']
+[PC]   char 00002a2f-0000-1000-8000-00805f9b34fb handle 18 props ['notify', 'indicate']
+[PC] subscribed 00002a2f-0000-1000-8000-00805f9b34fb handle 18
+[PC]   char 00002a2e-0000-1000-8000-00805f9b34fb handle 21 props ['write', 'read']
+[PC] svc 0000180b-0000-1000-8000-00805f9b34fb
+[PC]   char 00002a2d-0000-1000-8000-00805f9b34fb handle 35 props ['write', 'write-without-response']
+[PC]   char 00002a2f-0000-1000-8000-00805f9b34fb handle 38 props ['notify', 'indicate']
+[PC] subscribed 00002a2f-0000-1000-8000-00805f9b34fb handle 38
+[PC]   char 00002a2e-0000-1000-8000-00805f9b34fb handle 41 props ['write', 'read']
+[PC] wrote PING_FROM_PC to 00002a2d-0000-1000-8000-00805f9b34fb
+[PC][NOTIFY] handle=00002a2f-0000-1000-8000-00805f9b34fb (Handle: 18): Position 2D data=b'HELLO_0'
+[PC][NOTIFY] handle=00002a2f-0000-1000-8000-00805f9b34fb (Handle: 18): Position 2D data=b'HELLO_1'
+[PC][NOTIFY] handle=00002a2f-0000-1000-8000-00805f9b34fb (Handle: 18): Position 2D data=b'HELLO_2'
+[PC] disconnected

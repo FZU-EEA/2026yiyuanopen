@@ -1,0 +1,49 @@
+
+[T0] BEGIN
+[T0] dir(ble): ['__class__', '__name__', '__qpy_module_deinit__', 'addChara', 'addCharaDesc', 'addCharaValue', 'addOrClearService', 'addService', 'advStart', 'advStop', 'cancelConnect', 'changeCharaValue', 'clientInit', 'clientRelease', 'connect', 'disconnect', 'discoverAllChara', 'discoverAllCharaDesc', 'discoverAllIncludes', 'discoverAllService', 'discoverByUUID', 'exchangeMtu', 'gattStart', 'gattStop', 'getPublicAddr', 'getStatus', 'readCharaByHandle', 'readCharaByUUID', 'readCharaDesc', 'readIbeaconCfg', 'readMultiChara', 'scanStart', 'scanStop', 'sendIndication', 'sendNotification', 'serverInit', 'serverRelease', 'setAdvData', 'setAdvParam', 'setAdvRspData', 'setIbeaconData', 'setLocalName', 'setScanFilter', 'setScanParam', 'writeChara', 'writeCharaDesc', 'writeCharaNoRsp', 'writeIbeaconCfg']
+[T0] status: 0
+[T1] serverInit: 0
+[T1] gattStart: 0
+[EV] 0 0
+[T1] pubaddr: 00:9c:17:26:48:59
+[T1] setLocalName: 0
+[T1] setAdvParam: 0
+[T1] setAdvData: 0
+[T1] setAdvRspData: 0
+[T1] advStart: 0
+[MARK] ADV_WINDOW_BEGIN
+[T1] adv tick 5
+[T1] adv tick 10
+[EV] 16 0
+[EV] CONNECT id= 1 addr= a8:e2:91:4b:f8:33
+[EV][ERR] 'module' object has no attribute 'smpSetConfig'
+[EV] 20 0
+[EV] MTU handle= 512 mtu= 1
+[T1] adv tick 15
+[EV] 18 0
+[EV] 18 0
+[T1] adv tick 20
+[T1] adv tick 25
+[EV] 17 0
+[EV] DISCONNECT
+[T1] adv tick 30
+[T1] adv tick 35
+[T1] adv tick 40
+[MARK] ADV_WINDOW_END
+[T2] addService(1,1,1,0xFFE0): 0
+[T2] addChara(1,1,r|n,0xFFE1): 0
+[T2] addCharaValue: 0
+[T2] addCharaDesc(0x2902): -1
+[T2] commit addOrClearService(1,1): -1
+[T2] commit addOrClearService(1,0): -1
+[T3] gattStop: 0
+[T3] serverRelease: 0
+[T4] clientInit: 0
+[T4] gattStart: 0
+[EV2] 0 0
+[T4] setScanParam: 0
+[T4] scanStart: 0
+[SCAN] 4b:7d:f9:37:a2:1e rssi -76 name ''
+[SCAN] fc:70:2e:f9:f4:23 rssi -71 name ''
+[SCAN] 48:75:8c:8e:22:e7 rssi -74 name '0\x03\x03ªý\x00ZZ\x18Ø\x03\x00ZZZZ\x00\x00\x00\x00à\x00\x00€\x00\x00\x00\x00(#\x00\x00\x01HuŒŽ"ç\x00\x00¶\x00\x00\x00'
+[SCAN] 61:5f:62:94:04:5d rssi -79 name 'pz Mate8â€¦\x00ZZZZ\x00\x00\x00\x00P\x00\x00€À©\x03\x00§\r\x04\x00\x01a_b”\x04]\x00\x02±\x02\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x03

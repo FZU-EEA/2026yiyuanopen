@@ -1,0 +1,85 @@
+[00:29:45.779]ps_set_mode: cfm_cnt 0
+[00:29:45.796]set key failed, status 0x2
+[00:29:45.797]set key failed, status 0x2
+[00:29:45.803]set key failed, status 0x2
+[00:29:45.805]set key failed, status 0x2
+[00:29:45.808]set key failed, status 0x2
+[00:29:45.814]set key failed, status 0x2
+[00:29:45.816]wpa state: wl0 DISCON->INACT.
+[00:29:45.819]wpa state: wl0 INACT->DISCON.
+[00:29:45.837]set key failed, status 0x2
+[00:29:45.839]set key failed, status 0x2
+[00:29:45.842]set key failed, status 0x2
+[00:29:45.847]set key failed, status 0x2
+[00:29:45.850]set key failed, status 0x2
+[00:29:45.853]set key failed, status 0x2
+[00:29:45.858]wpa state: wl1 DISCON->INACT.
+[00:29:45.861]wpa state: wl1 INACT->DISCON.
+[00:29:50.864][glove] step1: sensors_init
+[00:29:50.867][glove] s1a: i2c_init_cfg
+[00:29:50.869][glove] s1b: mpu regs
+[00:29:50.872][glove] WHO_AM_I failed -> diagnostics
+[00:29:50.877][glove] IdRev=0x02021011 Cfg=0x00000001 Setup=0x02032745 TPM=0x00000000
+[00:29:50.888][glove] SCL-low samples: 875/20000, status=0x66ed
+[00:29:50.893][glove] ACK with TPM=0
+[00:29:50.897][glove] s1c: hal_adc_init
+[00:29:50.899][glove] flex4 (AUX_0/GPIO14) = 1443813 mV
+[00:29:50.904][glove] s1d: sensors ok
+[00:29:50.907][glove] step2: ads warmup
+[00:29:50.929][glove] step3: set name
+[00:29:50.940][glove] step4: gatt register
+
+------------------------- [cut here] -------------------------
+Process: ble-task (pid=2, threadinfo=32680, prio=11, baseprio=11, stack limit=31670, stack remain=638),trap entrypoint=7
+Trap at pc=[<0001c088>]
+r0 : ffffffff  r1 : 00032510  r2 : 00000000  r3 : 00000000
+r4 : a5a5a5a5  r5 : 00032768  r6 : 00075d68  r7 : 00000000
+r8 : 0001c090  r9 : 00000000  r10: 00000000  r11: 00000000
+r12: 00010000  r13: 0003d7d0  r14: 00000001  r15: 00000000
+r16: a5a5a5a5  r17: 0001bdb4  r18: a5a5a5a5  r19: a5a5a5a5
+r20: a5a5a5a5  r21: a5a5a5a5  r22: a5a5a5a5  r23: a5a5a5a5
+r24: a5a5a5a5  r25: a5a5a5a5  p0 : 00220000  p1 : 0000a000
+fp : 0001a082  gp : 000843c0  lp : 0001c082  sp : 00032c78
+pc : 0001c088  psw: 0003000a
+Stack Backtrace:
+    Frame0: pc=0x1c088
+Backtrace is over
+
+StackBase:0x31670
+StackSize:0x1000
+Stack addr              0           4           8           c
+0x00032be0:                            0x0001c088  0x0003000a  
+0x00032bf0:    0x0001c062  0x00000007  0xffffffff  0x00032510  
+0x00032c00:    0x00000000  0x00000000  0xa5a5a5a5  0x00032768  
+0x00032c10:    0x00075d68  0x00000000  0x0001c090  0x00000000  
+0x00032c20:    0x00000000  0x00000000  0x00010000  0x0003d7d0  
+0x00032c30:    0x00000001  0x00000000  0xa5a5a5a5  0x0001bdb4  
+0x00032c40:    0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  
+0x00032c50:    0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  
+0x00032c60:    0x00220000  0x0000a000  0x0001a082  0x000843c0  
+0x00032c70:    0x0001c082  0x00032c78  0x00075d68  0x0001a082  
+0x00032c80:    0x000843c0  0x0001c0b0  0x0003d7c0  0x00000001  
+0x00032c90:    0x00000000  0x00000000  0x00000000  0x0001a082  
+0x00032ca0:    0x000843c0  0x0001b378  0x0003d7c0  0x0001a082  
+0x00032cb0:    0x000843c0  0x0001a0ec  0x33333334  0x001607e5  
+0x00032cc0:    0x00000000  0x3fd00000  0xa5a5a5a5  0xa5a5a5a5  
+0x00032cd0:    0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  
+0x00032ce0:    0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  
+0x00032cf0:    0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  
+0x00032d00:    0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  
+0x00032d10:    0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  
+0x00032d20:    0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  0xa5a5a5a5  
+0x00032d30:    0xa5a5a5a5  0xa5a5a5a5  0x0001bdb4  0x00070009  
+0x00032d40:    0x40819f24  0x00000001  0x00000002  0x00063404  
+0x00032d50:    0x00063404  0x0003c1f4  0x000632b8  0x0003d7c0  
+0x00032d60:    0x00000001  0x00000000  0x00000000  0x00000000  
+0x00032d70:    0x00000000  0x00010000  0x0003d7d0  0x00000001  
+0x00032d80:    0x00000001  0x5b3a0004  0x9a109d6f  0x9b214c3e  
+0x00032d90:    0x5c8e7a00  0x41000000  0x00000015  0x00000016  
+0x00032da0:    0x00000017  0x00000018  0x00000019  0x0003d7c0  
+0x00032db0:    0x000843c0  0x0001a5b2  0x00000001  0x00000000  
+0x00032dc0:    0x408a63c0  0x00000008  0x0003d7c0  0x00000001  
+0x00032dd0:    0x408a5fbc  0x00000000  0x00000001  0x408ac930  
+0x00032de0:    0x00000001  0x00000068  
+Now system halted, Do crash ramdump...
+Support cmd: reboot/read
