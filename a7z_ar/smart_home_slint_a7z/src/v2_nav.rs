@@ -16,12 +16,14 @@
 //!      shared `NavState`.
 
 use crate::models;
+use crate::ring::RingState;
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 // Re-export the generated Slint types so callers can use `v2_nav::DeviceTileData`.
 pub use crate::DeviceTileData;
+pub use crate::RingSegmentData;
 pub use crate::AppWindow;
 
 // Per spec §2.1
@@ -141,6 +143,8 @@ pub struct NavState {
     pub tiles: Vec<TileEntry>,
     /// Phase G — ambient/conjured mode.
     pub mode: Mode,
+    /// Radial-ring state (Conjured home mode) — 6 segments + focus index.
+    pub ring: RingState,
 }
 
 impl Default for NavState {
@@ -158,6 +162,7 @@ impl Default for NavState {
             input_locked: false,
             tiles: Vec::new(),
             mode: Mode::Ambient,
+            ring: RingState::default_home(),
         }
     }
 }
@@ -637,6 +642,15 @@ pub fn push_to_ui(ui: &AppWindow, state: &NavState) {
         .map(|t| t.device_id.clone())
         .unwrap_or_default();
     ui.set_focused_device_id(SharedString::from(focused_id.as_str()));
+
+    // Radial-ring (Conjured home mode) — focus index + segment model.
+    ui.set_ring_focused(state.ring.focused as i32);
+    let segs: Vec<RingSegmentData> = state.ring.segments.iter().map(|s| RingSegmentData {
+        label: SharedString::from(s.label.as_str()),
+        value: SharedString::from(s.value.as_str()),
+        is_on: s.on,
+    }).collect();
+    ui.set_ring_segments(ModelRc::new(VecModel::from(segs)));
 }
 
 /// Idle-window length per spec §C.4 — 5s after last interaction the
