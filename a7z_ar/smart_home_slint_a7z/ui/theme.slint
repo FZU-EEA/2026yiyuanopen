@@ -92,4 +92,13 @@ export global Theme {
     out property <color> ar-tile-focused: rgba(0, 16, 48, 0.88);  // focused tile, dark blue tint
     out property <color> ar-focus-ring:   rgba(64, 156, 255, 0.90);
     out property <color> ar-green:        rgba(80, 220, 110, 1.0);
+
+    // --------------------------------------------------------------
+    // Radial-ring (Conjured home mode) — single cyan accent #7BE3FF
+    // per design spec §6/§10. Pure-black AR background, minimal
+    // luminous, predominantly the one accent + dim guide.
+    // --------------------------------------------------------------
+    out property <color> ar-ring-cyan:  #7BE3FF;            // spec 单一 accent
+    out property <color> ar-ring-guide: rgba(123, 227, 255, 0.10);
+    out property <color> ar-ring-dim:   rgba(106, 135, 148, 1.0);
 }

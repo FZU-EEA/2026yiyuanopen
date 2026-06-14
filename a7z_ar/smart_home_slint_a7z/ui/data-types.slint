@@ -68,3 +68,12 @@ export struct SensorData {
     power-w: float,
     comfort: float,
 }
+
+// ---- Radial-ring segment (Conjured home mode). One per wheel node;
+// populated by Rust from ring::RingState. `is-on` reserved for the
+// toggle/scene visual state used in later milestones. ----
+export struct RingSegmentData {
+    label: string,
+    value: string,
+    is-on: bool,
+}
