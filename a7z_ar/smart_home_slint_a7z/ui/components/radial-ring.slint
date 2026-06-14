@@ -1,0 +1,70 @@
+import { Theme } from "../theme.slint";
+import { RingSegmentData } from "../data-types.slint";
+
+// 全息径向环：6 段绕圆排布 + 中心核。纯黑底（AR 透视），单一 cyan accent。
+// 由 ring-focused 决定活动段；几何用 cos/sin 在组件内算。
+export component RadialRing inherits Rectangle {
+    in property <[RingSegmentData]> segments;
+    in property <int> focused: 0;
+    in property <bool> shown: false;
+
+    background: transparent;
+    property <length> ring-radius: 300px;   // node 圆半径（1080p 下大轮盘）
+    property <length> cx: self.width / 2;
+    property <length> cy: self.height / 2;
+
+    // 极淡引导圆
+    guide := Rectangle {
+        width: root.ring-radius * 2;
+        height: self.width;
+        x: root.cx - self.width / 2;
+        y: root.cy - self.height / 2;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: Theme.ar-ring-guide;
+        background: transparent;
+    }
+
+    // 活动段辉光（预烘焙感：径向渐变圆，不实时 blur）
+    glow := Rectangle {
+        property <angle> fa: (root.focused * 60 - 90) * 1deg;
+        width: 110px;
+        height: 110px;
+        border-radius: 55px;
+        x: root.cx + root.ring-radius * cos(fa) - self.width / 2;
+        y: root.cy + root.ring-radius * sin(fa) - self.height / 2;
+        background: @radial-gradient(circle, Theme.ar-ring-cyan.with-alpha(0.30) 0%, transparent 70%);
+    }
+
+    // 6 段标签，按角度排布（i*60° - 90° 从顶部顺时针）
+    for seg[i] in root.segments : Text {
+        property <angle> a: (i * 60 - 90) * 1deg;
+        text: seg.label;
+        font-size: 22px;
+        font-weight: 600;
+        color: i == root.focused ? Theme.ar-ring-cyan : Theme.ar-ring-dim;
+        horizontal-alignment: center;
+        x: root.cx + root.ring-radius * cos(a) - self.width / 2;
+        y: root.cy + root.ring-radius * sin(a) - self.height / 2;
+    }
+
+    // 中心核：当前聚焦段
+    VerticalLayout {
+        x: root.cx - self.preferred-width / 2;
+        y: root.cy - self.preferred-height / 2;
+        alignment: center;
+        Text {
+            text: root.segments[root.focused].label;
+            font-size: 15px;
+            color: Theme.ar-ring-cyan;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.segments[root.focused].value;
+            font-size: 30px;
+            font-weight: 700;
+            color: white;
+            horizontal-alignment: center;
+        }
+    }
+}
