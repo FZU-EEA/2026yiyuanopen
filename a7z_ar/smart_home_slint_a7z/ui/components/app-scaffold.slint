@@ -251,8 +251,9 @@ export component AppScaffold inherits Rectangle {
     // ============ Radial ring — Conjured home mode (A/B vs grid) ============
     // Holographic 6-segment wheel over pure pass-through (no scrim) per
     // design spec §6/§10. Mounted above the AmbientCorners so the four
-    // corner pills remain visible around it.
-    if root.use-radial && root.mode == 1 : RadialRing {
+    // corner pills remain visible around it. Gated on nav-context == 0 so
+    // it hides behind the Detail page slide-in (matches the grid's gate).
+    if root.use-radial && root.mode == 1 && root.nav-context == 0 : RadialRing {
         x: 0; y: 0;
         width: 1920px;
         height: 1080px;

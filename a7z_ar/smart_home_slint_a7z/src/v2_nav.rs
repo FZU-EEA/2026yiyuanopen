@@ -461,6 +461,25 @@ pub fn dispatch(state: &mut NavState, g: crate::gesture_source::Gesture) -> bool
     } else {
         state.on_input();
     }
+    // ---- Radial home mode (Conjured): Left/Right rotate the wheel
+    // focus instead of moving the hidden tile-grid focus. Placed here in
+    // `dispatch` (not the main.rs keyboard closures) so BOTH inputs work:
+    // the keyboard closures AND the GESTURE_AUTO_DEMO mock loop funnel
+    // through dispatch(). `on_input()` above already reset idle; returning
+    // true makes the caller re-push `ring-focused` to Slint. ----
+    if radial_enabled() && matches!(state.mode, Mode::Conjured { .. }) {
+        match g {
+            G::Left => {
+                state.ring.rotate_prev();
+                return true;
+            }
+            G::Right => {
+                state.ring.rotate_next();
+                return true;
+            }
+            _ => {}
+        }
+    }
     match (g, state.context) {
         // ---- TileGrid context ----
         (G::Right, NavContext::TileGrid) => {
@@ -656,6 +675,13 @@ pub fn push_to_ui(ui: &AppWindow, state: &NavState) {
 /// Idle-window length per spec §C.4 — 5s after last interaction the
 /// conjured grid auto-fades back to ambient.
 pub const IDLE_THRESHOLD_SECS: u64 = 5;
+
+/// Whether the radial home wheel is active. Defaults ON to agree with the
+/// Slint `use-radial: true` default; set `AR_RADIAL=0` to fall back to the
+/// legacy tile grid for Left/Right navigation.
+pub fn radial_enabled() -> bool {
+    std::env::var("AR_RADIAL").as_deref() != Ok("0")
+}
 
 /// Push the current tile list into the Slint VecModel on `ui`.
 pub fn push_tiles_to_ui(ui: &AppWindow, state: &NavState) {

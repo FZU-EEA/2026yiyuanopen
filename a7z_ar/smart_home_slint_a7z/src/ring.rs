@@ -14,12 +14,19 @@ pub struct RingState {
 }
 
 impl RingState {
-    /// 默认 6 段（spec §6）。
+    /// 默认 6 段（spec §6）。带样例值，使中心核可见非空。
     pub fn default_home() -> Self {
-        let names = ["灯光", "场景", "空调", "窗帘", "门锁", "影音"];
+        let entries = [
+            ("灯光", "80%"),
+            ("场景", "回家"),
+            ("空调", "24°"),
+            ("窗帘", "50%"),
+            ("门锁", "已锁"),
+            ("影音", "♪"),
+        ];
         RingState {
-            segments: names.iter().map(|n| RingSegment {
-                label: n.to_string(), value: String::new(), on: false,
+            segments: entries.iter().map(|(n, v)| RingSegment {
+                label: n.to_string(), value: v.to_string(), on: false,
             }).collect(),
             focused: 0,
         }
@@ -48,6 +55,16 @@ mod tests {
         let r = RingState::default_home();
         assert_eq!(r.segments.len(), 6);
         assert_eq!(r.segments[0].label, "灯光");
+        assert_eq!(r.segments[0].value, "80%"); // 中心核样例值
+        assert_eq!(r.focused, 0);
+    }
+
+    #[test]
+    fn left_then_right_returns_to_start() {
+        let mut r = RingState::default_home();
+        r.rotate_prev(); // Left:  0 → 5
+        assert_eq!(r.focused, 5);
+        r.rotate_next(); // Right: 5 → 0
         assert_eq!(r.focused, 0);
     }
 
