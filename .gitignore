@@ -2,6 +2,7 @@ app/build/
 .gradle/
 *.hprof
 .omc/
+.superpowers/
 
 # Rust build artifacts (sub-crates: ar-hud-slint, ar-mode-switcher, smart_home_slint_a7z, new)
 **/target/
