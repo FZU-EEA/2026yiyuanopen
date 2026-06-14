@@ -1,20 +1,38 @@
-# 2026 移远科技 - 嵌入式 IoT & XR 项目集
+# 2026 移远科技 · 智能骑行头盔 + AR 眼镜融合系统
 
-2026 年度项目仓库，涵盖 **XR HUD 导航眼镜**、**60GHz 毫米波 BSD 盲区检测**、**ESP32 智能手套**、**RK3568 智能家居中控** 四大子系统。所有子系统通过 BLE 互联，形成完整的嵌入式 IoT 解决方案。
+> 融合**边缘 AI 安全骑行头盔**、**光波导 AR 眼镜 HUD**、**穿戴手套协同**与**智能家居中控**的一体化嵌入式系统；
+> 各设备通过 BLE 设备网络互联，眼镜在「骑行模式 / 居家模式」间自动切换。
 
-> **2026-06 重组**：Radxa A7Z（AR 眼镜端）的全部项目——板侧服务、协议/设计规范、手套固件、部署工具及淘汰方案归档——已整合到 [`a7z_ar/`](./a7z_ar/README.md)。网关侧（QSM368ZP）项目仍在根目录。本 README 其余部分写于重组前，描述的是各子系统的初代（Android/pygame 时代）实现。
+## 作品简介
+
+本作品基于 **STM32 NUCLEO-F413ZH** 与移远 **UniKnect Gen1-PRO** 平台，采用 QuecPython 开发，构建融合边缘 AI、多模态感知与增强现实显示的智能骑行头盔系统。系统通过自研 SHB-Bus 模块化总线实现 IMU 导航、心率监测、激光雷达等多源传感器即插即用。
+
+前置边缘 AI 模组搭载轻量化目标检测模型，实现碰撞预警与行车记录，事故触发时自动锁定关键片段经 4G 上传云端留存证据。光波导 HUD 将骑行数据、导航与 AI 预警以增强现实方式投射至视野，实现目不离路的安全交互。
+
+通过 BLE 自研 SHP 协议与 FCM360 智能手套构建穿戴协同生态，支持 AI 手势控制、双设备碰撞联合确认及 SOS 紧急求助。算法层采用端云协同架构，边缘端 TinyML 实现三级碰撞识别与实时风险评分，云端基于骑行大数据持续优化预警策略，手势识别延迟低于 150ms。
 
 ---
 
-## 项目总览
+## 系统组成与代码映射
 
-| 子系统 | 目录 | 硬件平台 | 技术栈 |
-|--------|------|----------|--------|
-| XR HUD 导航眼镜 | `a7z_ar/_archive/AR_hud/HUD/XRHUD` | ESP32-S3 + Android | Kotlin / Jetpack / MicroPython / BLE |
-| BSD 盲区检测 | `a7z_ar/_archive/AR_hud/BSD/` + `a7z_ar/_archive/AR_hud/BsdApp/` | ESP32-S3 + 60GHz 雷达 | MicroPython / Kotlin Compose / AT6010 HCI |
-| 智能手套 | `a7z_ar/esp_gloves/` | XIAO ESP32-S3 | MicroPython / MPU6050 / WS2812 / BLE |
-| 智能家居中控 | `smart-home-ui/` + `touch-driver/` + `ubuntu-port/` | QSM368ZP-WF (RK3568) | Python / pygame / C / KMSDRM |
-| 3D 打印模型 | `3D_print_models/`（AR 眼镜件在 `a7z_ar/3D_print_models/`） | - | SolidWorks / 3MF |
+> 上方简介为参赛作品整体方案；下表是仓库内已落地的实现及其对应硬件与目录（部分能力如激光雷达、SHB-Bus 命名、TinyML 三级识别属方案规划，代码持续迭代中）。
+
+| 模块 | 简介中的角色 | 硬件平台 | 代码目录 |
+|------|--------------|----------|----------|
+| **骑行头盔主机** | 头盔主控 · 多模态感知 · 4G 上云 | NUCLEO-F413ZH (STM32F413, 定制 MicroPython) + UniKnect Gen1-PRO (板载 EC200U 4G / 光敏 / 温湿度 / G-Sensor) | [`uniknect-ec200u/f413-200u-bringup-20260613/`](uniknect-ec200u/f413-200u-bringup-20260613/ARCHIVE_README.md) |
+| **AR 眼镜 · 光波导 HUD** | 增强现实显示端（骑行模式） | Radxa Cubie A7Z (aarch64) | [`a7z_ar/ar-hud-slint/`](a7z_ar/ar-hud-slint/) |
+| **AR 眼镜 · 居家界面** | 家居模式 UI | Radxa Cubie A7Z | [`a7z_ar/smart_home_slint_a7z/`](a7z_ar/smart_home_slint_a7z/) |
+| **模式仲裁 / BLE 中枢** | 骑行↔居家自动切换、唯一 BLE central | A7Z | [`a7z_ar/ar-mode-switcher/`](a7z_ar/ar-mode-switcher/) · [`ar-ble-hub/`](a7z_ar/ar-ble-hub/) |
+| **智能手套** | SHP 手势控制 · 双设备确认 · SOS | FCM360W (QuecPython)（旧版 XIAO ESP32-S3） | [`esp_gloves/`](esp_gloves/) |
+| **设备网络协议** | BLE 连接方案 + 头盔/手套/网关协议 | — | [`a7z_ar/ar-network-spec/`](a7z_ar/ar-network-spec/) |
+| **智能家居中控** | 居家场景联动后端 + 本机 UI | QSM368ZP-WF (RK3568) | [`smart-home-backend/`](smart-home-backend/) · [`smart-home-slint/`](smart-home-slint/) |
+| **60GHz BSD 盲区雷达** | 后向盲区预警（早期独立件） | ESP32-S3 + MS60-3015 | [`a7z_ar/_archive/AR_hud/BSD/`](a7z_ar/_archive/AR_hud/) |
+| **4G 语音助手** | 端云语音交互（独立件） | EC800M-CNLE | [`800M/`](800M/) |
+| **Android 配套 App** | 配网 / HUD 遥控 / 家居控制 | Android 15 | [`a7z_ar/optic-android-app/`](a7z_ar/optic-android-app/) |
+
+A7Z（AR 眼镜端）的板侧服务、协议/设计规范、手套固件与部署工具集中在 [`a7z_ar/`](./a7z_ar/README.md)（含 `_archive/` 归档）；网关侧（QSM368ZP）项目留在仓库根目录。
+
+> **说明**：下方第 1–5 节为各子系统的初代实现（Android / pygame 时代）详细记录，写于 2026-06 重组之前，保留作历史参考；当前主线实现以上表目录为准。
 
 ---
 
@@ -104,7 +122,7 @@ BSD payload: u16 obj_num + u16 reserved + [s8 range, s8 angle, s8 velo, u8 id] �
 
 ## 3. ESP32 智能手套
 
-**目录**: `a7z_ar/esp_gloves/`
+**目录**: `esp_gloves/`
 
 基于 XIAO ESP32-S3 的可穿戴智能手套，集成 MPU6050 惯性传感器、压敏电阻、WS2812 灯条和振动马达。
 
@@ -221,7 +239,7 @@ sudo cp libfastrotate.so /usr/lib/aarch64-linux-gnu/
 │   └── MS60-3015S80M4-BSD/     #   雷达模组资料/工具/文档
 ├── a7z_ar/_archive/AR_hud/BsdApp/                     # BSD Android App (Jetpack Compose)
 │   └── app/src/main/java/      #   Kotlin: RadarScreen, BleManager, RadarCanvas
-├── a7z_ar/esp_gloves/                 # ESP32 智能手套
+├── esp_gloves/                 # ESP32 智能手套
 │   ├── glove_main.py           #   三模式主程序 (冲击/按压/Yaw)
 │   ├── ble_server.py           #   BLE Server + 波浪动效
 │   ├── ble_client.py           #   BLE Client

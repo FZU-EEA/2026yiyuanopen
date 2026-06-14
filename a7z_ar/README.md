@@ -6,6 +6,9 @@ A7Z 板（192.168.3.203, radxa/radxa, Ubuntu 22.04 Jammy）上的 AR HMD 全部�
 网关侧（QSM368ZP, 192.168.3.200）的工程**不在**本目录：
 `smart-home-backend/`、`smart-home-slint/`、`touch-driver/`、`ubuntu-port/` 仍在仓库根目录。
 
+> AR 手套固件 `esp_gloves/`（FCM360W/QuecPython，实现 `ar-network-spec/21`、`22` 协议）放在**仓库根目录**，
+> 不在本目录下（与其它 ESP32 固件子系统并列）。
+
 ## 运行时架构
 
 ```
@@ -27,7 +30,6 @@ ar-ble-hub                      v2 方案：唯一 BLE central（hci0 总线主�
 | `AR riding design/` | 骑行 HUD V2 设计规范（Spec/Behavior/Components/Design Tokens），ar-hud-slint 的实现依据 | 在用（设计源） |
 | `AR in home design/` | OPTIC Home OS AR 眼镜端 UI 设计交付包（设计系统 + 参考屏） | 在用（设计源） |
 | `optic-android-app/` | OPTIC Android 配套 App：BLE 配网器 / HUD 遥控 / 智能家居控制（独立 git 仓库） | 在用 |
-| `esp_gloves/` | AR 手套固件（FCM360W/QuecPython，实现 ar-network-spec/21 协议；含旧 XIAO 固件归档与模块测试报告） | 在用 |
 | `AR_linux_a7z/` | A7Z 部署与调试工具集：push/pull/deploy 脚本、mbtiles 生产线、压测/热测、U-Boot 恢复 | 在用（工具箱） |
 | `docs/` | A7Z 集成文档：A7Z↔网关动态设备协议（Phase 10）、UI 重设计方案 ×2、2026-05-31 集成 changelog | 在用（文档） |
 | `3D_print_models/` | AR 眼镜机械件：眼镜框架 3mf、连接适配器 kit (v1/v2)、整机装配体 STEP | 在用（硬件） |
