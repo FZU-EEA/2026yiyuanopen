@@ -8,6 +8,7 @@ mod camera;
 mod gesture_source;
 mod icons;
 mod models;
+mod ring;
 mod v2_nav;
 mod xiaomi;
 
