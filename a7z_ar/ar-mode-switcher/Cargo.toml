@@ -22,7 +22,10 @@ bluer = { version = "0.17", default-features = false, features = ["bluetoothd"] 
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "time", "sync", "process", "signal"] }
 futures = "0.3"
 
+# thin LTO + single codegen unit for the deployed daemon (deploy builds run
+# `cargo build --release`). Cheap win on a small crate.
 [profile.release]
 opt-level = 3
-lto = false
+lto = "thin"
+codegen-units = 1
 strip = true

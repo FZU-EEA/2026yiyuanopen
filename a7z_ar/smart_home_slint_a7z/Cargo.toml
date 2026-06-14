@@ -32,16 +32,17 @@ bytes = "1"
 slint-build = "1.8"
 
 [profile.release]
-# Optimize for build speed on 40-core server: no LTO (single-threaded
-# bottleneck), 16 codegen units (parallelism across units). Saves
-# ~70% of wall time at cost of ~10-15% runtime perf — acceptable for
-# embedded UI since bottleneck is GPU, not CPU-bound Rust code.
-lto = false
-codegen-units = 16
+# Production / deploy profile — every deploy script runs `cargo build --release`.
+# thin LTO + single codegen unit buys back the ~10-15% runtime the old
+# build-speed compromise (lto=false, cgu=16) gave away. Slower to link, but
+# deploys are infrequent; for the fast 40-core iteration loop use
+# `cargo build --profile release-dev` (below) or a plain debug build.
+lto = "thin"
+codegen-units = 1
 strip = true
 opt-level = 3
 panic = "abort"
-incremental = true
+incremental = false
 
 # Fast dev-iter profile: debug info kept, opts at -O1 for tolerable perf
 [profile.release-dev]
