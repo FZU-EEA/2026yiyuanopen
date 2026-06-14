@@ -23,7 +23,8 @@ import { RoomBarData, DeviceUsageData } from "energy-page.slint";
 import { EcMetric } from "ec-hero.slint";
 import { SceneActionData } from "scene-detail-dialog.slint";
 
-import { DeviceTileData, ActivityData, AutomationData } from "../data-types.slint";
+import { DeviceTileData, ActivityData, AutomationData, RingSegmentData } from "../data-types.slint";
+import { RadialRing } from "radial-ring.slint";
 
 export component AppScaffold inherits Rectangle {
     // ---- Nav state (Rust-driven) ----
@@ -68,6 +69,11 @@ export component AppScaffold inherits Rectangle {
 
     // ---- Tile grid model ----
     in property <[DeviceTileData]> tiles;
+
+    // ---- Radial-ring (Conjured home mode) ----
+    in property <[RingSegmentData]> ring-segments;
+    in property <int> ring-focused: 0;
+    in property <bool> use-radial: true;
 
     // ---- Detail page fields (router populates per nav push) ----
     in property <string> detail-device-id;
@@ -178,7 +184,9 @@ export component AppScaffold inherits Rectangle {
     // ============ Conjured — scrim + grid + hint bar ============
     // All gated on `mode == 1 && nav-context == 0`. Detail page is its
     // own slide-in (below) so it can overlay even from ambient mode.
-    property <bool> grid-visible: mode == 1 && nav-context == 0;
+    // When `use-radial` is set, the legacy tile grid (+ scrim/hint/
+    // countdown) is suppressed and the RadialRing renders instead (A/B).
+    property <bool> grid-visible: mode == 1 && nav-context == 0 && !use-radial;
 
     // Semi-transparent backdrop — dims the real world so dark-glass
     // tiles remain legible. Per spec C.5: 55% black.
@@ -238,6 +246,19 @@ export component AppScaffold inherits Rectangle {
         opacity: grid-visible ? 0.85 : 0.0;
         animate opacity { duration: 300ms; easing: ease-in-out; }
         animate width   { duration: 200ms; easing: linear; }
+    }
+
+    // ============ Radial ring — Conjured home mode (A/B vs grid) ============
+    // Holographic 6-segment wheel over pure pass-through (no scrim) per
+    // design spec §6/§10. Mounted above the AmbientCorners so the four
+    // corner pills remain visible around it.
+    if root.use-radial && root.mode == 1 : RadialRing {
+        x: 0; y: 0;
+        width: 1920px;
+        height: 1080px;
+        segments: root.ring-segments;
+        focused: root.ring-focused;
+        shown: root.mode == 1;
     }
 
     // ============ DeviceDetailPage — slide-in overlay ============
