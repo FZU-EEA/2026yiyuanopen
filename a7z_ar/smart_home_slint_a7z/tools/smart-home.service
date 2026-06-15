@@ -19,6 +19,10 @@ WorkingDirectory=/opt/smart_home_slint
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=/var/run/lightdm/root/:0
 Environment=SLINT_BACKEND=winit
+# Borderless fullscreen — Slint's winit backend honors SLINT_FULLSCREEN, so we
+# cover the lightdm panel/title bar without ar-hud's title-matched wmctrl
+# helper (/usr/local/bin/ar-hud-fullscreen greps 'AR HUD', not this window).
+Environment=SLINT_FULLSCREEN=1
 Environment=SLINT_SCALE_FACTOR=1.0
 Environment=WINIT_X11_SCALE_FACTOR=1.0
 # Gateway link (qsm368zp). BACKEND_TOKEN lives in the env file below
