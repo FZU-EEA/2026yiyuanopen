@@ -16,7 +16,7 @@
 //!      shared `NavState`.
 
 use crate::models;
-use crate::ring::RingState;
+use crate::ring::{RingLevel, RingState};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -468,16 +468,55 @@ pub fn dispatch(state: &mut NavState, g: crate::gesture_source::Gesture) -> bool
     // through dispatch(). `on_input()` above already reset idle; returning
     // true makes the caller re-push `ring-focused` to Slint. ----
     if radial_enabled() && matches!(state.mode, Mode::Conjured { .. }) {
-        match g {
-            G::Left => {
-                state.ring.rotate_prev();
-                return true;
-            }
-            G::Right => {
-                state.ring.rotate_next();
-                return true;
-            }
-            _ => {}
+        match state.ring.level {
+            // ---- Ring level: rotate + drill-in (M2 + M3a) ----
+            RingLevel::Ring => match g {
+                G::Left => {
+                    state.ring.rotate_prev();
+                    return true;
+                }
+                G::Right => {
+                    state.ring.rotate_next();
+                    return true;
+                }
+                G::Select => {
+                    // Adjustable segment → enter the continuous dial. Non-
+                    // adjustable (场景/门锁/影音) keeps M3a current behavior:
+                    // no-op (return false → no re-push, no detail-page push).
+                    if state.ring.enter_adjust() {
+                        return true;
+                    }
+                    return false;
+                }
+                G::Back => {
+                    // Top of the drill stack → collapse the ring to ambient.
+                    state.mode = Mode::Ambient;
+                    return true;
+                }
+                _ => {}
+            },
+            // ---- Adjust level: step value / commit / cancel (M3a) ----
+            RingLevel::Adjust => match g {
+                G::Left => {
+                    let st = state.ring.focused_step();
+                    state.ring.adjust_step(-st);
+                    return true;
+                }
+                G::Right => {
+                    let st = state.ring.focused_step();
+                    state.ring.adjust_step(st);
+                    return true;
+                }
+                G::Select => {
+                    state.ring.commit_adjust();
+                    return true;
+                }
+                G::Back => {
+                    state.ring.cancel_adjust();
+                    return true;
+                }
+                _ => {}
+            },
         }
     }
     match (g, state.context) {
@@ -670,6 +709,14 @@ pub fn push_to_ui(ui: &AppWindow, state: &NavState) {
         is_on: s.on,
     }).collect();
     ui.set_ring_segments(ModelRc::new(VecModel::from(segs)));
+
+    // M3a — drill level + Adjust dial state. ring_level: 0 Ring / 1 Adjust.
+    // adjust_value is the big center number; adjust_unit its suffix;
+    // adjust_fraction (0..1) drives the progress-arc length on the dial.
+    ui.set_ring_level(state.ring.level.as_i32());
+    ui.set_ring_adjust_value(state.ring.adjust_value);
+    ui.set_ring_adjust_unit(SharedString::from(state.ring.focused_unit()));
+    ui.set_ring_adjust_fraction(state.ring.adjust_fraction());
 }
 
 /// Idle-window length per spec §C.4 — 5s after last interaction the

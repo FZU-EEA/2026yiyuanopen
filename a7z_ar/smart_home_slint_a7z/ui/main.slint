@@ -127,6 +127,11 @@ export component AppWindow inherits Window {
     in property <[RingSegmentData]> ring-segments;
     in property <int> ring-focused: 0;
     in property <bool> use-radial: true;
+    // M3a — drill level + Adjust dial. ring-level: 0 Ring / 1 Adjust.
+    in property <int> ring-level: 0;
+    in property <int> ring-adjust-value: 0;
+    in property <string> ring-adjust-unit: "";
+    in property <float> ring-adjust-fraction: 0.0;
 
     // ============ Status-bar inputs ============
     in property <string> clock-time: "--:--";
@@ -421,6 +426,10 @@ export component AppWindow inherits Window {
         ring-segments: root.ring-segments;
         ring-focused: root.ring-focused;
         use-radial: root.use-radial;
+        ring-level: root.ring-level;
+        ring-adjust-value: root.ring-adjust-value;
+        ring-adjust-unit: root.ring-adjust-unit;
+        ring-adjust-fraction: root.ring-adjust-fraction;
 
         detail-device-id: root.detail-device-id;
         detail-device-name: root.detail-device-name;

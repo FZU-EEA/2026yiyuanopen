@@ -74,6 +74,11 @@ export component AppScaffold inherits Rectangle {
     in property <[RingSegmentData]> ring-segments;
     in property <int> ring-focused: 0;
     in property <bool> use-radial: true;
+    // M3a — drill level + Adjust dial (forwarded to RadialRing).
+    in property <int> ring-level: 0;
+    in property <int> ring-adjust-value: 0;
+    in property <string> ring-adjust-unit: "";
+    in property <float> ring-adjust-fraction: 0.0;
 
     // ---- Detail page fields (router populates per nav push) ----
     in property <string> detail-device-id;
@@ -260,6 +265,10 @@ export component AppScaffold inherits Rectangle {
         segments: root.ring-segments;
         focused: root.ring-focused;
         shown: root.mode == 1;
+        level: root.ring-level;
+        adjust-value: root.ring-adjust-value;
+        adjust-unit: root.ring-adjust-unit;
+        adjust-fraction: root.ring-adjust-fraction;
     }
 
     // ============ DeviceDetailPage — slide-in overlay ============
