@@ -8,11 +8,19 @@ export component RadialRing inherits Rectangle {
     in property <[RingSegmentData]> segments;
     in property <int> focused: 0;
     in property <bool> shown: false;
+    // M3a — drill level + Adjust dial. level: 0 Ring / 1 Adjust.
+    in property <int> level: 0;
+    in property <int> adjust-value: 0;
+    in property <string> adjust-unit: "";
+    in property <float> adjust-fraction: 0.0;   // 0..1 弧长
 
     background: transparent;
     property <length> ring-radius: 300px;   // node 圆半径（1080p 下大轮盘）
     property <length> cx: self.width / 2;
     property <length> cy: self.height / 2;
+    // Adjust 态：环/段/辉光淡出，表盘淡入（一次性过渡，终态静止）。
+    property <bool> adjusting: root.level == 1;
+    property <int>  tick-count: 60;          // 60 刻度 = 6°/格（整除，无精度损失）
 
     // ---- 唤出一次性绽放 ----
     // 组件由 app-scaffold 的 `if mode==1` 挂载，每次唤出都重建实例。
@@ -23,7 +31,7 @@ export component RadialRing inherits Rectangle {
     opacity: root.appeared ? 1.0 : 0.0;
     animate opacity { duration: 400ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
 
-    // 极淡引导圆
+    // 极淡引导圆（Adjust 态淡出）
     guide := Rectangle {
         width: root.ring-radius * 2;
         height: self.width;
@@ -33,6 +41,8 @@ export component RadialRing inherits Rectangle {
         border-width: 1px;
         border-color: Theme.ar-ring-guide;
         background: transparent;
+        opacity: root.adjusting ? 0.0 : 1.0;
+        animate opacity { duration: 300ms; easing: ease-out; }
     }
 
     // 活动段辉光（预烘焙感：径向渐变圆，不实时 blur）。
@@ -45,7 +55,9 @@ export component RadialRing inherits Rectangle {
         x: root.cx + root.ring-radius * cos(fa) - self.width / 2;
         y: root.cy + root.ring-radius * sin(fa) - self.height / 2;
         background: @radial-gradient(circle, Theme.ar-ring-cyan.with-alpha(0.30) 0%, transparent 70%);
+        opacity: root.adjusting ? 0.0 : 1.0;
         animate x, y { duration: 420ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        animate opacity { duration: 300ms; easing: ease-out; }
     }
 
     // 6 段标签，按角度排布（i*60° - 90° 从顶部顺时针）。
@@ -59,7 +71,54 @@ export component RadialRing inherits Rectangle {
         horizontal-alignment: center;
         x: root.cx + root.ring-radius * cos(a) - self.width / 2;
         y: root.cy + root.ring-radius * sin(a) - self.height / 2;
+        opacity: root.adjusting ? 0.0 : 1.0;
         animate color { duration: 220ms; easing: ease-out; }
+        animate opacity { duration: 300ms; easing: ease-out; }
+    }
+
+    // ============ Adjust 表盘：刻度弧 + 中心大数值（level==1）============
+    // 1.8 无原生圆弧 stroke、Rectangle 无 rotation-angle → 用一圈圆点刻度
+    // 近似进度弧（spec 注）。前 fraction*tick-count 个点亮 cyan，其余暗；
+    // 点亮弧长随 Left/Right 变化（即随 adjust-fraction）。
+    for i in root.tick-count : Rectangle {
+        property <angle> ta: (i * 6 - 90) * 1deg;     // 60 点 × 6° = 360°，从顶部顺时针
+        property <bool> lit: i < root.adjust-fraction * root.tick-count;
+        width: lit ? 13px : 9px;
+        height: self.width;
+        border-radius: self.width / 2;                // 圆点（方向无关，规避旋转）
+        x: root.cx + (root.ring-radius - 18px) * cos(ta) - self.width / 2;
+        y: root.cy + (root.ring-radius - 18px) * sin(ta) - self.height / 2;
+        background: lit ? Theme.ar-ring-cyan : Theme.ar-ring-dim;
+        opacity: root.adjusting ? 1.0 : 0.0;
+        animate opacity { duration: 300ms; easing: ease-out; }
+    }
+
+    // Adjust 中心：段名 + 大数值（{value}{unit}），cyan。
+    adjust-core := Rectangle {
+        width: 360px;
+        height: 200px;
+        x: root.cx - self.width / 2;
+        y: root.cy - self.height / 2;
+        background: transparent;
+        opacity: root.adjusting ? 1.0 : 0.0;
+        animate opacity { duration: 300ms; easing: ease-out; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            Text {
+                text: root.focused < root.segments.length ? root.segments[root.focused].label : "";
+                font-size: 24px;
+                color: Theme.ar-ring-dim;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: "\{root.adjust-value}\{root.adjust-unit}";
+                font-size: 88px;
+                font-weight: 700;
+                color: Theme.ar-ring-cyan;
+                horizontal-alignment: center;
+            }
+        }
     }
 
     // 中心核：固定尺寸容器居中（M1 用 preferred-* 定位导致不渲染，
@@ -70,8 +129,8 @@ export component RadialRing inherits Rectangle {
         x: root.cx - self.width / 2;
         y: root.cy - self.height / 2;
         background: transparent;
-        // 换段回弹：轻微透明度过渡（终态静止）。
-        opacity: 1.0;
+        // 换段回弹：轻微透明度过渡（终态静止）。Adjust 态淡出让位给表盘。
+        opacity: root.adjusting ? 0.0 : 1.0;
         animate opacity { duration: 220ms; easing: ease-out; }
         // 防御：模型为空时不索引（避免越界默认值）。
         if root.segments.length > 0 : VerticalLayout {
