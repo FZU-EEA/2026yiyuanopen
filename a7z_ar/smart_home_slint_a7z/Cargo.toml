@@ -8,7 +8,13 @@ description = "Slint port of the QSM368ZP smart home Flutter UI"
 slint = { version = "1.8", default-features = false, features = [
   "backend-linuxkms-noseat",  # DRM+KMS for flutter-pi replacement on board
   "backend-winit",            # desktop dev
-  "renderer-femtovg",         # OpenGL ES 2.0, ideal for Mali G52
+  "renderer-femtovg",         # OpenGL ES 2.0 (kept for boards with working GL)
+  # A7Z PowerVR GL stack is broken (DRI2 authenticate fails, zink absent):
+  # femtovg busy-loops in render-prep (100% CPU, 0fps) whenever it presents a
+  # full-screen layer (e.g. the idle lock screen). The software renderer
+  # bypasses GL entirely and fixes it — selected via SLINT_BACKEND=winit-software
+  # in tools/smart-home.service. See screenshots/lock-swrender.png.
+  "renderer-software",        # CPU raster — REQUIRED on A7Z (broken GL)
   "std",
   "compat-1-2",
 ] }

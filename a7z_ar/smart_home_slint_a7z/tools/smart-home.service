@@ -18,7 +18,11 @@ WorkingDirectory=/opt/smart_home_slint
 # the display manager was disabled; we keep the simpler X11 path.
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=/var/run/lightdm/root/:0
-Environment=SLINT_BACKEND=winit
+# A7Z PowerVR GL is broken (DRI2 authenticate fails) -> femtovg busy-loops at
+# 100% CPU when presenting any full-screen layer (the idle lock screen). The
+# Slint software renderer bypasses GL entirely. Needs the renderer-software
+# feature (Cargo.toml). Was `winit` (femtovg). See lock-swrender.png.
+Environment=SLINT_BACKEND=winit-software
 # Borderless fullscreen — Slint's winit backend honors SLINT_FULLSCREEN, so we
 # cover the lightdm panel/title bar without ar-hud's title-matched wmctrl
 # helper (/usr/local/bin/ar-hud-fullscreen greps 'AR HUD', not this window).
