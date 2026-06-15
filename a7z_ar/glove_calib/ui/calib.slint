@@ -1,0 +1,91 @@
+// Guided glove-calibration screen (A7Z, software-rendered). All state is driven
+// from Rust each tick; this file is pure presentation.
+
+export component CalibWindow inherits Window {
+    in property <string> instruction: "";
+    in property <string> hint: "";
+    in property <float> progress: 0.0;   // 0..1 for the current step
+    in property <bool> connected: false;
+    in property <bool> capturing: false;
+    in property <[float]> bends: [0, 0, 0, 0, 0];   // 0..1 per finger, live
+
+    title: "Glove Calibration";
+    background: #05070d;
+    preferred-width: 1280px;
+    preferred-height: 720px;
+
+    VerticalLayout {
+        padding: 48px;
+        spacing: 22px;
+        alignment: center;
+
+        Text {
+            text: "手套校准";
+            color: #66ccff;
+            font-size: 36px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: connected ? "● 手套已连接" : "○ 等待手套连接…";
+            color: connected ? #4cd986 : #d98a4c;
+            font-size: 18px;
+            horizontal-alignment: center;
+        }
+
+        Rectangle { height: 12px; }
+
+        Text {
+            text: instruction;
+            color: white;
+            font-size: 60px;
+            font-weight: 800;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: hint;
+            color: #9aa3b2;
+            font-size: 24px;
+            horizontal-alignment: center;
+        }
+
+        Rectangle { height: 18px; }
+
+        // Live per-finger flex bars (thumb..pinky).
+        HorizontalLayout {
+            alignment: center;
+            spacing: 20px;
+            height: 150px;
+            for b in bends: Rectangle {
+                width: 52px;
+                background: #131a28;
+                border-radius: 8px;
+                Rectangle {
+                    width: parent.width;
+                    height: max(4px, parent.height * b);
+                    y: parent.height - self.height;
+                    background: #3aa0ff;
+                    border-radius: 8px;
+                }
+            }
+        }
+
+        Rectangle { height: 10px; }
+
+        // Step progress bar.
+        Rectangle {
+            height: 16px;
+            background: #131a28;
+            border-radius: 8px;
+            Rectangle {
+                x: 0;
+                width: parent.width * progress;
+                height: parent.height;
+                background: capturing ? #4cd986 : #3aa0ff;
+                border-radius: 8px;
+            }
+        }
+    }
+}

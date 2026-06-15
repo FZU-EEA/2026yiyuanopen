@@ -1,0 +1,11 @@
+[Unit]
+Description=Guided glove calibration (one-shot; takes over screen + radio, then restores)
+# Manual trigger:  sudo systemctl start glove-calib
+# Runs the launcher, which stops smart-home + ar-glove, runs the guided UI to
+# completion (writes /etc/ar-glove/calib.json), then restarts both.
+After=smart-home.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/glove-calib.sh
+TimeoutStartSec=120
