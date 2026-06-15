@@ -138,6 +138,10 @@ impl Frame {
 
     /// Map this frame to zero or more input events (skeleton heuristic — a
     /// real sink would track edges/state per hand).
+    ///
+    /// Superseded by `keymap::KeyMap` for the ring bridge (C1); retained for the
+    /// pointer-style helmet/HUD path and its offset tests.
+    #[allow(dead_code)]
     pub fn to_input(&self, hand: Hand) -> Vec<InputEvent> {
         let mut out = Vec::new();
         out.push(InputEvent::PointerHint {
