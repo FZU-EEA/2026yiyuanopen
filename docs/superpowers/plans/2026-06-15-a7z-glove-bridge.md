@@ -108,6 +108,15 @@ mod tests {
 - HAPTIC 回写（Control 特征）确认震。
 - 真手套端到端：戴手→腕转→环转，捏合→选中。
 
+### C2 前必修（C1 code review 暴露，仅影响真手套路径，sim 路径不受影响）
+- **手势边沿检测**（`keymap.rs:61-66`）：现在每帧 gesture 匹配就发键；真手套连续流帧 → 按住 PINCH/OPEN/FIST 会狂发 Enter/Space/Esc。改：`KeyMap` 记 `last_gesture`，仅在跳变(neutral→手势)时发一次。sim 因每手势只发一帧而掩盖了此问题。
+- **四元数 roll 推导**（`keymap.rs:68-80`）：现用 `quat[1]` 当相对 roll，是 `≈sin(θ/2)·axis`，非线性、过 ~90° 变号 → 真 IMU 连续腕滚时累加器会停滞/反向。改：从四元数 `atan2` 取前臂轴 roll、累加**解缠**角度增量；`STEP` 改成角度阈值。**需用真手套 IMU 数据校准轴/约定**，故放 C2 验证。sim 用合成单调值掩盖了此问题（届时 `sim.rs` 也要发真实滚动四元数）。
+- **X 焦点管理**（C1 验证时实测）：常驻 `optic-hud` Chromium kiosk 抢 X 键盘焦点；家居模式必须把 smart_home 抬到最前并夺焦（或停 kiosk），注入键才落到环上。归 `ar-mode-switcher` 进入 home 模式时处理。
+- 次要硬化（C1 review，可选）：`send()` 非原子（部分写可能卡住按键）、`write_event` 短写 errno、send 连续失败无回退。
+
+### C1 实测状态（已完成并验证）
+keymap（6/6 单测）+ KeySink（uinput libc）+ sim（`AR_GLOVE_SIM=1` 绕过 BLE）已实现，板上验证合成手套 → 环召唤 + 旋转（截图 `screenshots/glove-sim-a.png`/`-b.png`）。commit `cb10b1c`/`f2eb11b`/`a3257d8`，已 push。Review 判 APPROVE，无 Critical，uinput FFI 布局/ioctl/资源清理均正确。
+
 ## 自检对照 spec §9
 - roll→Left/Right、PINCH→Select、OPEN→Summon、FIST→Back：Task 1 ✓（HAPTIC/POINT 详看留 C2/后续）
 - 触觉回写：C2 ✓（C1 无手套不可发）
