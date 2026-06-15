@@ -12,6 +12,11 @@
 //! sources stay connected the engine does not actively re-scan (v2 rule), so
 //! presence changes are observed on disconnect. A production build would add
 //! a low-duty presence scan windowed to the gateway address only.
+//!
+//! NOTE: the live glove transport is now `l2cap.rs` (raw L2CAP ATT, bluetoothd
+//! stopped). This bluer-based engine is retained for the `HubEvent` type and as
+//! a reference/fallback for a future helmet path; it is not started by `main`.
+#![allow(dead_code)]
 
 use std::time::Duration;
 

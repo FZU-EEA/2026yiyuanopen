@@ -1,0 +1,409 @@
+//! Raw L2CAP ATT glove transport — the A7Z's *working* BLE-central path.
+//!
+//! Why not bluer/bluetoothd? On this AIC8800D80 controller bluetoothd's
+//! background scan / auto-connect jams the single LE-initiator slot, so
+//! `Device1.Connect()` returns `EBUSY`; and with `HCI_ADVERTISING` set the
+//! kernel routes an L2CAP LE connect down the slave (directed-advertising)
+//! path and rejects it with `EINVAL`. The recipe that actually holds a central
+//! link (proven by btmon + raw HCI, 2026-06-15) is:
+//!
+//!   bluetoothd OFF · `btmgmt le on` · **advertising OFF** · LE *Extended*
+//!   Create Connection (the legacy 0x000d form is `Command Disallowed`).
+//!
+//! With advertising cleared the kernel takes `hci_connect_le_scan()` (central)
+//! and a plain L2CAP ATT socket connects and streams. We open that socket
+//! directly (libc) and run a tiny ATT client: optional MTU exchange → Find
+//! Information sweep to locate the input characteristic's CCCD → write 0x0001
+//! to enable notifications → forward each 40-byte notify payload as a
+//! `HubEvent::Frame`, identical to what the old bluer path produced, so the
+//! 解算 core (calib/gesture/roll) downstream is untouched.
+
+use std::os::raw::{c_int, c_void};
+use std::thread;
+use std::time::Duration;
+
+use tokio::sync::mpsc::UnboundedSender;
+use tracing::{debug, error, info, warn};
+
+use crate::ble::HubEvent;
+use crate::registry::{Hand, SourceKind};
+
+// --- BlueZ/Linux constants the `libc` crate doesn't expose ---
+const AF_BLUETOOTH: c_int = 31;
+const BTPROTO_L2CAP: c_int = 0;
+const SOL_BLUETOOTH: c_int = 274;
+const BT_SECURITY: c_int = 4;
+const BT_SECURITY_LOW: u8 = 1;
+const L2CAP_CID_ATT: u16 = 4;
+const BDADDR_LE_PUBLIC: u8 = 1;
+
+/// glove_L BLE MAC (stable). Override with `AR_GLOVE_ADDR=AA:BB:..`.
+const DEFAULT_GLOVE_ADDR: &str = "00:9C:17:26:50:D0";
+
+/// Input characteristic UUID 5c8e7a00-9b21-4c3e-9a10-9d6f5b3a0002 in ATT wire
+/// order (128-bit little-endian) — what a Find Information response carries.
+const GLOVE_INPUT_UUID_LE: [u8; 16] = [
+    0x02, 0x00, 0x3a, 0x5b, 0x6f, 0x9d, 0x10, 0x9a, 0x3e, 0x4c, 0x21, 0x9b, 0x00, 0x7a, 0x8e, 0x5c,
+];
+/// Client Characteristic Configuration descriptor UUID (0x2902), wire order.
+const CCCD_UUID_LE: [u8; 2] = [0x02, 0x29];
+
+#[repr(C)]
+struct SockAddrL2 {
+    l2_family: u16,
+    l2_psm: u16,
+    l2_bdaddr: [u8; 6],
+    l2_cid: u16,
+    l2_bdaddr_type: u8,
+}
+
+/// "00:9C:17:26:50:D0" → the 6 raw bytes in L2CAP (little-endian) order.
+fn parse_addr_le(s: &str) -> Option<[u8; 6]> {
+    let parts: Vec<&str> = s.split(':').collect();
+    if parts.len() != 6 {
+        return None;
+    }
+    let mut b = [0u8; 6];
+    for (i, p) in parts.iter().enumerate() {
+        b[5 - i] = u8::from_str_radix(p.trim(), 16).ok()?;
+    }
+    Some(b)
+}
+
+/// Forever: prepare the controller as a central, hold the glove link, reconnect
+/// on drop. Runs on a dedicated blocking thread (raw sockets, not async).
+pub fn run_glove_reader(tx: UnboundedSender<HubEvent>) {
+    let addr_str = std::env::var("AR_GLOVE_ADDR").unwrap_or_else(|_| DEFAULT_GLOVE_ADDR.to_string());
+    let dst = match parse_addr_le(&addr_str) {
+        Some(d) => d,
+        None => {
+            error!(addr = %addr_str, "AR_GLOVE_ADDR is not a valid BD address");
+            return;
+        }
+    };
+    info!(glove = %addr_str, "glove transport: raw L2CAP ATT (bluetoothd-free central)");
+    setup_controller();
+
+    let mut fails = 0u32;
+    loop {
+        match connect_and_pump(dst, &tx) {
+            Ok(()) => {
+                fails = 0;
+                info!("glove link ended; reconnecting");
+            }
+            Err(e) => {
+                fails += 1;
+                warn!(error = %e, "glove link error; reconnecting");
+            }
+        }
+        // Don't power-cycle the radio on every drop (it churns the glove link);
+        // only re-assert central config if connects keep failing (advertising
+        // could have crept back).
+        if fails > 0 && fails % 5 == 0 {
+            warn!(fails, "repeated glove failures — re-asserting central config");
+            ensure_central();
+        }
+        thread::sleep(Duration::from_secs(2));
+    }
+}
+
+/// Open the ATT socket, discover + subscribe, then pump notify frames until the
+/// link drops. Returns Ok on a clean end (link closed / consumer gone).
+fn connect_and_pump(dst: [u8; 6], tx: &UnboundedSender<HubEvent>) -> std::io::Result<()> {
+    let fd = open_att(dst, BDADDR_LE_PUBLIC)?;
+    let _guard = FdGuard(fd);
+    info!("glove L2CAP ATT connected");
+    let cccd = discover_input_cccd(fd)?;
+    info!(cccd = format!("0x{cccd:04x}"), "glove input CCCD found; enabling notify");
+    att_write(fd, &[0x12, (cccd & 0xff) as u8, (cccd >> 8) as u8, 0x01, 0x00])?;
+    let _ = att_read_until(fd, &[0x13], 4); // Write Response (best-effort)
+    info!("glove notifications enabled — streaming frames");
+
+    let mut buf = [0u8; 64];
+
+    let mut frames: u64 = 0;
+    loop {
+        let n = match att_read(fd, &mut buf, 4000) {
+            Ok(0) => {
+                warn!("glove link closed (EOF)");
+                return Ok(());
+            }
+            Ok(n) => n,
+            Err(e) if is_timeout(&e) => {
+                warn!("glove read timeout — assuming link dead");
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        // ATT Handle Value Notification: [0x1B, handle_lo, handle_hi, value..]
+        if n >= 3 && buf[0] == 0x1b {
+            frames += 1;
+            if frames == 1 || frames % 256 == 0 {
+                info!(frames, len = n - 3, "glove frame stream alive");
+            }
+            let frame = buf[3..n].to_vec();
+            if tx
+                .send(HubEvent::Frame {
+                    kind: SourceKind::Glove(Hand::Left),
+                    data: frame,
+                })
+                .is_err()
+            {
+                return Ok(()); // dispatch loop gone
+            }
+        }
+    }
+}
+
+/// Sweep Find Information (0x04) over the whole handle range, locating the input
+/// characteristic's value handle (128-bit UUID match) and the first CCCD (0x2902)
+/// after it.
+fn discover_input_cccd(fd: c_int) -> std::io::Result<u16> {
+    // MTU exchange — the response can arrive several seconds late on this link,
+    // so read until we actually see it (0x03), skipping stragglers, before the
+    // sweep. Without a larger MTU the 40-byte input frames would be truncated.
+    att_write(fd, &[0x02, 0xf7, 0x00])?; // request ATT_MTU = 247
+    match att_read_until(fd, &[0x03], 10) {
+        Ok(pdu) => debug!(len = pdu.len(), "MTU negotiated"),
+        Err(e) => warn!(error = %e, "MTU exchange failed; continuing with default MTU"),
+    }
+
+    let mut value_handle: Option<u16> = None;
+    let mut seen: u32 = 0;
+    let mut start: u16 = 0x0001;
+    loop {
+        att_write(fd, &[0x04, (start & 0xff) as u8, (start >> 8) as u8, 0xff, 0xff])?;
+        // Accept a Find Information Response (0x05) or an Error Response (0x01,
+        // = Attribute Not Found → end of table); skip any late/notify stragglers.
+        let pdu = att_read_until(fd, &[0x05, 0x01], 5)?;
+        if pdu[0] == 0x01 {
+            break;
+        }
+        let fmt = pdu[1];
+        let step = if fmt == 1 { 4 } else { 18 };
+        let data = &pdu[2..];
+        let mut last = start;
+        let mut i = 0;
+        while i + step <= data.len() {
+            let handle = u16::from_le_bytes([data[i], data[i + 1]]);
+            let uuid = &data[i + 2..i + step];
+            seen += 1;
+            if step == 18 && uuid == GLOVE_INPUT_UUID_LE {
+                value_handle = Some(handle);
+            } else if step == 4 && uuid == CCCD_UUID_LE {
+                if let Some(vh) = value_handle {
+                    if handle > vh {
+                        return Ok(handle);
+                    }
+                }
+            }
+            last = handle;
+            i += step;
+        }
+        if last >= 0xffff {
+            break;
+        }
+        start = last + 1;
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        format!("glove input CCCD not found (saw {seen} attrs, value_handle={value_handle:?})"),
+    ))
+}
+
+/// Read ATT PDUs until one whose opcode is in `ops` arrives, skipping stragglers
+/// (a late MTU response, an early notification). Each read honours the socket's
+/// SO_RCVTIMEO; `tries` bounds how many timeouts + skips we tolerate so a slow
+/// or chatty link can't wedge discovery.
+fn att_read_until(fd: c_int, ops: &[u8], tries: u32) -> std::io::Result<Vec<u8>> {
+    let mut buf = [0u8; 512];
+    let mut budget = tries;
+    loop {
+        match att_read(fd, &mut buf, 2000) {
+            Ok(0) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "link closed",
+                ))
+            }
+            Ok(n) if n >= 1 && ops.contains(&buf[0]) => return Ok(buf[..n].to_vec()),
+            Ok(n) => {
+                if n >= 1 {
+                    debug!(got = format!("0x{:02x}", buf[0]), "skip unexpected ATT pdu");
+                }
+                if budget == 0 {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::Other,
+                        "too many unexpected ATT pdus",
+                    ));
+                }
+                budget -= 1;
+            }
+            Err(e) if is_timeout(&e) => {
+                if budget == 0 {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "att_read_until timed out",
+                    ));
+                }
+                budget -= 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+// ---- raw socket helpers ----------------------------------------------------
+
+fn open_att(dst: [u8; 6], dst_type: u8) -> std::io::Result<c_int> {
+    unsafe {
+        let fd = libc::socket(AF_BLUETOOTH, libc::SOCK_SEQPACKET, BTPROTO_L2CAP);
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // No SMP on the glove → request the lowest security so we don't pair.
+        let sec = [BT_SECURITY_LOW, 0u8];
+        libc::setsockopt(
+            fd,
+            SOL_BLUETOOTH,
+            BT_SECURITY,
+            sec.as_ptr() as *const c_void,
+            sec.len() as libc::socklen_t,
+        );
+        // Receive timeout so a dead link surfaces instead of blocking forever,
+        // and so att_read_until's retry budget stays responsive.
+        let tv = libc::timeval {
+            tv_sec: 2,
+            tv_usec: 0,
+        };
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_RCVTIMEO,
+            &tv as *const _ as *const c_void,
+            std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+        );
+        // Bind source to BDADDR_ANY on the ATT CID, LE-public (matches BlueZ).
+        let src = SockAddrL2 {
+            l2_family: AF_BLUETOOTH as u16,
+            l2_psm: 0,
+            l2_bdaddr: [0; 6],
+            l2_cid: L2CAP_CID_ATT,
+            l2_bdaddr_type: BDADDR_LE_PUBLIC,
+        };
+        if libc::bind(
+            fd,
+            &src as *const _ as *const libc::sockaddr,
+            std::mem::size_of::<SockAddrL2>() as libc::socklen_t,
+        ) < 0
+        {
+            let e = std::io::Error::last_os_error();
+            libc::close(fd);
+            return Err(e);
+        }
+        let dsa = SockAddrL2 {
+            l2_family: AF_BLUETOOTH as u16,
+            l2_psm: 0,
+            l2_bdaddr: dst,
+            l2_cid: L2CAP_CID_ATT,
+            l2_bdaddr_type: dst_type,
+        };
+        if libc::connect(
+            fd,
+            &dsa as *const _ as *const libc::sockaddr,
+            std::mem::size_of::<SockAddrL2>() as libc::socklen_t,
+        ) < 0
+        {
+            let e = std::io::Error::last_os_error();
+            libc::close(fd);
+            return Err(e);
+        }
+        Ok(fd)
+    }
+}
+
+fn att_write(fd: c_int, pdu: &[u8]) -> std::io::Result<()> {
+    let n = unsafe { libc::write(fd, pdu.as_ptr() as *const c_void, pdu.len()) };
+    if n < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Wait up to `timeout_ms` for readability (via poll, like Python's select-based
+/// timeout — more reliable than a blocking SO_RCVTIMEO read on this L2CAP
+/// driver), then read one PDU. Returns EAGAIN on timeout, Ok(0) on hangup.
+fn att_read(fd: c_int, buf: &mut [u8], timeout_ms: i32) -> std::io::Result<usize> {
+    let mut pfd = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let r = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
+    if r < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    if r == 0 {
+        return Err(std::io::Error::from_raw_os_error(libc::EAGAIN));
+    }
+    if pfd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
+        && pfd.revents & libc::POLLIN == 0
+    {
+        return Ok(0); // peer gone, nothing left to read
+    }
+    let n = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut c_void, buf.len()) };
+    if n < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(n as usize)
+}
+
+fn is_timeout(e: &std::io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(libc::EAGAIN) | Some(libc::EWOULDBLOCK))
+}
+
+/// Closes the fd on scope exit (covers all early returns in connect_and_pump).
+struct FdGuard(c_int);
+impl Drop for FdGuard {
+    fn drop(&mut self) {
+        unsafe {
+            libc::close(self.0);
+        }
+    }
+}
+
+// ---- controller preparation ------------------------------------------------
+
+/// Take the radio away from bluetoothd/ar-mode-switcher and make it a clean
+/// central. Idempotent; safe to call repeatedly.
+fn setup_controller() {
+    info!("controller: claiming hci0 as central (stop bluetoothd, advertising off)");
+    run("systemctl", &["stop", "ar-mode-switcher"]);
+    run("systemctl", &["stop", "bluetooth"]);
+    run("hciconfig", &["hci0", "down"]);
+    run("hciconfig", &["hci0", "up"]);
+    ensure_central();
+    // The controller needs a moment after the power-cycle before LE connects
+    // behave; without it the first ATT exchange stalls (observed: MTU response
+    // lagging >10s). Matches the proven manual recipe's settle.
+    thread::sleep(Duration::from_millis(1500));
+}
+
+/// The `btmgmt` sequence that clears `HCI_ADVERTISING` and leaves the controller
+/// LE-enabled and connectable-off — the state in which L2CAP central connects
+/// succeed on this chip.
+fn ensure_central() {
+    run("btmgmt", &["-i", "hci0", "power", "off"]);
+    run("btmgmt", &["-i", "hci0", "le", "on"]);
+    run("btmgmt", &["-i", "hci0", "connectable", "off"]);
+    run("btmgmt", &["-i", "hci0", "advertising", "off"]);
+    run("btmgmt", &["-i", "hci0", "power", "on"]);
+}
+
+fn run(cmd: &str, args: &[&str]) {
+    let _ = std::process::Command::new(cmd)
+        .args(args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}

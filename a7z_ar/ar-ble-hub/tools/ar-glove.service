@@ -1,0 +1,26 @@
+[Unit]
+Description=AR glove BLE-central input hub (A7Z raw-L2CAP ATT -> ring 解算)
+Documentation=file:///docs/superpowers/plans/2026-06-15-glove-ring-control.md
+After=network.target
+# The hub owns hci0 as a raw-L2CAP central. On this AIC8800 controller bluetoothd
+# jams the single LE-initiator slot (EBUSY) and its advertising state blocks the
+# central connect (EINVAL); the hub therefore stops bluetoothd + the BLE mode
+# switcher and forces the radio central-only via btmgmt itself (see l2cap.rs).
+# Declaring the conflict keeps systemd's view consistent. smart-home (the ring
+# UI this drives) is intentionally NOT conflicted — it keeps running.
+Conflicts=bluetooth.service ar-mode-switcher.service
+
+[Service]
+Type=simple
+User=root
+Environment=RUST_LOG=info
+# glove_L BLE MAC; override here if the glove hardware changes.
+Environment=AR_GLOVE_ADDR=00:9C:17:26:50:D0
+ExecStart=/usr/local/bin/ar-ble-hub
+Restart=always
+RestartSec=3
+StandardOutput=append:/var/log/ar-glove.log
+StandardError=append:/var/log/ar-glove.log
+
+[Install]
+WantedBy=multi-user.target

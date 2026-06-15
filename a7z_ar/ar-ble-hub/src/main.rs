@@ -19,6 +19,7 @@ mod home;
 mod input;
 mod keymap;
 mod keysink;
+mod l2cap;
 mod mode;
 mod registry;
 mod roll;
@@ -80,7 +81,15 @@ async fn main() -> Result<()> {
 
     let (tx, mut rx) = unbounded_channel::<HubEvent>();
 
-    let engine = ble::run_engine(tx);
+    // Glove input arrives over a raw-L2CAP ATT socket on a dedicated blocking
+    // thread (bluetoothd is stopped and the radio is forced central-only; see
+    // l2cap.rs for why bluer/bluetoothd can't connect on this controller). It
+    // feeds the same HubEvent channel the old bluer engine used, so the 解算
+    // path below — calib → gesture/roll → uinput — is unchanged.
+    let tx_glove = tx.clone();
+    std::thread::spawn(move || l2cap::run_glove_reader(tx_glove));
+    drop(tx); // reader holds the only sender; rx closes if it ever exits
+
     let consume = async {
         // Glove 解算 state: the A7Z normalises flex (calib) and derives gestures
         // + wrist roll itself (the glove ships raw). Calibration hot-reloads when
@@ -126,7 +135,6 @@ async fn main() -> Result<()> {
     };
 
     select! {
-        _ = engine => warn!("BLE engine exited unexpectedly"),
         _ = consume => warn!("event consumer exited (channel closed)"),
         _ = sigterm.recv() => info!("SIGTERM received"),
         _ = sigint.recv()  => info!("SIGINT received"),
