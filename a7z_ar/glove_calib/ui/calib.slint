@@ -7,6 +7,7 @@ export component CalibWindow inherits Window {
     in property <float> progress: 0.0;   // 0..1 for the current step
     in property <bool> connected: false;
     in property <bool> capturing: false;
+    in property <int> active_finger: -1;            // 0..4 highlighted, -1 none
     in property <[float]> bends: [0, 0, 0, 0, 0];   // 0..1 per finger, live
 
     title: "Glove Calibration";
@@ -58,15 +59,17 @@ export component CalibWindow inherits Window {
             alignment: center;
             spacing: 20px;
             height: 150px;
-            for b in bends: Rectangle {
+            for b[i] in bends: Rectangle {
                 width: 52px;
-                background: #131a28;
+                background: i == active_finger ? #1d3a2a : #131a28;
+                border-width: i == active_finger ? 2px : 0px;
+                border-color: #4cd986;
                 border-radius: 8px;
                 Rectangle {
                     width: parent.width;
                     height: max(4px, parent.height * b);
                     y: parent.height - self.height;
-                    background: #3aa0ff;
+                    background: i == active_finger ? #4cd986 : #3aa0ff;
                     border-radius: 8px;
                 }
             }

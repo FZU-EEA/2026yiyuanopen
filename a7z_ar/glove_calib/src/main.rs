@@ -42,22 +42,44 @@ enum Pose {
 struct Step {
     kind: Kind,
     pose: Option<Pose>,
+    /// For per-finger fist capture: which finger (0..4) this step calibrates.
+    finger: Option<usize>,
     secs: f32,
     instr: &'static str,
     hint: &'static str,
 }
 
+const FINGER_PREP: [&str; 5] = [
+    "请只弯曲 拇指",
+    "请只弯曲 食指",
+    "请只弯曲 中指",
+    "请只弯曲 无名指",
+    "请只弯曲 小指",
+];
+const FINGER_CAP: [&str; 5] = [
+    "采集中…(拇指)",
+    "采集中…(食指)",
+    "采集中…(中指)",
+    "采集中…(无名指)",
+    "采集中…(小指)",
+];
+
+/// Per-finger flow: one whole-hand OPEN baseline, then each finger's FIST curl
+/// captured individually (others extended), then the level pose.
 fn steps() -> Vec<Step> {
-    vec![
-        Step { kind: Kind::Intro,   pose: None,               secs: 3.0, instr: "准备校准", hint: "戴好手套,跟随屏幕完成 3 个动作" },
-        Step { kind: Kind::Prep,    pose: Some(Pose::Open),   secs: 2.5, instr: "请张开五指", hint: "五指尽量张开,保持不动" },
-        Step { kind: Kind::Capture, pose: Some(Pose::Open),   secs: 1.5, instr: "采集中…",   hint: "保持张开" },
-        Step { kind: Kind::Prep,    pose: Some(Pose::Fist),   secs: 2.5, instr: "请握紧拳头", hint: "用力握拳,保持不动" },
-        Step { kind: Kind::Capture, pose: Some(Pose::Fist),   secs: 1.5, instr: "采集中…",   hint: "保持握拳" },
-        Step { kind: Kind::Prep,    pose: Some(Pose::Level),  secs: 2.5, instr: "手掌水平放平", hint: "手背朝上,静止不动" },
-        Step { kind: Kind::Capture, pose: Some(Pose::Level),  secs: 1.5, instr: "采集中…",   hint: "保持静止" },
-        Step { kind: Kind::Done,    pose: None,               secs: 4.0, instr: "校准完成 ✓", hint: "" },
-    ]
+    let mut v = vec![
+        Step { kind: Kind::Intro,   pose: None,             finger: None, secs: 3.0, instr: "准备逐指校准", hint: "戴好手套,跟随屏幕逐根完成" },
+        Step { kind: Kind::Prep,    pose: Some(Pose::Open), finger: None, secs: 2.5, instr: "请张开五指", hint: "五指尽量张开,保持不动" },
+        Step { kind: Kind::Capture, pose: Some(Pose::Open), finger: None, secs: 1.5, instr: "采集中…(张开)", hint: "保持张开" },
+    ];
+    for i in 0..5 {
+        v.push(Step { kind: Kind::Prep,    pose: Some(Pose::Fist), finger: Some(i), secs: 2.5, instr: FINGER_PREP[i], hint: "只弯这一根,其余尽量伸直" });
+        v.push(Step { kind: Kind::Capture, pose: Some(Pose::Fist), finger: Some(i), secs: 1.5, instr: FINGER_CAP[i],  hint: "保持弯曲" });
+    }
+    v.push(Step { kind: Kind::Prep,    pose: Some(Pose::Level), finger: None, secs: 2.5, instr: "手掌水平放平", hint: "手背朝上,静止不动" });
+    v.push(Step { kind: Kind::Capture, pose: Some(Pose::Level), finger: None, secs: 1.5, instr: "采集中…(水平)", hint: "保持静止" });
+    v.push(Step { kind: Kind::Done,    pose: None,             finger: None, secs: 4.0, instr: "校准完成 ✓", hint: "" });
+    v
 }
 
 struct State {
@@ -166,6 +188,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.set_progress(progress);
             ui.set_connected(connected);
             ui.set_capturing(step.kind == Kind::Capture);
+            ui.set_active_finger(step.finger.map(|f| f as i32).unwrap_or(-1));
             let bends: Vec<f32> = st
                 .latest_bend
                 .iter()
@@ -173,8 +196,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .collect();
             ui.set_bends(ModelRc::new(VecModel::from(bends)));
 
-            // Step transition.
-            if elapsed >= step.secs {
+            // Step transition. Hold on the intro until the glove is actually
+            // streaming, so the first capture window never runs empty while the
+            // L2CAP reader is still claiming the radio / connecting.
+            let hold_intro = step.kind == Kind::Intro && !connected;
+            if elapsed >= step.secs && !hold_intro {
                 // On leaving a capture step, store its average.
                 if step.kind == Kind::Capture {
                     match step.pose {
@@ -184,10 +210,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 st.calib.open[i] = (st.bend_sum[i] / c) as i32;
                             }
                         }
+                        // Per-finger: only the active finger's curled value is stored.
                         Some(Pose::Fist) if st.bend_cnt > 0 => {
-                            let c = st.bend_cnt as i64;
-                            for i in 0..5 {
-                                st.calib.fist[i] = (st.bend_sum[i] / c) as i32;
+                            if let Some(fi) = step.finger {
+                                let c = st.bend_cnt as i64;
+                                st.calib.fist[fi] = (st.bend_sum[fi] / c) as i32;
                             }
                         }
                         Some(Pose::Level) if st.acc_cnt > 0 => {
