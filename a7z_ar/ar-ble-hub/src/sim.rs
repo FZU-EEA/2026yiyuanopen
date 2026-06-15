@@ -33,6 +33,8 @@ fn frame(gesture: Gesture, roll_qx: i16) -> Frame {
         bend: [0; 5],
         quat: [0, roll_qx, 0, 0],
         aux: 0,
+        accel: [0; 3],
+        gyro: [0; 3],
     }
 }
 

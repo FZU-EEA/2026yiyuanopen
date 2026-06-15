@@ -99,6 +99,8 @@ mod tests {
             bend: [0; 5],
             quat: [0, qx, 0, 0],
             aux: 0,
+            accel: [0; 3],
+            gyro: [0; 3],
         }
     }
 

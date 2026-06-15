@@ -86,10 +86,17 @@ pub struct Frame {
     pub flags: u8,
     /// thumb, index, middle, ring, pinky — calibrated 0..1000.
     pub bend: [u16; 5],
-    /// w, x, y, z — unit quaternion, q15.
+    /// w, x, y, z — unit quaternion, q15. Firmware ships identity (32767,0,0,0):
+    /// the A7Z fuses orientation from `accel`/`gyro` itself (see roll.rs).
     pub quat: [i16; 4],
     /// peak linear-accel magnitude (mg) since last frame, for tap detect.
     pub aux: i16,
+    /// raw accelerometer x,y,z in mg (raw-IMU variant, payload offset 24). Zero
+    /// on the 24-byte base frame.
+    pub accel: [i16; 3],
+    /// raw gyro x,y,z in 0.01 deg/s (raw-IMU variant, payload offset 30). Zero
+    /// on the 24-byte base frame.
+    pub gyro: [i16; 3],
 }
 
 impl Frame {
@@ -119,6 +126,8 @@ impl Frame {
         let p = payload;
         let u16le = |o: usize| u16::from_le_bytes([p[o], p[o + 1]]);
         let i16le = |o: usize| i16::from_le_bytes([p[o], p[o + 1]]);
+        // Raw-IMU variant (LEN>=36) carries accel (off 24) + gyro (off 30).
+        let imu6 = len >= 36;
         Some(Frame {
             version: p[0] >> 4,
             hand_bit: p[0] & 0x01,
@@ -128,6 +137,8 @@ impl Frame {
             bend: [u16le(4), u16le(6), u16le(8), u16le(10), u16le(12)],
             quat: [i16le(14), i16le(16), i16le(18), i16le(20)],
             aux: i16le(22),
+            accel: if imu6 { [i16le(24), i16le(26), i16le(28)] } else { [0; 3] },
+            gyro: if imu6 { [i16le(30), i16le(32), i16le(34)] } else { [0; 3] },
         })
     }
 
@@ -195,6 +206,34 @@ mod tests {
         assert!(f.calibrated());
         assert_eq!(f.bend[0], 1000);
         assert_eq!(f.quat[0], 32767);
+    }
+
+    /// 36-byte raw-IMU payload: base 24 + accel(24..29) + gyro(30..35).
+    fn sample_payload_imu() -> Vec<u8> {
+        let mut p = sample_payload();
+        p.resize(36, 0);
+        p[24..26].copy_from_slice(&100i16.to_le_bytes());
+        p[26..28].copy_from_slice(&(-200i16).to_le_bytes());
+        p[28..30].copy_from_slice(&1000i16.to_le_bytes());
+        p[30..32].copy_from_slice(&5i16.to_le_bytes());
+        p[32..34].copy_from_slice(&(-6i16).to_le_bytes());
+        p[34..36].copy_from_slice(&7i16.to_le_bytes());
+        p
+    }
+
+    #[test]
+    fn parses_raw_imu_variant() {
+        let f = Frame::parse(&envelope(&sample_payload_imu())).expect("imu frame parses");
+        assert_eq!(f.accel, [100, -200, 1000]);
+        assert_eq!(f.gyro, [5, -6, 7]);
+        assert_eq!(f.bend[0], 1000); // base fields still correct alongside IMU
+    }
+
+    #[test]
+    fn base_24b_frame_has_zero_imu() {
+        let f = Frame::parse(&envelope(&sample_payload())).expect("base parses");
+        assert_eq!(f.accel, [0, 0, 0]);
+        assert_eq!(f.gyro, [0, 0, 0]);
     }
 
     #[test]

@@ -12,6 +12,8 @@
 //! forwarding are logged stubs marked TODO.
 
 mod ble;
+mod calib;
+mod gesture;
 mod glove;
 mod home;
 mod input;
@@ -19,6 +21,7 @@ mod keymap;
 mod keysink;
 mod mode;
 mod registry;
+mod roll;
 mod sim;
 
 use std::time::Duration;
@@ -30,10 +33,13 @@ use tokio::sync::mpsc::unbounded_channel;
 use tracing::{debug, error, info, warn};
 
 use ble::HubEvent;
-use keymap::KeyMap;
+use calib::Calib;
+use gesture::GestureSolver;
+use keymap::{Action, KeyMap};
 use keysink::KeySink;
 use mode::ModeArbiter;
 use registry::SourceKind;
+use roll::RollSolver;
 
 /// Glove gesture that toggles the manual mode override (deliberate, unlikely
 /// during normal pointing). See ar-network-spec/21-ble-glove-protocol.md §3.1.
@@ -76,7 +82,16 @@ async fn main() -> Result<()> {
 
     let engine = ble::run_engine(tx);
     let consume = async {
-        let mut keymap = KeyMap::new();
+        // Glove 解算 state: the A7Z normalises flex (calib) and derives gestures
+        // + wrist roll itself (the glove ships raw). Calibration hot-reloads when
+        // the standalone glove_calib app rewrites the file.
+        let calib_path = calib::DEFAULT_PATH;
+        let mut calib = Calib::load(calib_path);
+        let mut calib_mtime = file_mtime(calib_path);
+        let mut gestures = GestureSolver::new();
+        let mut rolls = RollSolver::new();
+        info!(?calib, "loaded glove calibration");
+
         let mut keysink = match KeySink::new() {
             Ok(s) => {
                 info!("uinput keyboard ready — glove gestures drive ring keys");
@@ -92,10 +107,20 @@ async fn main() -> Result<()> {
         loop {
             select! {
                 ev = rx.recv() => match ev {
-                    Some(ev) => handle_event(&mut keymap, &mut keysink, &mut arbiter, ev).await,
+                    Some(ev) => handle_event(
+                        &calib, &mut gestures, &mut rolls, &mut keysink, &mut arbiter, ev,
+                    ).await,
                     None => break, // engine dropped the sender
                 },
-                _ = tick.tick() => arbiter.tick().await,
+                _ = tick.tick() => {
+                    arbiter.tick().await;
+                    let m = file_mtime(calib_path);
+                    if m != calib_mtime {
+                        calib_mtime = m;
+                        calib = Calib::load(calib_path);
+                        info!(?calib, "glove calibration reloaded");
+                    }
+                }
             }
         }
     };
@@ -141,9 +166,28 @@ async fn run_sim() -> Result<()> {
     }
 }
 
+/// Map a debounced gesture to its ring key. Victory is handled separately as the
+/// mode-override toggle, so it maps to nothing here.
+fn action_for_gesture(g: glove::Gesture) -> Option<Action> {
+    use glove::Gesture;
+    match g {
+        Gesture::Open => Some(Action::Summon),
+        Gesture::Fist => Some(Action::Back),
+        Gesture::Pinch | Gesture::Tap => Some(Action::Select),
+        _ => None,
+    }
+}
+
+/// File modification time, or `None` if absent — used to detect calib rewrites.
+fn file_mtime(p: &str) -> Option<std::time::SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
 /// Route one engine event to its plane.
 async fn handle_event(
-    keymap: &mut KeyMap,
+    calib: &Calib,
+    gestures: &mut GestureSolver,
+    rolls: &mut RollSolver,
     keysink: &mut Option<KeySink>,
     arbiter: &mut ModeArbiter,
     ev: HubEvent,
@@ -169,13 +213,29 @@ async fn handle_event(
             data,
         } => match glove::Frame::parse(&data) {
             Some(frame) => {
-                if frame.gesture == OVERRIDE_GESTURE {
-                    arbiter.request_manual_toggle();
-                    arbiter.tick().await;
+                // 解算 on the A7Z: normalise flex with calibration, then derive
+                // the gesture + wrist-roll steps the glove deliberately leaves to
+                // us (it ships gesture=0, quat=identity).
+                let bend = [
+                    calib.norm(0, frame.bend[0] as i32),
+                    calib.norm(1, frame.bend[1] as i32),
+                    calib.norm(2, frame.bend[2] as i32),
+                    calib.norm(3, frame.bend[3] as i32),
+                    calib.norm(4, frame.bend[4] as i32),
+                ];
+                let mut actions: Vec<Action> = Vec::new();
+                if let Some(g) = gestures.feed(&bend) {
+                    if g == OVERRIDE_GESTURE {
+                        arbiter.request_manual_toggle();
+                        arbiter.tick().await;
+                    } else if let Some(a) = action_for_gesture(g) {
+                        actions.push(a);
+                    }
                 }
-                // Glove → discrete ring actions → uinput keys (so a real glove
-                // drives the same FocusScope path the sim exercises).
-                for action in keymap.feed(&frame) {
+                actions.extend(rolls.feed(frame.accel));
+                // Glove → discrete ring actions → uinput keys (same FocusScope
+                // path the sim exercises).
+                for action in actions {
                     match keysink {
                         Some(ks) => {
                             if let Err(e) = ks.send(action) {
