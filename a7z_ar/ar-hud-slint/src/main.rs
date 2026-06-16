@@ -68,7 +68,13 @@ fn main() -> anyhow::Result<()> {
     // HUD data source — `--demo` for synthetic loop, default for real BLE.
     let use_demo = std::env::args().any(|a| a == "--demo");
     let (tx, rx) = mpsc::channel::<data::HudData>();
-    if use_demo {
+    if std::env::var("AR_HELMET_SOCK").as_deref() == Ok("1") {
+        // bike-hci0-unify: helmet telemetry arrives from ar-glove over a unix
+        // socket (ar-hud no longer owns hci0). Takes priority over --demo so the
+        // real HR/SPD render. Falls back gracefully if the hub isn't up yet.
+        info!("HUD source: helmet unix socket (/run/ar-helmet.sock via ar-glove)");
+        ble::run_socket(tx);
+    } else if use_demo {
         info!("HUD source: demo (synthetic V2)");
         demo::run(tx);
     } else if std::env::var("AR_BLE_MULTI").ok().as_deref() == Some("1") {

@@ -55,6 +55,10 @@ const CCCD_UUID_LE: [u8; 2] = [0x02, 0x29];
 const HELMET_CHAR_UUID_LE: [u8; 16] = [
     0xa8, 0x26, 0x1b, 0x36, 0x07, 0xea, 0xf5, 0xb7, 0x88, 0x46, 0xe1, 0x36, 0x3e, 0x48, 0xb5, 0xbe,
 ];
+/// 0xFFE1 in ATT wire order (16-bit). The real F413 200helmet exposes its
+/// telemetry on the generic BLE-UART char 0xFFE1 (Notify+Read), NOT the 128-bit
+/// spec UUID. We match either; 0xFFE1 wins on the actual hardware.
+const FFE1_UUID_LE: [u8; 2] = [0xe1, 0xff];
 
 #[repr(C)]
 struct SockAddrL2 {
@@ -240,9 +244,10 @@ fn discover_char(fd: c_int, uuid_le: &[u8; 16]) -> std::io::Result<(u16, Option<
         while i + step <= data.len() {
             let handle = u16::from_le_bytes([data[i], data[i + 1]]);
             let uuid = &data[i + 2..i + step];
-            // Diagnostic GATT dump (helmet firmware does not match the spec UUID).
-            info!(handle = format!("0x{handle:04x}"), uuid = format!("{uuid:02x?}"), "GATT attr");
-            if step == 18 && uuid == uuid_le {
+            // Diagnostic GATT dump (debug — helmet firmware is generic BLE-UART).
+            debug!(handle = format!("0x{handle:04x}"), uuid = format!("{uuid:02x?}"), "GATT attr");
+            // Telemetry char = 16-bit 0xFFE1 (real helmet) or the 128-bit spec UUID.
+            if (step == 18 && uuid == uuid_le) || (step == 4 && uuid == FFE1_UUID_LE) {
                 value_handle = Some(handle);
             } else if step == 4 && uuid == CCCD_UUID_LE {
                 if let (Some(vh), None) = (value_handle, cccd) {

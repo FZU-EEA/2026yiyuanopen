@@ -33,6 +33,10 @@ Environment=GATEWAY_URL=http://192.168.3.199:8765
 # its wifi_provision scan would pull up bluetoothd, trip ar-glove's conflict and
 # black-screen bike mode. This gates that scan off (see ar-hud-slint/src/main.rs).
 Environment=AR_HUD_NO_BLE=1
+# bike-hci0-unify Phase 1: read helmet telemetry from ar-glove's unix socket
+# (/run/ar-helmet.sock) instead of ar-hud's own bluer. Real HR/SPD render; no
+# bluetoothd. Unset to fall back to --demo synthetic data.
+Environment=AR_HELMET_SOCK=1
 EnvironmentFile=-/etc/ar-hud/env
 ExecStart=/usr/local/bin/ar-hud --demo
 # /usr/local/bin/ar-hud-fullscreen is a tiny wmctrl/xdotool helper that

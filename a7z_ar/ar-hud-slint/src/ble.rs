@@ -41,6 +41,48 @@ const POLL_INTERVAL:   Duration = Duration::from_millis(500);
 // How long to wait for the adapter to appear at startup before each retry.
 const ADAPTER_RETRY:   Duration = Duration::from_secs(5);
 
+/// Helmet telemetry over the ar-glove unix socket (bike-hci0-unify Phase 1).
+/// The hub owns hci0 in both modes and relays the helmet's `\n`-terminated
+/// KEY:value frames to `/run/ar-helmet.sock`; we read them and feed the SAME
+/// `ParseState` as the bluer path, so ar-hud needs no BLE stack of its own
+/// (which would pull up bluetoothd and black-screen bike mode). Reconnects
+/// every `RETRY_BACKOFF` if the hub is not up yet.
+pub fn run_socket(tx: Sender<HudData>) {
+    use std::io::Read;
+    use std::os::unix::net::UnixStream;
+    const PATH: &str = "/run/ar-helmet.sock";
+    std::thread::spawn(move || loop {
+        match UnixStream::connect(PATH) {
+            Ok(mut stream) => {
+                info!("HUD source: helmet socket connected {}", PATH);
+                let mut state = ParseState::default();
+                let mut buf = [0u8; 256];
+                loop {
+                    match stream.read(&mut buf) {
+                        Ok(0) => {
+                            info!("helmet socket closed by hub");
+                            break;
+                        }
+                        Ok(n) => {
+                            if let Some(snap) = state.feed(&buf[..n]) {
+                                if tx.send(snap).is_err() {
+                                    return; // UI gone
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            warn!("helmet socket read error: {}", e);
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(e) => warn!("helmet socket connect failed: {} (ar-glove up?)", e),
+        }
+        std::thread::sleep(RETRY_BACKOFF);
+    });
+}
+
 /// Spawn the BLE worker thread. Returns immediately; the thread loops forever.
 pub fn run(tx: Sender<HudData>) {
     std::thread::Builder::new()

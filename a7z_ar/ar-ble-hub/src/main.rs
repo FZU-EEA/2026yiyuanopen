@@ -15,6 +15,7 @@ mod ble;
 mod calib;
 mod gesture;
 mod glove;
+mod helmet_sock;
 mod home;
 mod input;
 mod keymap;
@@ -30,6 +31,7 @@ use std::time::Duration;
 use anyhow::Result;
 use tokio::select;
 use tokio::signal::unix::{signal, SignalKind};
+use tokio::sync::broadcast;
 use tokio::sync::mpsc::unbounded_channel;
 use tracing::{debug, error, info, warn};
 
@@ -117,12 +119,16 @@ async fn main() -> Result<()> {
             }
         };
         let mut arbiter = ModeArbiter::new();
+        // Helmet telemetry forward: frames read over raw L2CAP are relayed to
+        // ar-hud via a unix socket (ar-hud no longer owns hci0). See helmet_sock.
+        let helmet_tx = helmet_sock::spawn();
         let mut tick = tokio::time::interval(TICK);
         loop {
             select! {
                 ev = rx.recv() => match ev {
                     Some(ev) => handle_event(
-                        &calib, &mut gestures, &mut rolls, &mut keysink, &mut arbiter, ev,
+                        &calib, &mut gestures, &mut rolls, &mut keysink, &mut arbiter,
+                        &helmet_tx, ev,
                     ).await,
                     None => break, // engine dropped the sender
                 },
@@ -212,6 +218,7 @@ async fn handle_event(
     rolls: &mut RollSolver,
     keysink: &mut Option<KeySink>,
     arbiter: &mut ModeArbiter,
+    helmet_tx: &broadcast::Sender<Vec<u8>>,
     ev: HubEvent,
 ) {
     match ev {
@@ -285,9 +292,10 @@ async fn handle_event(
             kind: SourceKind::Helmet,
             data,
         } => {
-            // TODO: forward to ar-hud over a unix socket (replaces ar-hud's own
-            // ble.rs once the hub owns the radio).
-            debug!(len = data.len(), "helmet telemetry frame (forward-to-ar-hud TODO)");
+            // Relay the raw `\n`-terminated KEY:value frame to ar-hud over the
+            // unix socket (bike-hci0-unify Phase 1). Err = no client connected.
+            debug!(len = data.len(), "helmet frame -> socket");
+            let _ = helmet_tx.send(data);
         }
 
         HubEvent::Scan { names } => debug!(?names, "scan pass"),
