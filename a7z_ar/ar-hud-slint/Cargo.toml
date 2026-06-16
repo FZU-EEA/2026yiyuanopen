@@ -13,6 +13,11 @@ slint = { version = "1.8", default-features = false, features = [
   "backend-linuxkms-noseat",  # DRM+KMS direct for IMG BXM GPU on A7Z
   "backend-winit",            # desktop dev/test on x86
   "renderer-femtovg",         # OpenGL ES 2.0, works on IMG BXM via Mesa
+  # A7Z PowerVR GL stack is broken (DRI2 authenticate fails, zink absent) — the
+  # GL path black-screens / busy-loops on the AR glasses, same as smart-home.
+  # The CPU rasteriser bypasses GL; selected via SLINT_BACKEND=winit-software in
+  # the service. Mirrors smart_home_slint_a7z. See finger-gesture-map / spin fix.
+  "renderer-software",        # CPU raster — REQUIRED on A7Z (broken GL)
   "std",
   "compat-1-2",
 ] }
