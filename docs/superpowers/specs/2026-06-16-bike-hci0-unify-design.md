@@ -75,8 +75,10 @@ home:ar-glove 裸持手套;bike:ar-glove **让出电台**(停手套裸读、不�
 
 ## 8. 风险 / 未决
 
-- 🔴 **双裸 central 可行性**(Phase 0 闸门)。
-- 🟡 头盔 BD 地址 / 帧格式:需上电后扫描确认;ar-hud 现解析在 `ble.rs`,中继原始字节可复用。
+- ✅ **双裸 central 可行性**:Phase 0 spike **2026-06-16 PASS**(commit e963e07)——手套+头盔并发裸链稳定,头盔反复重连期间 glove 持续 streaming(1792 帧不断)。**A 路径 GO**。
+- 🟡 **头盔遥测发送**:spike 中头盔连上 + 开 2 个 CCCD 后 **4s 零 notify** → 超时重连。疑桌面裸上电无传感器(心率/雷达/车速)→ 无遥测可发,或需先写 start 命令。**Phase 1 须确认头盔何时/如何发遥测**(查 ar-hud `ble.rs` 现订阅哪个 char + 是否曾收到真数据 / 查 COM49 串口)。
+- ✅ 头盔 BD 地址:`F7:AD:3C:B5:1A:D5`(name=200helmet, **LE Random**),板上裸扫得(`_helmet_scan.py`)。
+- 🟡 头盔帧格式:ar-hud 现解析在 `ble.rs`,中继原始字节可复用。
 - 🟡 `wifi_provision` 的单车传感器 wifi 配网(BLE)在 A 下无 bluetoothd → 需迁到 ar-glove 裸实现,或改为一次性设置流程(本设计先门控关闭,单列)。
 - 🟢 中指 flex 偶发不灵(Fist=Back)——独立小问题,不在本设计内。
 
