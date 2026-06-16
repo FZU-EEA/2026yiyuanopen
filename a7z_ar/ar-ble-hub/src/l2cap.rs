@@ -157,39 +157,58 @@ fn connect_and_pump_helmet(dst: [u8; 6], tx: &UnboundedSender<HubEvent>) -> std:
         att_write(fd, &[0x12, (cccd & 0xff) as u8, (cccd >> 8) as u8, 0x01, 0x00])?;
         let _ = att_read_until(fd, &[0x13], 4);
     }
-    info!("helmet notifications enabled — streaming frames");
-
-    let mut buf = [0u8; 64];
+    // Telemetry char is Notify + READ (helmet protocol §2.1); ar-hud polls Read
+    // @500ms as fallback. So: drain notifications AND poll-read the value handle
+    // (= CCCD handle − 1, the value attr precedes its CCCD). Logs the ASCII so a
+    // desk helmet's actual telemetry (or emptiness) is visible.
+    let val_handles: Vec<u16> = cccds.iter().map(|c| c.saturating_sub(1)).collect();
+    info!(?val_handles, "helmet notify+poll-read (Notify+Read per spec)");
+    let mut buf = [0u8; 256];
     let mut frames: u64 = 0;
+    let mut empty_polls: u32 = 0;
     loop {
-        let n = match att_read(fd, &mut buf, 4000) {
+        // 1) drain a pushed notification if one is waiting (short poll).
+        match att_read(fd, &mut buf, 150) {
             Ok(0) => {
                 warn!("helmet link closed (EOF)");
                 return Ok(());
             }
-            Ok(n) => n,
-            Err(e) if is_timeout(&e) => {
-                warn!("helmet read timeout — assuming link dead");
+            Ok(n) if n >= 3 && buf[0] == 0x1b => {
+                frames += 1;
+                let val = &buf[3..n];
+                info!(frames, len = val.len(), text = %String::from_utf8_lossy(val), "helmet NOTIFY");
+                let _ = tx.send(HubEvent::Frame { kind: SourceKind::Helmet, data: val.to_vec() });
+            }
+            _ => {}
+        }
+        // 2) poll-read each candidate telemetry value handle (ATT Read 0x0A).
+        let mut got = false;
+        for vh in &val_handles {
+            if att_write(fd, &[0x0a, (vh & 0xff) as u8, (vh >> 8) as u8]).is_err() {
                 return Ok(());
             }
-            Err(e) => return Err(e),
-        };
-        if n >= 3 && buf[0] == 0x1b {
-            frames += 1;
-            if frames == 1 || frames % 64 == 0 {
-                info!(frames, len = n - 3, "helmet frame stream alive");
-            }
-            let frame = buf[3..n].to_vec();
-            if tx
-                .send(HubEvent::Frame {
-                    kind: SourceKind::Helmet,
-                    data: frame,
-                })
-                .is_err()
-            {
-                return Ok(());
+            if let Ok(pdu) = att_read_until(fd, &[0x0b, 0x01], 3) {
+                if pdu[0] == 0x0b && pdu.len() > 1 && !pdu[1..].iter().all(|&b| b == 0) {
+                    let val = &pdu[1..];
+                    got = true;
+                    frames += 1;
+                    if frames <= 4 || frames % 16 == 0 {
+                        info!(frames, vh = format!("0x{vh:04x}"), len = val.len(),
+                              text = %String::from_utf8_lossy(val), "helmet POLL-READ");
+                    }
+                    let _ = tx.send(HubEvent::Frame { kind: SourceKind::Helmet, data: val.to_vec() });
+                }
             }
         }
+        if !got {
+            empty_polls += 1;
+            if empty_polls == 1 || empty_polls % 10 == 0 {
+                info!(empty_polls, "helmet poll-read empty (no telemetry data — idle/no sensors?)");
+            }
+        } else {
+            empty_polls = 0;
+        }
+        thread::sleep(Duration::from_millis(500));
     }
 }
 

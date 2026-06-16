@@ -89,8 +89,9 @@ def main():
     time.sleep(75)
 
     cap = ("sed 's/\\x1b\\[[0-9;]*m//g' /var/log/ar-glove.log | "
-           "grep -E 'frame stream alive|L2CAP ATT connected|CCCDs found|notifications enabled|"
-           "link error|link closed|read timeout|DUAL-LINK|EBUSY|Disallowed|Invalid|os error' | tail -70")
+           "grep -E 'glove frame stream alive|helmet L2CAP ATT connected|CCCDs found|"
+           "notify\\+poll|helmet POLL-READ|helmet NOTIFY|poll-read empty|"
+           "helmet link|read timeout|DUAL-LINK|EBUSY|Disallowed|Invalid|os error' | tail -80")
     _i, o, _e = c.exec_command(f"echo {PASS} | sudo -S sh -c \"{cap}\"", get_pty=True, timeout=40)
     text = o.read().decode("utf-8", "replace")
     c.close()
@@ -98,9 +99,16 @@ def main():
         f.write(text)
     # ASCII summary
     g = text.count("glove frame stream alive")
-    h = text.count("helmet frame stream alive")
-    print(f"[wrote {OUT.name}] glove-alive lines={g}  helmet-alive lines={h}", flush=True)
-    print("[verdict]", "DUAL OK (both streaming)" if (g > 0 and h > 0) else "NEED REVIEW (see file)", flush=True)
+    hdata = text.count("helmet POLL-READ") + text.count("helmet NOTIFY")
+    hempty = text.count("poll-read empty")
+    print(f"[wrote {OUT.name}] glove-alive={g}  helmet-DATA={hdata}  helmet-empty={hempty}", flush=True)
+    if g > 0 and hdata > 0:
+        verdict = "FULL OK — dual link + REAL helmet telemetry"
+    elif g > 0 and hempty > 0:
+        verdict = "DUAL OK, helmet connects but EMPTY (idle/no sensors on desk)"
+    else:
+        verdict = "NEED REVIEW (see file)"
+    print("[verdict]", verdict, flush=True)
 
 
 if __name__ == "__main__":
