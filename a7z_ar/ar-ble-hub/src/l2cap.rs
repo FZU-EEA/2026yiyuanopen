@@ -36,6 +36,7 @@ const BT_SECURITY: c_int = 4;
 const BT_SECURITY_LOW: u8 = 1;
 const L2CAP_CID_ATT: u16 = 4;
 const BDADDR_LE_PUBLIC: u8 = 1;
+const BDADDR_LE_RANDOM: u8 = 2;
 
 /// glove_L BLE MAC (stable). Override with `AR_GLOVE_ADDR=AA:BB:..`.
 const DEFAULT_GLOVE_ADDR: &str = "00:9C:17:26:50:D0";
@@ -105,6 +106,125 @@ pub fn run_glove_reader(tx: UnboundedSender<HubEvent>) {
         }
         thread::sleep(Duration::from_secs(2));
     }
+}
+
+/// DUAL-LINK SPIKE (Phase 0, spec 2026-06-16-bike-hci0-unify-design §5): hold the
+/// helmet via a SECOND raw L2CAP central, concurrently with the glove, to prove
+/// the single-initiator AIC8800 can carry both. Enabled only when `AR_HELMET_ADDR`
+/// is set. The glove reader owns controller setup; this staggers behind it.
+/// Helmet advertises a LE *Random* address (vs the glove's Public).
+pub fn run_helmet_reader(tx: UnboundedSender<HubEvent>) {
+    let addr_str = match std::env::var("AR_HELMET_ADDR") {
+        Ok(s) if !s.is_empty() => s,
+        _ => return, // spike off
+    };
+    let dst = match parse_addr_le(&addr_str) {
+        Some(d) => d,
+        None => {
+            error!(addr = %addr_str, "AR_HELMET_ADDR is not a valid BD address");
+            return;
+        }
+    };
+    info!(helmet = %addr_str, "helmet transport: raw L2CAP ATT (DUAL-LINK SPIKE, LE Random)");
+    // The glove reader runs setup_controller(); give it time to settle the radio
+    // before we initiate the second link.
+    thread::sleep(Duration::from_secs(4));
+    loop {
+        match connect_and_pump_helmet(dst, &tx) {
+            Ok(()) => info!("helmet link ended; reconnecting"),
+            Err(e) => warn!(error = %e, "helmet link error; reconnecting"),
+        }
+        thread::sleep(Duration::from_secs(2));
+    }
+}
+
+/// Helmet variant of connect_and_pump: connects (LE Random), enables notify on
+/// EVERY CCCD found (helmet-GATT-agnostic — avoids hand-encoding its char UUID),
+/// then pumps notifications. Proves the radio carries a second concurrent link.
+fn connect_and_pump_helmet(dst: [u8; 6], tx: &UnboundedSender<HubEvent>) -> std::io::Result<()> {
+    let fd = open_att(dst, BDADDR_LE_RANDOM)?;
+    let _guard = FdGuard(fd);
+    info!("helmet L2CAP ATT connected");
+    let cccds = discover_all_cccds(fd)?;
+    if cccds.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "helmet: no CCCD found",
+        ));
+    }
+    info!(count = cccds.len(), "helmet CCCDs found; enabling notify on all");
+    for cccd in &cccds {
+        att_write(fd, &[0x12, (cccd & 0xff) as u8, (cccd >> 8) as u8, 0x01, 0x00])?;
+        let _ = att_read_until(fd, &[0x13], 4);
+    }
+    info!("helmet notifications enabled — streaming frames");
+
+    let mut buf = [0u8; 64];
+    let mut frames: u64 = 0;
+    loop {
+        let n = match att_read(fd, &mut buf, 4000) {
+            Ok(0) => {
+                warn!("helmet link closed (EOF)");
+                return Ok(());
+            }
+            Ok(n) => n,
+            Err(e) if is_timeout(&e) => {
+                warn!("helmet read timeout — assuming link dead");
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        if n >= 3 && buf[0] == 0x1b {
+            frames += 1;
+            if frames == 1 || frames % 64 == 0 {
+                info!(frames, len = n - 3, "helmet frame stream alive");
+            }
+            let frame = buf[3..n].to_vec();
+            if tx
+                .send(HubEvent::Frame {
+                    kind: SourceKind::Helmet,
+                    data: frame,
+                })
+                .is_err()
+            {
+                return Ok(());
+            }
+        }
+    }
+}
+
+/// Find Information sweep collecting EVERY CCCD (0x2902) handle on the peer.
+fn discover_all_cccds(fd: c_int) -> std::io::Result<Vec<u16>> {
+    att_write(fd, &[0x02, 0xf7, 0x00])?; // request ATT_MTU = 247
+    let _ = att_read_until(fd, &[0x03], 10);
+    let mut cccds = Vec::new();
+    let mut start: u16 = 0x0001;
+    loop {
+        att_write(fd, &[0x04, (start & 0xff) as u8, (start >> 8) as u8, 0xff, 0xff])?;
+        let pdu = att_read_until(fd, &[0x05, 0x01], 5)?;
+        if pdu[0] == 0x01 {
+            break;
+        }
+        let fmt = pdu[1];
+        let step = if fmt == 1 { 4 } else { 18 };
+        let data = &pdu[2..];
+        let mut last = start;
+        let mut i = 0;
+        while i + step <= data.len() {
+            let handle = u16::from_le_bytes([data[i], data[i + 1]]);
+            let uuid = &data[i + 2..i + step];
+            if step == 4 && uuid == CCCD_UUID_LE {
+                cccds.push(handle);
+            }
+            last = handle;
+            i += step;
+        }
+        if last >= 0xffff {
+            break;
+        }
+        start = last + 1;
+    }
+    Ok(cccds)
 }
 
 /// Open the ATT socket, discover + subscribe, then pump notify frames until the

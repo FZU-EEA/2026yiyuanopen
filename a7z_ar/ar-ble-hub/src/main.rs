@@ -88,7 +88,12 @@ async fn main() -> Result<()> {
     // path below — calib → gesture/roll → uinput — is unchanged.
     let tx_glove = tx.clone();
     std::thread::spawn(move || l2cap::run_glove_reader(tx_glove));
-    drop(tx); // reader holds the only sender; rx closes if it ever exits
+    // DUAL-LINK SPIKE (Phase 0): when AR_HELMET_ADDR is set, also hold the helmet
+    // via a 2nd raw L2CAP central — proves the single-initiator controller carries
+    // both glove + helmet at once (spec 2026-06-16-bike-hci0-unify-design §5).
+    let tx_helmet = tx.clone();
+    std::thread::spawn(move || l2cap::run_helmet_reader(tx_helmet));
+    drop(tx); // readers hold the senders; rx closes only if they all exit
 
     let consume = async {
         // Glove 解算 state: the A7Z normalises flex (calib) and derives gestures
