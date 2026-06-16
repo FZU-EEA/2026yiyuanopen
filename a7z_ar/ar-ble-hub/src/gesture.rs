@@ -10,14 +10,18 @@
 use crate::glove::Gesture;
 
 /// Frames a pose must hold before it counts (debounces IMU/flex jitter).
-const STABLE_N: u8 = 3;
+/// 2 frames (~70ms @ 28Hz) is snappier than 3 without catching transients.
+const STABLE_N: u8 = 2;
 
 /// Classify one normalised bend vector (thumb, index, middle, ring, pinky).
 /// Specific poses are checked before the all-open / all-fist catch-alls.
 fn classify(b: &[i32; 5]) -> Gesture {
     let (thumb, index, middle, ring, pinky) = (b[0], b[1], b[2], b[3], b[4]);
-    // PINCH: thumb + index curled toward each other, the rest extended.
-    if thumb > 450 && index > 450 && middle < 350 && ring < 350 && pinky < 350 {
+    // PINCH: thumb + index curled toward each other, the rest extended. The
+    // curl threshold is intentionally low (400, was 450) so a *gentle* pinch
+    // registers; the strict "others extended" (<350) keeps it from false-firing
+    // on a uniform mid-curl or a fist.
+    if thumb > 400 && index > 400 && middle < 350 && ring < 350 && pinky < 350 {
         return Gesture::Pinch;
     }
     // VICTORY: index + middle extended, ring + pinky curled (thumb don't-care).
