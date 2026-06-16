@@ -41,6 +41,11 @@ const BDADDR_LE_RANDOM: u8 = 2;
 /// glove_L BLE MAC (stable). Override with `AR_GLOVE_ADDR=AA:BB:..`.
 const DEFAULT_GLOVE_ADDR: &str = "00:9C:17:26:50:D0";
 
+/// Shared cell holding the helmet's (addr_le, addr_type), filled by the glove
+/// reader's pre-scan (we can only scan while the radio is free, i.e. before the
+/// glove L2CAP link is up) and read by the helmet reader.
+pub type HelmetSlot = std::sync::Arc<std::sync::Mutex<Option<([u8; 6], u8)>>>;
+
 /// Input characteristic UUID 5c8e7a00-9b21-4c3e-9a10-9d6f5b3a0002 in ATT wire
 /// order (128-bit little-endian) — what a Find Information response carries.
 const GLOVE_INPUT_UUID_LE: [u8; 16] = [
@@ -84,7 +89,7 @@ fn parse_addr_le(s: &str) -> Option<[u8; 6]> {
 
 /// Forever: prepare the controller as a central, hold the glove link, reconnect
 /// on drop. Runs on a dedicated blocking thread (raw sockets, not async).
-pub fn run_glove_reader(tx: UnboundedSender<HubEvent>) {
+pub fn run_glove_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot) {
     let addr_str = std::env::var("AR_GLOVE_ADDR").unwrap_or_else(|_| DEFAULT_GLOVE_ADDR.to_string());
     let dst = match parse_addr_le(&addr_str) {
         Some(d) => d,
@@ -95,6 +100,10 @@ pub fn run_glove_reader(tx: UnboundedSender<HubEvent>) {
     };
     info!(glove = %addr_str, "glove transport: raw L2CAP ATT (bluetoothd-free central)");
     setup_controller();
+    // Pre-scan the helmet here, while the radio is still free — the AIC8800 cannot
+    // discover by name once the glove L2CAP link is held. The helmet reader picks
+    // the address up from the shared slot.
+    prescan_helmet(&helmet_slot);
 
     let mut fails = 0u32;
     loop {
@@ -124,36 +133,125 @@ pub fn run_glove_reader(tx: UnboundedSender<HubEvent>) {
 /// the single-initiator AIC8800 can carry both. Enabled only when `AR_HELMET_ADDR`
 /// is set. The glove reader owns controller setup; this staggers behind it.
 /// Helmet advertises a LE *Random* address (vs the glove's Public).
-pub fn run_helmet_reader(tx: UnboundedSender<HubEvent>) {
-    let addr_str = match std::env::var("AR_HELMET_ADDR") {
-        Ok(s) if !s.is_empty() => s,
-        _ => return, // spike off
-    };
-    let dst = match parse_addr_le(&addr_str) {
-        Some(d) => d,
-        None => {
-            error!(addr = %addr_str, "AR_HELMET_ADDR is not a valid BD address");
-            return;
-        }
-    };
-    info!(helmet = %addr_str, "helmet transport: raw L2CAP ATT (DUAL-LINK SPIKE, LE Random)");
-    // The glove reader runs setup_controller(); give it time to settle the radio
-    // before we initiate the second link.
+pub fn run_helmet_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot) {
+    // AR_HELMET_ADDR=AA:BB:.. is a manual override (testing). Otherwise AR_HELMET=1
+    // enables scan-by-name: the helmet's BLE address is a *random static* address
+    // regenerated on every BLE start (helmet reboot), so it is discovered by GAP
+    // name "200helmet" — by the glove reader's pre-scan (we cannot scan while a
+    // link is held), then read from the shared slot here.
+    let manual = std::env::var("AR_HELMET_ADDR").ok().filter(|s| !s.is_empty());
+    let scan_mode = std::env::var("AR_HELMET").as_deref() == Ok("1");
+    if manual.is_none() && !scan_mode {
+        return; // helmet reader disabled
+    }
+    info!(scan = scan_mode, "helmet transport: raw L2CAP ATT (telemetry -> ar-hud socket)");
+    // The glove reader runs setup_controller() + the helmet pre-scan; settle first.
     thread::sleep(Duration::from_secs(4));
     loop {
-        match connect_and_pump_helmet(dst, &tx) {
-            Ok(()) => info!("helmet link ended; reconnecting"),
-            Err(e) => warn!(error = %e, "helmet link error; reconnecting"),
+        let target = match manual {
+            Some(ref a) => parse_addr_le(a).map(|d| (d, BDADDR_LE_RANDOM)),
+            None => *helmet_slot.lock().unwrap(), // filled by the glove reader's pre-scan
+        };
+        match target {
+            Some((dst, addr_type)) => match connect_and_pump_helmet(dst, addr_type, &tx) {
+                Ok(()) => info!("helmet link ended; rescanning"),
+                Err(e) => warn!(error = %e, "helmet link error; rescanning"),
+            },
+            None => warn!("helmet not found (scan for 200helmet returned nothing)"),
         }
         thread::sleep(Duration::from_secs(2));
     }
 }
 
+/// Called once by the glove reader after `setup_controller()` while the radio is
+/// still free: in scan mode, discover "200helmet"'s current address and store it
+/// in the shared slot for the helmet reader. No-op for the manual-address path.
+fn prescan_helmet(slot: &HelmetSlot) {
+    if std::env::var("AR_HELMET").as_deref() != Ok("1") {
+        return;
+    }
+    if std::env::var("AR_HELMET_ADDR").ok().filter(|s| !s.is_empty()).is_some() {
+        return; // manual override — helmet reader connects directly
+    }
+    match scan_helmet_addr() {
+        Some(a) => {
+            *slot.lock().unwrap() = Some(a);
+            info!("helmet pre-scan: 200helmet address discovered");
+        }
+        None => warn!("helmet pre-scan: 200helmet not found (power it on before ar-glove starts)"),
+    }
+    // `find` left the controller in discovery state — re-assert the central config
+    // so the glove (and helmet) L2CAP connects succeed.
+    ensure_central();
+    thread::sleep(Duration::from_millis(1000));
+}
+
+/// Discover the current advertised address of the GAP-named "200helmet" via a
+/// short `btmgmt` LE scan. Returns (addr_le_bytes, addr_type). The helmet
+/// re-randomises its static address each boot, so it must be discovered by name.
+/// MUST run while the radio is free (no glove link held) — the AIC8800 will not
+/// discover while connected.
+fn scan_helmet_addr() -> Option<([u8; 6], u8)> {
+    // Full scan-friendly controller sequence — the same power-cycle the standalone
+    // scan uses, which actually surfaces devices on this AIC8800. (setup_controller's
+    // residual state returns devices=0 from `find`.) Calling btmgmt directly, like
+    // setup_controller, so we don't depend on `timeout` being on the service PATH.
+    run("btmgmt", &["-i", "hci0", "power", "off"]);
+    run("btmgmt", &["-i", "hci0", "le", "on"]);
+    run("btmgmt", &["-i", "hci0", "bredr", "off"]);
+    run("btmgmt", &["-i", "hci0", "connectable", "off"]);
+    run("btmgmt", &["-i", "hci0", "advertising", "off"]);
+    run("btmgmt", &["-i", "hci0", "power", "on"]);
+    thread::sleep(Duration::from_millis(500));
+    // btmgmt's discovery only accumulates dev_found results with a controlling
+    // TTY; via a plain Command (no PTY) `find` returns devices=0. Run it under
+    // `script -qec` to give it a PTY. `find -l` self-terminates after its window.
+    let out = match std::process::Command::new("script")
+        .args(["-qec", "btmgmt -i hci0 find -l", "/dev/null"])
+        .output()
+    {
+        Ok(o) => o,
+        Err(e) => {
+            warn!(error = %e, "helmet scan: scripted btmgmt find spawn failed");
+            return None;
+        }
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let n_dev = text.matches("dev_found:").count();
+    info!(devices = n_dev, "helmet scan: btmgmt find done");
+    let mut last: Option<([u8; 6], u8)> = None;
+    for line in text.lines() {
+        let l = line.trim();
+        if let Some(rest) = l.strip_prefix("hci0 dev_found: ") {
+            // "<ADDR> type LE <Public|Random> rssi ..."
+            let addr_str = rest.split_whitespace().next().unwrap_or("");
+            let ty = if rest.contains("Random") {
+                BDADDR_LE_RANDOM
+            } else {
+                BDADDR_LE_PUBLIC
+            };
+            last = parse_addr_le(addr_str).map(|d| (d, ty));
+        } else if let Some(name) = l.strip_prefix("name ") {
+            if name.trim() == "200helmet" {
+                if let Some(found) = last {
+                    info!("helmet found by scan: addr discovered for 200helmet");
+                    return Some(found);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Helmet variant of connect_and_pump: connects (LE Random), enables notify on
 /// EVERY CCCD found (helmet-GATT-agnostic — avoids hand-encoding its char UUID),
 /// then pumps notifications. Proves the radio carries a second concurrent link.
-fn connect_and_pump_helmet(dst: [u8; 6], tx: &UnboundedSender<HubEvent>) -> std::io::Result<()> {
-    let fd = open_att(dst, BDADDR_LE_RANDOM)?;
+fn connect_and_pump_helmet(
+    dst: [u8; 6],
+    addr_type: u8,
+    tx: &UnboundedSender<HubEvent>,
+) -> std::io::Result<()> {
+    let fd = open_att(dst, addr_type)?;
     let _guard = FdGuard(fd);
     info!("helmet L2CAP ATT connected");
     // Locate the telemetry characteristic by its UUID (not the cccd-1 heuristic),

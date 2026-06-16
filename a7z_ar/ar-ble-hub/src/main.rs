@@ -88,13 +88,16 @@ async fn main() -> Result<()> {
     // l2cap.rs for why bluer/bluetoothd can't connect on this controller). It
     // feeds the same HubEvent channel the old bluer engine used, so the 解算
     // path below — calib → gesture/roll → uinput — is unchanged.
+    // Helmet address is discovered by the glove reader's pre-scan (the radio can't
+    // be scanned while a link is held) and shared with the helmet reader here.
+    let helmet_slot: l2cap::HelmetSlot = std::sync::Arc::new(std::sync::Mutex::new(None));
     let tx_glove = tx.clone();
-    std::thread::spawn(move || l2cap::run_glove_reader(tx_glove));
-    // DUAL-LINK SPIKE (Phase 0): when AR_HELMET_ADDR is set, also hold the helmet
-    // via a 2nd raw L2CAP central — proves the single-initiator controller carries
-    // both glove + helmet at once (spec 2026-06-16-bike-hci0-unify-design §5).
+    let slot_glove = helmet_slot.clone();
+    std::thread::spawn(move || l2cap::run_glove_reader(tx_glove, slot_glove));
+    // Helmet telemetry: hold the helmet via a 2nd raw L2CAP central and relay its
+    // frames to ar-hud over the unix socket. Gated by AR_HELMET=1 / AR_HELMET_ADDR.
     let tx_helmet = tx.clone();
-    std::thread::spawn(move || l2cap::run_helmet_reader(tx_helmet));
+    std::thread::spawn(move || l2cap::run_helmet_reader(tx_helmet, helmet_slot));
     drop(tx); // readers hold the senders; rx closes only if they all exit
 
     let consume = async {

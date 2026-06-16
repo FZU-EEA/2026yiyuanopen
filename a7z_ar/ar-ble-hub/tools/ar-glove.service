@@ -20,6 +20,10 @@ User=root
 Environment=RUST_LOG=info
 # glove_L BLE MAC; override here if the glove hardware changes.
 Environment=AR_GLOVE_ADDR=00:9C:17:26:50:D0
+# Enable the helmet telemetry reader (scan-by-name "200helmet", relay to ar-hud
+# over /run/ar-helmet.sock). The helmet re-randomises its BLE address each boot,
+# so we scan for it rather than hard-code. AR_HELMET_ADDR=.. forces a fixed addr.
+Environment=AR_HELMET=1
 ExecStart=/usr/local/bin/ar-ble-hub
 Restart=always
 RestartSec=3
