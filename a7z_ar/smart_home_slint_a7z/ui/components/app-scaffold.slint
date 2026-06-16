@@ -79,6 +79,9 @@ export component AppScaffold inherits Rectangle {
     in property <int> ring-adjust-value: 0;
     in property <string> ring-adjust-unit: "";
     in property <float> ring-adjust-fraction: 0.0;
+    in property <string> ring-title;
+    in property <string> ring-center1;
+    in property <string> ring-center2;
 
     // ---- Detail page fields (router populates per nav push) ----
     in property <string> detail-device-id;
@@ -269,6 +272,9 @@ export component AppScaffold inherits Rectangle {
         adjust-value: root.ring-adjust-value;
         adjust-unit: root.ring-adjust-unit;
         adjust-fraction: root.ring-adjust-fraction;
+        title: root.ring-title;
+        center1: root.ring-center1;
+        center2: root.ring-center2;
     }
 
     // ============ DeviceDetailPage — slide-in overlay ============

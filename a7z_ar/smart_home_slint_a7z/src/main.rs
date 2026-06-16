@@ -695,6 +695,7 @@ fn rebuild_v2_tiles(
 
     if let Ok(mut state) = nav.lock() {
         v2_nav::replace_tiles(&mut state, entries);
+        v2_nav::rebuild_ring(&mut state, s); // real rooms/devices/overview
         v2_nav::push_to_ui(ui, &state);
         v2_nav::push_tiles_to_ui(ui, &state);
     }
@@ -1190,6 +1191,12 @@ fn main() -> anyhow::Result<()> {
     let nav: Arc<Mutex<v2_nav::NavState>> =
         Arc::new(Mutex::new(v2_nav::NavState::default()));
 
+    // Ring device commands (toggle / set-value) flow from the sync gesture
+    // handler to an async consumer that holds the Api — gestures are wired
+    // here, before `api` is constructed further down.
+    let (ring_cmd_tx, ring_cmd_rx) =
+        tokio::sync::mpsc::unbounded_channel::<ring::RingCmd>();
+
     // Push initial empty state so the UI renders the empty-grid
     // placeholder rather than a blank window.
     v2_nav::push_to_ui(&ui, &nav.lock().unwrap());
@@ -1199,10 +1206,12 @@ fn main() -> anyhow::Result<()> {
     macro_rules! wire_gesture {
         ($cb:ident, $gesture:expr) => {{
             let nav = nav.clone();
+            let ring_cmd_tx = ring_cmd_tx.clone();
             let ui_weak: Weak<AppWindow> = ui.as_weak();
             ui.$cb(move || {
                 let mut state = match nav.lock() { Ok(s) => s, Err(_) => return };
                 let changed = v2_nav::dispatch(&mut state, $gesture);
+                let ring_cmd = state.ring_cmd.take();
                 let context = state.context;
                 let device_id = state
                     .focused_entry()
@@ -1221,6 +1230,10 @@ fn main() -> anyhow::Result<()> {
                     v2_nav::schedule_unlock(nav.clone(), d);
                 }
                 drop(state);
+                // Forward any ring device command to the async executor.
+                if let Some(cmd) = ring_cmd {
+                    let _ = ring_cmd_tx.send(cmd);
+                }
                 if changed {
                     if let Some(ui) = ui_weak.upgrade() {
                         let s = nav.lock().unwrap();
@@ -1402,6 +1415,32 @@ fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()?;
     let rt_handle = rt.handle().clone();
+
+    // ---- Ring device-command executor ----
+    // Drains toggle / set-value commands the radial ring emits (the gesture
+    // handler already applied the optimistic UI flip) and pushes them to the
+    // backend gateway. Runs for the life of the process.
+    {
+        let api = api.clone();
+        rt.spawn(async move {
+            let mut rx = ring_cmd_rx;
+            while let Some(cmd) = rx.recv().await {
+                match cmd {
+                    ring::RingCmd::Toggle(id) => {
+                        if let Err(e) = api.toggle_device(&id).await {
+                            tracing::warn!("ring toggle {}: {}", id, e);
+                        }
+                    }
+                    ring::RingCmd::SetValue(id, v) => {
+                        if let Err(e) = api.set_device_value(&id, v as f64).await {
+                            tracing::warn!("ring set_value {} {}: {}", id, v, e);
+                        }
+                    }
+                    ring::RingCmd::Collapse => {}
+                }
+            }
+        });
+    }
 
     // ---- UI callbacks (use runtime handle — callbacks fire on UI thread) ----
     // Every user-originating callback bumps `last_interaction` so the

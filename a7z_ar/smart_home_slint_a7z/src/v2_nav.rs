@@ -16,7 +16,7 @@
 //!      shared `NavState`.
 
 use crate::models;
-use crate::ring::{RingLevel, RingState};
+use crate::ring::{Dev, HomeOverview, RingState, RoomNode};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -143,8 +143,11 @@ pub struct NavState {
     pub tiles: Vec<TileEntry>,
     /// Phase G — ambient/conjured mode.
     pub mode: Mode,
-    /// Radial-ring state (Conjured home mode) — 6 segments + focus index.
+    /// Radial-ring state (Conjured home mode) — rooms → devices → adjust.
     pub ring: RingState,
+    /// A device command the ring produced this dispatch (toggle / set-value),
+    /// drained by the gesture handler and sent to the backend. None most ticks.
+    pub ring_cmd: Option<crate::ring::RingCmd>,
 }
 
 impl Default for NavState {
@@ -163,6 +166,7 @@ impl Default for NavState {
             tiles: Vec::new(),
             mode: Mode::Ambient,
             ring: RingState::default_home(),
+            ring_cmd: None,
         }
     }
 }
@@ -200,6 +204,7 @@ impl NavState {
         }
         if let Mode::Conjured { last_input } = self.mode {
             if last_input.elapsed().as_secs() >= idle_threshold_secs {
+                self.ring.reset(); // next summon starts at the rooms level
                 self.mode = Mode::Ambient;
                 return true;
             }
@@ -378,6 +383,101 @@ pub fn build_tiles_from_state(
     out
 }
 
+/// Infer dial adjustability + range from the backend device. The backend gives
+/// a value + unit but no min/max; %-valued (lights/curtains) and °-valued (AC)
+/// devices get a dial, everything else is an on/off toggle.
+fn dev_from_device(d: &models::Device) -> Dev {
+    let unit = d.unit.clone();
+    let (adjustable, min, max, step) = if unit == "°" || d.r#type == "ac" || d.r#type == "aircon" {
+        (true, 16, 30, 1)
+    } else if unit == "%" {
+        let step = if d.r#type == "curtain" || d.r#type == "blind" { 10 } else { 5 };
+        (true, 0, 100, step)
+    } else {
+        (false, 0, 0, 0)
+    };
+    let value = if adjustable {
+        (d.value.round() as i32).clamp(min, max)
+    } else {
+        0
+    };
+    Dev {
+        id: d.id.clone(),
+        name: d.name.clone(),
+        on: d.on,
+        value,
+        unit,
+        adjustable,
+        min,
+        max,
+        step,
+        kind: d.r#type.clone(),
+    }
+}
+
+/// Map a backend State snapshot into the ring's rooms + whole-home overview.
+pub fn build_ring_from_state(s: &models::State) -> (Vec<RoomNode>, HomeOverview) {
+    let temp_of = |room_id: &str| -> Option<f32> {
+        s.telemetry
+            .rooms
+            .iter()
+            .find(|t| t.room_id == room_id)
+            .map(|t| t.temperature as f32)
+    };
+
+    let mut rooms: Vec<RoomNode> = Vec::new();
+    let mut total_devices = 0usize;
+    let mut total_on = 0usize;
+    for r in &s.rooms {
+        let devices: Vec<Dev> = r.devices.iter().map(dev_from_device).collect();
+        total_devices += devices.len();
+        total_on += devices.iter().filter(|d| d.on).count();
+        rooms.push(RoomNode {
+            id: r.id.clone(),
+            name: r.name.clone(),
+            temp: temp_of(&r.id),
+            devices,
+        });
+    }
+
+    let security = match s.security_mode.as_deref() {
+        Some("disarm") | Some("disarmed") | Some("off") => "撤防",
+        Some("home") => "在家",
+        Some("away") => "离家",
+        Some("sleep") => "睡眠",
+        _ => "",
+    }
+    .to_string();
+    let energy = s
+        .cost
+        .as_ref()
+        .map(|c| format!("今日 {:.1} 度", c.today_kwh))
+        .unwrap_or_default();
+    let present = s.family.iter().filter(|m| m.present).count();
+    let presence = if present > 0 {
+        format!("在家 {} 人", present)
+    } else {
+        String::new()
+    };
+
+    (
+        rooms,
+        HomeOverview {
+            total_devices,
+            total_on,
+            security,
+            energy,
+            presence,
+        },
+    )
+}
+
+/// Rebuild the ring from a fresh backend State (focus + drill level preserved).
+pub fn rebuild_ring(state: &mut NavState, s: &models::State) {
+    let (rooms, overview) = build_ring_from_state(s);
+    state.ring.rebuild(rooms, overview);
+}
+
 /// Replace the tile list with a fresh set (e.g. from inventory/state).
 /// Triggers a relayout (recompute pages + clamp focus).
 pub fn replace_tiles(state: &mut NavState, tiles: Vec<TileEntry>) {
@@ -443,15 +543,12 @@ pub fn dispatch(state: &mut NavState, g: crate::gesture_source::Gesture) -> bool
     if state.input_locked {
         return false;
     }
-    // Dedicated Summon — toggles ambient ↔ conjured.
+    // Dedicated Summon (open hand) — always EXPAND / refresh the conjured ring,
+    // never collapse. The natural "relax to an open hand" after a pinch/roll
+    // would otherwise dismiss the ring; collapsing is via Back (fist) at the
+    // rooms level instead.
     if let G::Summon = g {
-        let was_ambient = matches!(state.mode, Mode::Ambient);
-        if was_ambient {
-            let _ = state.summon();
-        } else {
-            // Pressing Summon while already conjured snaps back to ambient.
-            state.mode = Mode::Ambient;
-        }
+        let _ = state.summon();
         return true;
     }
     // Any non-Summon gesture refreshes the idle timer when conjured,
@@ -468,9 +565,10 @@ pub fn dispatch(state: &mut NavState, g: crate::gesture_source::Gesture) -> bool
     // through dispatch(). `on_input()` above already reset idle; returning
     // true makes the caller re-push `ring-focused` to Slint. ----
     if radial_enabled() && matches!(state.mode, Mode::Conjured { .. }) {
+        use crate::ring::{RingCmd, RingLevel};
         match state.ring.level {
-            // ---- Ring level: rotate + drill-in (M2 + M3a) ----
-            RingLevel::Ring => match g {
+            // ---- Rooms / Devices: rotate + drill (rooms → devices → adjust) ----
+            RingLevel::Rooms | RingLevel::Devices => match g {
                 G::Left => {
                     state.ring.rotate_prev();
                     return true;
@@ -480,39 +578,42 @@ pub fn dispatch(state: &mut NavState, g: crate::gesture_source::Gesture) -> bool
                     return true;
                 }
                 G::Select => {
-                    // Adjustable segment → enter the continuous dial. Non-
-                    // adjustable (场景/门锁/影音) keeps M3a current behavior:
-                    // no-op (return false → no re-push, no detail-page push).
-                    if state.ring.enter_adjust() {
-                        return true;
+                    // Rooms → drill into that room's devices. Devices →
+                    // adjustable opens the value dial; on/off device toggles
+                    // (emits a backend Toggle command the handler executes).
+                    if let Some(cmd) = state.ring.select() {
+                        state.ring_cmd = Some(cmd);
                     }
-                    return false;
+                    return true;
                 }
                 G::Back => {
-                    // Top of the drill stack → collapse the ring to ambient.
-                    state.mode = Mode::Ambient;
+                    // Devices → pop to rooms; Rooms → collapse to ambient.
+                    if let Some(RingCmd::Collapse) = state.ring.back() {
+                        state.mode = Mode::Ambient;
+                    }
                     return true;
                 }
                 _ => {}
             },
-            // ---- Adjust level: step value / commit / cancel (M3a) ----
+            // ---- Adjust: step value / commit (set-value) / cancel ----
             RingLevel::Adjust => match g {
                 G::Left => {
-                    let st = state.ring.focused_step();
-                    state.ring.adjust_step(-st);
+                    state.ring.adjust_step(-1);
                     return true;
                 }
                 G::Right => {
-                    let st = state.ring.focused_step();
-                    state.ring.adjust_step(st);
+                    state.ring.adjust_step(1);
                     return true;
                 }
                 G::Select => {
-                    state.ring.commit_adjust();
+                    // Commit → emit SetValue command + write back locally.
+                    if let Some(cmd) = state.ring.select() {
+                        state.ring_cmd = Some(cmd);
+                    }
                     return true;
                 }
                 G::Back => {
-                    state.ring.cancel_adjust();
+                    state.ring.back(); // cancel, no write-back
                     return true;
                 }
                 _ => {}
@@ -701,22 +802,30 @@ pub fn push_to_ui(ui: &AppWindow, state: &NavState) {
         .unwrap_or_default();
     ui.set_focused_device_id(SharedString::from(focused_id.as_str()));
 
-    // Radial-ring (Conjured home mode) — focus index + segment model.
-    ui.set_ring_focused(state.ring.focused as i32);
-    let segs: Vec<RingSegmentData> = state.ring.segments.iter().map(|s| RingSegmentData {
-        label: SharedString::from(s.label.as_str()),
-        value: SharedString::from(s.value.as_str()),
-        is_on: s.on,
-    }).collect();
+    // Radial-ring (Conjured home mode) — rooms → devices → adjust.
+    ui.set_ring_focused(state.ring.focused() as i32);
+    let segs: Vec<RingSegmentData> = state
+        .ring
+        .ui_segments()
+        .into_iter()
+        .map(|(label, value, on)| RingSegmentData {
+            label: SharedString::from(label.as_str()),
+            value: SharedString::from(value.as_str()),
+            is_on: on,
+        })
+        .collect();
     ui.set_ring_segments(ModelRc::new(VecModel::from(segs)));
 
-    // M3a — drill level + Adjust dial state. ring_level: 0 Ring / 1 Adjust.
-    // adjust_value is the big center number; adjust_unit its suffix;
-    // adjust_fraction (0..1) drives the progress-arc length on the dial.
-    ui.set_ring_level(state.ring.level.as_i32());
+    // ring_level: 0 ring-view (rooms/devices), 1 adjust dial. ring_depth:
+    // 0 rooms, 1 devices. Center core shows breadcrumb + overview/summary.
+    ui.set_ring_level(state.ring.level.ui_level());
+    ui.set_ring_depth(state.ring.level.ui_depth());
     ui.set_ring_adjust_value(state.ring.adjust_value);
     ui.set_ring_adjust_unit(SharedString::from(state.ring.focused_unit()));
     ui.set_ring_adjust_fraction(state.ring.adjust_fraction());
+    ui.set_ring_title(SharedString::from(state.ring.center_title().as_str()));
+    ui.set_ring_center1(SharedString::from(state.ring.center_line1().as_str()));
+    ui.set_ring_center2(SharedString::from(state.ring.center_line2().as_str()));
 }
 
 /// Idle-window length per spec §C.4 — 5s after last interaction the

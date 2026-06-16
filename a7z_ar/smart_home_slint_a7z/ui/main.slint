@@ -132,6 +132,11 @@ export component AppWindow inherits Window {
     in property <int> ring-adjust-value: 0;
     in property <string> ring-adjust-unit: "";
     in property <float> ring-adjust-fraction: 0.0;
+    // v4 — 三级钻取(rooms→devices→adjust)：深度 + 中心核总览。
+    in property <int> ring-depth: 0;
+    in property <string> ring-title;
+    in property <string> ring-center1;
+    in property <string> ring-center2;
 
     // ============ Status-bar inputs ============
     in property <string> clock-time: "--:--";
@@ -430,6 +435,9 @@ export component AppWindow inherits Window {
         ring-adjust-value: root.ring-adjust-value;
         ring-adjust-unit: root.ring-adjust-unit;
         ring-adjust-fraction: root.ring-adjust-fraction;
+        ring-title: root.ring-title;
+        ring-center1: root.ring-center1;
+        ring-center2: root.ring-center2;
 
         detail-device-id: root.detail-device-id;
         detail-device-name: root.detail-device-name;
