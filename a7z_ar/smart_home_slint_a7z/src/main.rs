@@ -2450,6 +2450,7 @@ fn main() -> anyhow::Result<()> {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = ui_weak_outer.upgrade() {
                             ui.set_online(pi5_ok);
+                            ui.set_gateway_online(pi5_ok);
                                 let ui_weak_for_cb = ui.as_weak();
                                 let on_new_doorbell = |ev: &models::MotionEvent| {
                                     // Populate overlay fields + show it.

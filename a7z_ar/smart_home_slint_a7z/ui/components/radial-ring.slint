@@ -17,6 +17,9 @@ export component RadialRing inherits Rectangle {
     in property <string> title: "";
     in property <string> center1: "";
     in property <string> center2: "";
+    // 离线/未保存 状态行(Rust 算好):kind 0 隐藏 / 1 警示 / 2 提示。
+    in property <string> status-text: "";
+    in property <int> status-kind: 0;
 
     background: transparent;
     property <length> ring-radius: 300px;
@@ -167,5 +170,20 @@ export component RadialRing inherits Rectangle {
                 horizontal-alignment: center;
             }
         }
+    }
+
+    // 离线/未保存 状态行(环视图 + Adjust 共用,kind!=0 才显)。静止零重绘。
+    status := Text {
+        x: root.cx - self.width / 2;
+        y: root.cy + 110px;
+        width: 600px;
+        height: 24px;
+        text: root.status-text;
+        visible: root.status-kind != 0;
+        font-size: 16px;
+        font-weight: 500;
+        color: root.status-kind == 1 ? Theme.ar-ring-warn : Theme.ar-ring-dim;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 }

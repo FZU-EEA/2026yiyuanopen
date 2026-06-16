@@ -82,6 +82,9 @@ export component AppScaffold inherits Rectangle {
     in property <string> ring-title;
     in property <string> ring-center1;
     in property <string> ring-center2;
+    // 离线/未保存 状态行(透传给 RadialRing)。
+    in property <string> ring-status-text: "";
+    in property <int> ring-status-kind: 0;
 
     // ---- Detail page fields (router populates per nav push) ----
     in property <string> detail-device-id;
@@ -275,6 +278,8 @@ export component AppScaffold inherits Rectangle {
         title: root.ring-title;
         center1: root.ring-center1;
         center2: root.ring-center2;
+        status-text: root.ring-status-text;
+        status-kind: root.ring-status-kind;
     }
 
     // ============ DeviceDetailPage — slide-in overlay ============

@@ -826,6 +826,11 @@ pub fn push_to_ui(ui: &AppWindow, state: &NavState) {
     ui.set_ring_title(SharedString::from(state.ring.center_title().as_str()));
     ui.set_ring_center1(SharedString::from(state.ring.center_line1().as_str()));
     ui.set_ring_center2(SharedString::from(state.ring.center_line2().as_str()));
+
+    // 离线/未保存 状态行 — 读 gateway-online(避开被 apply_state 盖回的 online)。
+    let st = crate::ring::ring_status(ui.get_gateway_online(), state.ring.level);
+    ui.set_ring_status_kind(st.kind);
+    ui.set_ring_status_text(SharedString::from(st.text.as_str()));
 }
 
 /// Idle-window length per spec §C.4 — 5s after last interaction the

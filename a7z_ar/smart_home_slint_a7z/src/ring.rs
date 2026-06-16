@@ -361,6 +361,26 @@ impl RingState {
     }
 }
 
+/// 环底部状态行。0 隐藏 / 1 警示(琥珀) / 2 提示(cyan dim)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RingStatus {
+    pub kind: i32,
+    pub text: String,
+}
+
+/// 离线/未保存 状态行。`online` = 网关后端是否可达(来自 ui.get_gateway_online());
+/// `level` = 当前环层级。四态见 spec §3。纯逻辑、无 Slint 依赖,可单测。
+pub fn ring_status(online: bool, level: RingLevel) -> RingStatus {
+    match (online, level) {
+        // 离线:命令到不了真设备 / 提交不会被网关确认。
+        (false, RingLevel::Adjust) => RingStatus { kind: 1, text: "未保存 · ⚠ 离线不会确认".into() },
+        (false, _) => RingStatus { kind: 1, text: "⚠ 网关离线 · 命令未确认".into() },
+        // 在线:Adjust 表盘提示"尚未提交";其余层无状态行。
+        (true, RingLevel::Adjust) => RingStatus { kind: 2, text: "未保存 · Enter 保存".into() },
+        (true, _) => RingStatus { kind: 0, text: String::new() },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,5 +501,34 @@ mod tests {
         assert_eq!(r.adjust_value, 100);
         for _ in 0..40 { r.adjust_step(-1); }
         assert_eq!(r.adjust_value, 0);
+    }
+
+    #[test]
+    fn ring_status_offline_rooms_warns() {
+        let s = ring_status(false, RingLevel::Rooms);
+        assert_eq!(s.kind, 1);
+        assert!(s.text.contains("网关离线"));
+    }
+
+    #[test]
+    fn ring_status_offline_adjust_warns_unsaved() {
+        let s = ring_status(false, RingLevel::Adjust);
+        assert_eq!(s.kind, 1);
+        assert!(s.text.contains("未保存"));
+        assert!(s.text.contains("离线"));
+    }
+
+    #[test]
+    fn ring_status_online_adjust_hints_save() {
+        let s = ring_status(true, RingLevel::Adjust);
+        assert_eq!(s.kind, 2);
+        assert!(s.text.contains("Enter"));
+    }
+
+    #[test]
+    fn ring_status_online_devices_hidden() {
+        let s = ring_status(true, RingLevel::Devices);
+        assert_eq!(s.kind, 0);
+        assert!(s.text.is_empty());
     }
 }

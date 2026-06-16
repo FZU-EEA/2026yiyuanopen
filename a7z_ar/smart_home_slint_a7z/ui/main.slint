@@ -137,6 +137,8 @@ export component AppWindow inherits Window {
     in property <string> ring-title;
     in property <string> ring-center1;
     in property <string> ring-center2;
+    in property <string> ring-status-text;
+    in property <int> ring-status-kind: 0;
 
     // ============ Status-bar inputs ============
     in property <string> clock-time: "--:--";
@@ -148,6 +150,7 @@ export component AppWindow inherits Window {
 
     in property <SensorData> sensors: { temperature: 0, humidity: 0, power-w: 0, comfort: 0 };
     in property <bool>   online: false;
+    in property <bool>   gateway-online: false;   // 后端网关可达(不喂 wifi 角标,仅环状态行用)
     in property <bool>   ble-online: false;
     in property <string> ble-status-text: "离线";
     in property <bool>   ec-has-data: false;
@@ -438,6 +441,8 @@ export component AppWindow inherits Window {
         ring-title: root.ring-title;
         ring-center1: root.ring-center1;
         ring-center2: root.ring-center2;
+        ring-status-text: root.ring-status-text;
+        ring-status-kind: root.ring-status-kind;
 
         detail-device-id: root.detail-device-id;
         detail-device-name: root.detail-device-name;
