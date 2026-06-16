@@ -49,6 +49,13 @@ const GLOVE_INPUT_UUID_LE: [u8; 16] = [
 /// Client Characteristic Configuration descriptor UUID (0x2902), wire order.
 const CCCD_UUID_LE: [u8; 2] = [0x02, 0x29];
 
+/// Helmet telemetry characteristic beb5483e-36e1-4688-b7f5-ea07361b26a8 in ATT
+/// wire order (128-bit little-endian = full byte reversal). Per the 200helmet
+/// protocol (Notify + Read, KEY:value;... ASCII frames).
+const HELMET_CHAR_UUID_LE: [u8; 16] = [
+    0xa8, 0x26, 0x1b, 0x36, 0x07, 0xea, 0xf5, 0xb7, 0x88, 0x46, 0xe1, 0x36, 0x3e, 0x48, 0xb5, 0xbe,
+];
+
 #[repr(C)]
 struct SockAddrL2 {
     l2_family: u16,
@@ -145,24 +152,23 @@ fn connect_and_pump_helmet(dst: [u8; 6], tx: &UnboundedSender<HubEvent>) -> std:
     let fd = open_att(dst, BDADDR_LE_RANDOM)?;
     let _guard = FdGuard(fd);
     info!("helmet L2CAP ATT connected");
-    let cccds = discover_all_cccds(fd)?;
-    if cccds.is_empty() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "helmet: no CCCD found",
-        ));
-    }
-    info!(count = cccds.len(), "helmet CCCDs found; enabling notify on all");
-    for cccd in &cccds {
-        att_write(fd, &[0x12, (cccd & 0xff) as u8, (cccd >> 8) as u8, 0x01, 0x00])?;
+    // Locate the telemetry characteristic by its UUID (not the cccd-1 heuristic),
+    // then enable Notify on its CCCD if present. Telemetry char is Notify + READ
+    // (helmet protocol §2.1); ar-hud also polls Read @500ms.
+    let (val_handle, cccd) = discover_char(fd, &HELMET_CHAR_UUID_LE)?;
+    info!(
+        vh = format!("0x{val_handle:04x}"),
+        cccd = cccd.map(|c| format!("0x{c:04x}")),
+        "helmet telemetry char located (UUID-matched)"
+    );
+    if let Some(c) = cccd {
+        att_write(fd, &[0x12, (c & 0xff) as u8, (c >> 8) as u8, 0x01, 0x00])?;
         let _ = att_read_until(fd, &[0x13], 4);
+        info!("helmet notify enabled on telemetry CCCD");
     }
-    // Telemetry char is Notify + READ (helmet protocol §2.1); ar-hud polls Read
-    // @500ms as fallback. So: drain notifications AND poll-read the value handle
-    // (= CCCD handle − 1, the value attr precedes its CCCD). Logs the ASCII so a
-    // desk helmet's actual telemetry (or emptiness) is visible.
-    let val_handles: Vec<u16> = cccds.iter().map(|c| c.saturating_sub(1)).collect();
-    info!(?val_handles, "helmet notify+poll-read (Notify+Read per spec)");
+    // Drain notifications AND poll-read the telemetry value handle. Logs the ASCII
+    // so the helmet's actual telemetry (KEY:value;...) or emptiness is visible.
+    let val_handles = [val_handle];
     let mut buf = [0u8; 256];
     let mut frames: u64 = 0;
     let mut empty_polls: u32 = 0;
@@ -212,11 +218,13 @@ fn connect_and_pump_helmet(dst: [u8; 6], tx: &UnboundedSender<HubEvent>) -> std:
     }
 }
 
-/// Find Information sweep collecting EVERY CCCD (0x2902) handle on the peer.
-fn discover_all_cccds(fd: c_int) -> std::io::Result<Vec<u16>> {
+/// Find Information sweep locating the value handle of the characteristic matching
+/// `uuid_le`, plus the first CCCD (0x2902) after it (None if the char has no CCCD).
+fn discover_char(fd: c_int, uuid_le: &[u8; 16]) -> std::io::Result<(u16, Option<u16>)> {
     att_write(fd, &[0x02, 0xf7, 0x00])?; // request ATT_MTU = 247
     let _ = att_read_until(fd, &[0x03], 10);
-    let mut cccds = Vec::new();
+    let mut value_handle: Option<u16> = None;
+    let mut cccd: Option<u16> = None;
     let mut start: u16 = 0x0001;
     loop {
         att_write(fd, &[0x04, (start & 0xff) as u8, (start >> 8) as u8, 0xff, 0xff])?;
@@ -232,8 +240,16 @@ fn discover_all_cccds(fd: c_int) -> std::io::Result<Vec<u16>> {
         while i + step <= data.len() {
             let handle = u16::from_le_bytes([data[i], data[i + 1]]);
             let uuid = &data[i + 2..i + step];
-            if step == 4 && uuid == CCCD_UUID_LE {
-                cccds.push(handle);
+            // Diagnostic GATT dump (helmet firmware does not match the spec UUID).
+            info!(handle = format!("0x{handle:04x}"), uuid = format!("{uuid:02x?}"), "GATT attr");
+            if step == 18 && uuid == uuid_le {
+                value_handle = Some(handle);
+            } else if step == 4 && uuid == CCCD_UUID_LE {
+                if let (Some(vh), None) = (value_handle, cccd) {
+                    if handle > vh {
+                        cccd = Some(handle);
+                    }
+                }
             }
             last = handle;
             i += step;
@@ -243,7 +259,13 @@ fn discover_all_cccds(fd: c_int) -> std::io::Result<Vec<u16>> {
         }
         start = last + 1;
     }
-    Ok(cccds)
+    match value_handle {
+        Some(vh) => Ok((vh, cccd)),
+        None => Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "helmet telemetry char UUID not found",
+        )),
+    }
 }
 
 /// Open the ATT socket, discover + subscribe, then pump notify frames until the
