@@ -17,11 +17,15 @@ const STABLE_N: u8 = 2;
 /// Specific poses are checked before the all-open / all-fist catch-alls.
 fn classify(b: &[i32; 5]) -> Gesture {
     let (thumb, index, middle, ring, pinky) = (b[0], b[1], b[2], b[3], b[4]);
-    // PINCH: thumb + index curled toward each other, the rest extended. The
-    // curl threshold is intentionally low (400, was 450) so a *gentle* pinch
-    // registers; the strict "others extended" (<350) keeps it from false-firing
-    // on a uniform mid-curl or a fist.
-    if thumb > 400 && index > 400 && middle < 350 && ring < 350 && pinky < 350 {
+    // PINCH: thumb + index curled toward each other while the MIDDLE finger
+    // stays extended. Curl threshold is low (400) so a *gentle* pinch registers.
+    // We gate ONLY on middle<350 (not ring/pinky): a fist curls the middle, a
+    // pinch does not, so the middle alone separates pinch from fist / uniform
+    // mid-curl. Ring/pinky are deliberately NOT required extended — many hands
+    // involuntarily curl the pinky (and sometimes ring) when pinching; a live
+    // glove capture showed a real pinch at t=1000 i=1000 m=0 r=80 p=626 that the
+    // old `pinky<350` gate wrongly rejected.
+    if thumb > 400 && index > 400 && middle < 350 {
         return Gesture::Pinch;
     }
     // VICTORY: index + middle extended, ring + pinky curled (thumb don't-care).
@@ -103,6 +107,9 @@ mod tests {
     const PINCH: [i32; 5] = [600, 600, 100, 100, 100];
     const VICTORY: [i32; 5] = [500, 100, 100, 800, 800];
     const NEUTRAL: [i32; 5] = [400, 400, 400, 400, 400];
+    // Real glove capture: a thumb+index pinch where the pinky involuntarily
+    // curls (middle stays extended). Must still classify as Pinch.
+    const PINCH_PINKY_CURL: [i32; 5] = [1000, 1000, 0, 80, 626];
 
     #[test]
     fn each_pose_fires_once_when_stable() {
@@ -125,6 +132,13 @@ mod tests {
         assert_eq!(feed_n(&mut s, PINCH, 4), vec![Gesture::Pinch]);
         feed_n(&mut s, NEUTRAL, 4);
         assert_eq!(feed_n(&mut s, VICTORY, 4), vec![Gesture::Victory]);
+    }
+
+    #[test]
+    fn pinch_with_involuntary_pinky_curl_classifies() {
+        // Pinky curls to 626 during the pinch; middle stays extended → Pinch.
+        let mut s = GestureSolver::new();
+        assert_eq!(feed_n(&mut s, PINCH_PINKY_CURL, 4), vec![Gesture::Pinch]);
     }
 
     #[test]

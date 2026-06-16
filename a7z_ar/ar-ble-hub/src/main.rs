@@ -191,6 +191,12 @@ fn file_mtime(p: &str) -> Option<std::time::SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
+/// `AR_GLOVE_TRACE=1` → log normalised bend + raw flex every frame (gesture
+/// tuning / pinch diagnosis). Off by default to keep the steady-state log quiet.
+fn glove_trace() -> bool {
+    std::env::var("AR_GLOVE_TRACE").as_deref() == Ok("1")
+}
+
 /// Route one engine event to its plane.
 async fn handle_event(
     calib: &Calib,
@@ -231,8 +237,18 @@ async fn handle_event(
                     calib.norm(3, frame.bend[3] as i32),
                     calib.norm(4, frame.bend[4] as i32),
                 ];
+                // Gesture-tuning trace (AR_GLOVE_TRACE=1): per-frame normalised
+                // bend + raw flex, so a live pinch/victory can be inspected to see
+                // exactly which finger misses the classify() window. Off by default.
+                if glove_trace() {
+                    info!(t = bend[0], i = bend[1], m = bend[2], r = bend[3], p = bend[4],
+                          raw = ?frame.bend, "bend (normalised)");
+                }
                 let mut actions: Vec<Action> = Vec::new();
                 if let Some(g) = gestures.feed(&bend) {
+                    if glove_trace() {
+                        info!(?g, ?bend, "gesture fired");
+                    }
                     if g == OVERRIDE_GESTURE {
                         arbiter.request_manual_toggle();
                         arbiter.tick().await;
