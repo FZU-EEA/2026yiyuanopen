@@ -7,8 +7,9 @@ use std::f32::consts::PI;
 
 use crate::keymap::Action;
 
-/// Radians of wrist roll per ring step (~20°). Larger = more roll per move.
-const STEP_RAD: f32 = 0.35;
+/// Radians of wrist roll per ring step (~11°). Smaller = more sensitive (less
+/// wrist motion per step). Was 0.35 (~20°) — too coarse per user feedback.
+const STEP_RAD: f32 = 0.20;
 
 pub struct RollSolver {
     last: f32,
