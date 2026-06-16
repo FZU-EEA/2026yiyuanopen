@@ -91,13 +91,20 @@ async fn main() -> Result<()> {
     // Helmet address is discovered by the glove reader's pre-scan (the radio can't
     // be scanned while a link is held) and shared with the helmet reader here.
     let helmet_slot: l2cap::HelmetSlot = std::sync::Arc::new(std::sync::Mutex::new(None));
+    // Self-healing rescan: the helmet re-randomises its BLE address on every BLE
+    // (re)start, so a cached address goes stale whenever the helmet reboots. The
+    // single LE-initiator slot means we can only scan while the glove link is
+    // briefly dropped — so the helmet reader raises this flag and the glove reader
+    // yields the radio, rescans by name, and refills the slot. See l2cap.rs.
+    let rescan_req: l2cap::RescanReq = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let tx_glove = tx.clone();
     let slot_glove = helmet_slot.clone();
-    std::thread::spawn(move || l2cap::run_glove_reader(tx_glove, slot_glove));
+    let rescan_glove = rescan_req.clone();
+    std::thread::spawn(move || l2cap::run_glove_reader(tx_glove, slot_glove, rescan_glove));
     // Helmet telemetry: hold the helmet via a 2nd raw L2CAP central and relay its
     // frames to ar-hud over the unix socket. Gated by AR_HELMET=1 / AR_HELMET_ADDR.
     let tx_helmet = tx.clone();
-    std::thread::spawn(move || l2cap::run_helmet_reader(tx_helmet, helmet_slot));
+    std::thread::spawn(move || l2cap::run_helmet_reader(tx_helmet, helmet_slot, rescan_req));
     drop(tx); // readers hold the senders; rx closes only if they all exit
 
     let consume = async {

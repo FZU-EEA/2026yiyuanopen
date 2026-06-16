@@ -19,8 +19,9 @@
 //! 解算 core (calib/gesture/roll) downstream is untouched.
 
 use std::os::raw::{c_int, c_void};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::{debug, error, info, warn};
@@ -45,6 +46,21 @@ const DEFAULT_GLOVE_ADDR: &str = "00:9C:17:26:50:D0";
 /// reader's pre-scan (we can only scan while the radio is free, i.e. before the
 /// glove L2CAP link is up) and read by the helmet reader.
 pub type HelmetSlot = std::sync::Arc<std::sync::Mutex<Option<([u8; 6], u8)>>>;
+
+/// Cooperative rescan request. The helmet reader raises it when its address is
+/// unknown or has gone stale (helmet rebooted → new random address); the glove
+/// reader sees it, briefly yields the radio (drops the glove link), rescans
+/// "200helmet" by name, refills `HelmetSlot`, then reconnects. This is the only
+/// way to rediscover a re-randomised helmet without restarting the service,
+/// given the AIC8800's single LE-initiator slot can't scan while a link is held.
+pub type RescanReq = std::sync::Arc<AtomicBool>;
+
+/// Initial cool-down between cooperative rescans. Each rescan power-cycles the
+/// controller and runs a ~10 s discovery, which blips glove input — so requests
+/// are rate-limited and back off (×2, capped) while the helmet stays absent, and
+/// reset once it reconnects. Zero cost in steady state (helmet present → no scan).
+const RESCAN_COOLDOWN_INIT: Duration = Duration::from_secs(45);
+const RESCAN_COOLDOWN_MAX: Duration = Duration::from_secs(180);
 
 /// Input characteristic UUID 5c8e7a00-9b21-4c3e-9a10-9d6f5b3a0002 in ATT wire
 /// order (128-bit little-endian) — what a Find Information response carries.
@@ -89,7 +105,7 @@ fn parse_addr_le(s: &str) -> Option<[u8; 6]> {
 
 /// Forever: prepare the controller as a central, hold the glove link, reconnect
 /// on drop. Runs on a dedicated blocking thread (raw sockets, not async).
-pub fn run_glove_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot) {
+pub fn run_glove_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot, rescan_req: RescanReq) {
     let addr_str = std::env::var("AR_GLOVE_ADDR").unwrap_or_else(|_| DEFAULT_GLOVE_ADDR.to_string());
     let dst = match parse_addr_le(&addr_str) {
         Some(d) => d,
@@ -107,7 +123,7 @@ pub fn run_glove_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot) 
 
     let mut fails = 0u32;
     loop {
-        match connect_and_pump(dst, &tx) {
+        match connect_and_pump(dst, &tx, &rescan_req) {
             Ok(()) => {
                 fails = 0;
                 info!("glove link ended; reconnecting");
@@ -117,10 +133,23 @@ pub fn run_glove_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot) 
                 warn!(error = %e, "glove link error; reconnecting");
             }
         }
-        // Don't power-cycle the radio on every drop (it churns the glove link);
-        // only re-assert central config if connects keep failing (advertising
-        // could have crept back).
-        if fails > 0 && fails % 5 == 0 {
+        // The radio is now free (glove link dropped). If the helmet reader asked
+        // for a rescan (its address is unknown/stale), service it here — this is
+        // the only window the single-initiator AIC8800 can discover by name.
+        if rescan_req.swap(false, Ordering::SeqCst) {
+            info!("glove yielded radio — cooperative rescan for 200helmet");
+            match scan_helmet_addr() {
+                Some(a) => {
+                    *helmet_slot.lock().unwrap() = Some(a);
+                    info!("helmet re-discovered by cooperative rescan");
+                }
+                None => warn!("cooperative rescan: 200helmet still not advertising"),
+            }
+            ensure_central();
+        } else if fails > 0 && fails % 5 == 0 {
+            // Don't power-cycle the radio on every drop (it churns the glove link);
+            // only re-assert central config if connects keep failing (advertising
+            // could have crept back).
             warn!(fails, "repeated glove failures — re-asserting central config");
             ensure_central();
         }
@@ -133,12 +162,13 @@ pub fn run_glove_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot) 
 /// the single-initiator AIC8800 can carry both. Enabled only when `AR_HELMET_ADDR`
 /// is set. The glove reader owns controller setup; this staggers behind it.
 /// Helmet advertises a LE *Random* address (vs the glove's Public).
-pub fn run_helmet_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot) {
+pub fn run_helmet_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot, rescan_req: RescanReq) {
     // AR_HELMET_ADDR=AA:BB:.. is a manual override (testing). Otherwise AR_HELMET=1
     // enables scan-by-name: the helmet's BLE address is a *random static* address
     // regenerated on every BLE start (helmet reboot), so it is discovered by GAP
     // name "200helmet" — by the glove reader's pre-scan (we cannot scan while a
-    // link is held), then read from the shared slot here.
+    // link is held), then read from the shared slot here. When the cached address
+    // goes stale (helmet rebooted), we ask the glove reader to yield + rescan.
     let manual = std::env::var("AR_HELMET_ADDR").ok().filter(|s| !s.is_empty());
     let scan_mode = std::env::var("AR_HELMET").as_deref() == Ok("1");
     if manual.is_none() && !scan_mode {
@@ -147,20 +177,76 @@ pub fn run_helmet_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot)
     info!(scan = scan_mode, "helmet transport: raw L2CAP ATT (telemetry -> ar-hud socket)");
     // The glove reader runs setup_controller() + the helmet pre-scan; settle first.
     thread::sleep(Duration::from_secs(4));
+    let mut connect_fails = 0u32;
+    // Rate-limit + back off cooperative rescans (each blips glove input ~10 s).
+    let mut last_request = Instant::now()
+        .checked_sub(RESCAN_COOLDOWN_MAX)
+        .unwrap_or_else(Instant::now); // allow an immediate first request
+    let mut cooldown = RESCAN_COOLDOWN_INIT;
     loop {
         let target = match manual {
             Some(ref a) => parse_addr_le(a).map(|d| (d, BDADDR_LE_RANDOM)),
-            None => *helmet_slot.lock().unwrap(), // filled by the glove reader's pre-scan
+            None => *helmet_slot.lock().unwrap(), // filled by the glove reader's (re)scan
         };
         match target {
             Some((dst, addr_type)) => match connect_and_pump_helmet(dst, addr_type, &tx) {
-                Ok(()) => info!("helmet link ended; rescanning"),
-                Err(e) => warn!(error = %e, "helmet link error; rescanning"),
+                Ok(()) => {
+                    // Connected and streamed, then the link ended cleanly. The
+                    // address is good — retry it cheaply (no scan) and reset backoff.
+                    connect_fails = 0;
+                    cooldown = RESCAN_COOLDOWN_INIT;
+                    info!("helmet link ended; retrying cached address");
+                }
+                Err(e) => {
+                    connect_fails += 1;
+                    warn!(error = %e, connect_fails, "helmet link error");
+                    // Manual address never changes → keep retrying it. In scan mode,
+                    // repeated connect failures mean the cached address is stale
+                    // (helmet rebooted with a new random address): drop it and ask
+                    // the glove reader to rescan by name.
+                    if manual.is_none() && connect_fails >= 3 {
+                        if request_rescan(&rescan_req, &mut last_request, &mut cooldown) {
+                            *helmet_slot.lock().unwrap() = None;
+                            connect_fails = 0;
+                        }
+                    }
+                }
             },
-            None => warn!("helmet not found (scan for 200helmet returned nothing)"),
+            None => {
+                // No known address (helmet was off at startup, or just dropped):
+                // ask the glove reader to yield the radio and rescan by name. The
+                // request is rate-limited/backed-off inside request_rescan, so an
+                // absent helmet won't storm glove blips; the glove reader refills
+                // the slot after its next rescan.
+                if manual.is_some() {
+                    warn!("AR_HELMET_ADDR is not a valid BD address");
+                } else {
+                    request_rescan(&rescan_req, &mut last_request, &mut cooldown);
+                }
+            }
         }
         thread::sleep(Duration::from_secs(2));
     }
+}
+
+/// Raise the cooperative-rescan flag, rate-limited and with exponential back-off.
+/// Returns true if a fresh request was raised. No-op if one is already pending or
+/// the cool-down has not elapsed, so an absent helmet can't storm glove blips.
+fn request_rescan(req: &RescanReq, last: &mut Instant, cooldown: &mut Duration) -> bool {
+    if req.load(Ordering::SeqCst) {
+        return false; // a request is already pending
+    }
+    if last.elapsed() < *cooldown {
+        return false; // cooling down
+    }
+    req.store(true, Ordering::SeqCst);
+    *last = Instant::now();
+    warn!(
+        cooldown_s = cooldown.as_secs(),
+        "helmet address unknown/stale — requested cooperative rescan (radio yield)"
+    );
+    *cooldown = (*cooldown * 2).min(RESCAN_COOLDOWN_MAX);
+    true
 }
 
 /// Called once by the glove reader after `setup_controller()` while the radio is
@@ -178,7 +264,10 @@ fn prescan_helmet(slot: &HelmetSlot) {
             *slot.lock().unwrap() = Some(a);
             info!("helmet pre-scan: 200helmet address discovered");
         }
-        None => warn!("helmet pre-scan: 200helmet not found (power it on before ar-glove starts)"),
+        None => warn!(
+            "helmet pre-scan: 200helmet not advertising — will auto-discover via \
+             cooperative rescan once it powers on (no restart needed)"
+        ),
     }
     // `find` left the controller in discovery state — re-assert the central config
     // so the glove (and helmet) L2CAP connects succeed.
@@ -373,7 +462,11 @@ fn discover_char(fd: c_int, uuid_le: &[u8; 16]) -> std::io::Result<(u16, Option<
 
 /// Open the ATT socket, discover + subscribe, then pump notify frames until the
 /// link drops. Returns Ok on a clean end (link closed / consumer gone).
-fn connect_and_pump(dst: [u8; 6], tx: &UnboundedSender<HubEvent>) -> std::io::Result<()> {
+fn connect_and_pump(
+    dst: [u8; 6],
+    tx: &UnboundedSender<HubEvent>,
+    rescan_req: &RescanReq,
+) -> std::io::Result<()> {
     let fd = open_att(dst, BDADDR_LE_PUBLIC)?;
     let _guard = FdGuard(fd);
     info!("glove L2CAP ATT connected");
@@ -387,6 +480,14 @@ fn connect_and_pump(dst: [u8; 6], tx: &UnboundedSender<HubEvent>) -> std::io::Re
 
     let mut frames: u64 = 0;
     loop {
+        // Service a pending helmet rescan: drop the glove link so the outer loop
+        // can free the radio and discover the (re-randomised) helmet by name. The
+        // glove reconnects right after — a brief input blip, only while the helmet
+        // is being recovered.
+        if rescan_req.load(Ordering::Relaxed) {
+            info!("glove yielding radio for cooperative helmet rescan");
+            return Ok(());
+        }
         let n = match att_read(fd, &mut buf, 4000) {
             Ok(0) => {
                 warn!("glove link closed (EOF)");
