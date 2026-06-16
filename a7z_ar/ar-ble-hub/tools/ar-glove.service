@@ -8,7 +8,11 @@ After=network.target
 # switcher and forces the radio central-only via btmgmt itself (see l2cap.rs).
 # Declaring the conflict keeps systemd's view consistent. smart-home (the ring
 # UI this drives) is intentionally NOT conflicted — it keeps running.
-Conflicts=bluetooth.service ar-mode-switcher.service
+# NOTE: bluetooth.service is intentionally NOT conflicted (bike-hci0-unify):
+# starting ar-hud used to pull up bluetoothd, and the systemd conflict then
+# killed ar-glove → its shutdown stopped ar-hud → black screen. ar-glove still
+# stops bluetoothd itself at runtime (l2cap setup_controller) to own hci0.
+Conflicts=ar-mode-switcher.service
 
 [Service]
 Type=simple

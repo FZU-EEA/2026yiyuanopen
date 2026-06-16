@@ -163,8 +163,9 @@ impl ModeArbiter {
         Ok(())
     }
 
-    /// Stop both UI units (idempotent) — used on hub shutdown so no stale UI is
-    /// left after the sole BLE owner exits.
+    /// Stop both UI units (idempotent). No longer called on shutdown (D2 fix —
+    /// it black-screened bike mode); kept for a future real-poweroff hook.
+    #[allow(dead_code)]
     pub async fn stop_all() {
         let _ = stop(BIKE_UNIT).await;
         let _ = stop(HOME_UNIT).await;

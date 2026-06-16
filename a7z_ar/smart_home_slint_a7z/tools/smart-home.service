@@ -32,7 +32,7 @@ Environment=WINIT_X11_SCALE_FACTOR=1.0
 # Gateway link (qsm368zp). BACKEND_TOKEN lives in the env file below
 # so the unit can be deployed without re-flashing the secret. The
 # leading dash makes the file optional — first-boot still comes up.
-Environment=BACKEND_URL=http://192.168.3.200:8765
+Environment=BACKEND_URL=http://192.168.3.199:8765
 Environment=SENSOR_URL=http://106.126.2.127:5000
 Environment=IDLE_SECS=60
 EnvironmentFile=-/etc/smart-home-client/env

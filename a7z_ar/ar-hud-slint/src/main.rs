@@ -107,7 +107,15 @@ fn main() -> anyhow::Result<()> {
             // Stage 4 — BLE provision scanner; runs once for SCAN_WINDOW
             // (30 s) then the thread exits and the adapter is free for
             // ble.rs to (re)connect to the bike sensor.
-            wifi_provision::spawn(ble_tx);
+            // AR_HUD_NO_BLE=1: skip it — when ar-glove owns hci0 via raw L2CAP,
+            // this scan would pull up bluetoothd and trip ar-glove's conflict,
+            // tearing down bike mode (the black-screen bug). See bike-hci0-unify.
+            if std::env::var("AR_HUD_NO_BLE").as_deref() == Ok("1") {
+                info!("AR_HUD_NO_BLE=1 — skipping wifi_provision BLE scan (ar-glove owns hci0)");
+                drop(ble_tx);
+            } else {
+                wifi_provision::spawn(ble_tx);
+            }
             // Stage 3 — auto-demo loop emits one CtlCmd every 6 s so the
             // closed-loop control path can be validated without a keyboard
             // or touch surface. Disable for production by unsetting the env.

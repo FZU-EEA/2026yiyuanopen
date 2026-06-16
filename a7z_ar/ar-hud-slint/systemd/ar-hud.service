@@ -28,7 +28,11 @@ Environment=QT_SCALE_FACTOR=1
 # the eyewear's service. Leading dash on EnvironmentFile makes the file
 # optional — first-boot deploys still come up; they just won't connect
 # to the gateway until the token file is provisioned.
-Environment=GATEWAY_URL=http://192.168.3.200:8765
+Environment=GATEWAY_URL=http://192.168.3.199:8765
+# bike-hci0-unify: ar-glove owns hci0 (raw L2CAP); ar-hud must NOT touch BLE —
+# its wifi_provision scan would pull up bluetoothd, trip ar-glove's conflict and
+# black-screen bike mode. This gates that scan off (see ar-hud-slint/src/main.rs).
+Environment=AR_HUD_NO_BLE=1
 EnvironmentFile=-/etc/ar-hud/env
 ExecStart=/usr/local/bin/ar-hud --demo
 # /usr/local/bin/ar-hud-fullscreen is a tiny wmctrl/xdotool helper that

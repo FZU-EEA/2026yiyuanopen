@@ -145,8 +145,11 @@ async fn main() -> Result<()> {
         _ = sigint.recv()  => info!("SIGINT received"),
     }
 
-    info!("shutdown: stopping UI units");
-    ModeArbiter::stop_all().await;
+    // D2 fix (bike-hci0-unify): do NOT tear down the UI units on hub shutdown.
+    // ar-glove has Restart=always, so a transient exit/restart must not blank
+    // whatever UI is up. The arbiter re-asserts the correct mode on its next
+    // tick after restart. Stopping both here is what black-screened bike mode.
+    info!("shutdown: leaving UI units running (no stop_all)");
     Ok(())
 }
 
