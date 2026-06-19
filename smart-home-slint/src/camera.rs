@@ -59,10 +59,29 @@ pub async fn run_mjpeg_doorbell(
     }
 }
 
+/// LiDAR BEV variant: writes to `lidar_frame` / `lidar_online`,
+/// fed by the board's lidar-bev.service at http://127.0.0.1:8091/stream.
+pub async fn run_mjpeg_lidar(
+    url: String,
+    ui_weak: Weak<AppWindow>,
+    cancel: Arc<AtomicBool>,
+) {
+    while !cancel.load(Ordering::Relaxed) {
+        match fetch_stream(&url, &ui_weak, &cancel, FrameTarget::Lidar).await {
+            Ok(()) => {}
+            Err(e) => {
+                tracing::warn!("mjpeg(lidar): {} (retry in 2s)", e);
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        }
+    }
+}
+
 #[derive(Copy, Clone)]
 enum FrameTarget {
     Camera,
     Doorbell,
+    Lidar,
 }
 
 async fn fetch_stream(
@@ -89,7 +108,13 @@ async fn fetch_stream(
     let mut reader = tokio_util_compat::ReqwestReader::new(resp);
     let mut buf: Vec<u8> = Vec::with_capacity(256 * 1024);
     let mut chunk = [0u8; 32 * 1024];
-    let mut last_frame = Instant::now() - MIN_FRAME_GAP;
+    // LiDAR BEV gets a faster cap (30fps) so pan/zoom feels smooth; the
+    // camera/doorbell stay at 15fps where extra frames just burn bandwidth.
+    let min_gap = match target {
+        FrameTarget::Lidar => Duration::from_millis(33),
+        _ => MIN_FRAME_GAP,
+    };
+    let mut last_frame = Instant::now() - min_gap;
 
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -111,10 +136,10 @@ async fn fetch_stream(
         // self-delimiting and tolerates servers that omit CRLF between
         // boundary and header.
         while let Some((start, end)) = find_jpeg_frame(&buf) {
-            // Throttle to ~15fps: if not enough time elapsed, skip this
+            // Throttle to min_gap: if not enough time elapsed, skip this
             // frame but still advance the buffer so we don't lag behind.
             let now = Instant::now();
-            if now.duration_since(last_frame) >= MIN_FRAME_GAP {
+            if now.duration_since(last_frame) >= min_gap {
                 let frame = &buf[start..=end];
                 if let Ok(img) = image::load_from_memory_with_format(
                     frame,
@@ -139,6 +164,10 @@ async fn fetch_stream(
                                 FrameTarget::Doorbell => {
                                     ui.set_doorbell_frame(Image::from_rgba8(pixels));
                                     ui.set_doorbell_camera_online(true);
+                                }
+                                FrameTarget::Lidar => {
+                                    ui.set_lidar_frame(Image::from_rgba8(pixels));
+                                    ui.set_lidar_online(true);
                                 }
                             }
                         }

@@ -1,0 +1,21 @@
+[Unit]
+Description=RK3568 VLP-16 LiDAR → top-down BEV MJPEG server
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+ExecStart=/opt/lidar-stream/lidar-bev-server.py
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+# BEV defaults — see lidar-bev-server.py header for the full list.
+Environment=LIDAR_PORT=8091
+Environment=LIDAR_UDP=6699
+Environment=LIDAR_CTL=6690
+Environment=LIDAR_RANGE=25
+Environment=LIDAR_FPS=30
+
+[Install]
+WantedBy=multi-user.target

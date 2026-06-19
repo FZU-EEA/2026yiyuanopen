@@ -245,6 +245,15 @@ export component AppWindow inherits Window {
     in property <string> camera-room: "";
     in property <bool> camera-online: false;
     in property <image> camera-frame;
+    // LiDAR point-cloud BEV (fed by camera::run_mjpeg_lidar from :8091)
+    in property <bool> lidar-online: false;
+    in property <image> lidar-frame;
+    // BEV gestures → Rust relays to lidar-bev /ctl (server re-projects).
+    // pan args are per-event drag deltas as a fraction of the view box;
+    // zoom is a range multiplier (<1 zoom-in, >1 zoom-out).
+    callback lidar-pan(float /*fx*/, float /*fy*/);
+    callback lidar-zoom(float /*factor*/);
+    callback lidar-reset();
 
     // ==== Batch 3 additions ====
     // Energy tab state.
@@ -947,6 +956,101 @@ export component AppWindow inherits Window {
                     power-curve-has-data: power-curve-has-data;
                     room-bars: room-bars;
                     top-usage: top-usage;
+                }
+            }
+
+            // ============ LIDAR POINT-CLOUD TAB ============
+            // Live VLP-16 top-down BEV, MJPEG from lidar-bev.service (:8091).
+            // Drag to pan, ＋/－ to zoom, ⟲ to reset. Gestures fire the
+            // lidar-* callbacks which the Rust side relays to the server's
+            // /ctl endpoint — the cloud is re-projected, so zoom adds real
+            // detail rather than upscaling the 720px raster.
+            if (active-tab == "lidar") : Rectangle {
+                vertical-stretch: 1;
+                background: #0a0a0a;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
+                    Text {
+                        text: "雷达点云 · 实时 BEV";
+                        color: white;
+                        font-size: 20px;
+                        font-weight: 700;
+                    }
+                    // Image + gesture overlay + zoom controls, stacked.
+                    Rectangle {
+                        vertical-stretch: 1;
+                        clip: true;
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.lidar-frame;
+                            image-fit: contain;
+                        }
+                        // Drag-to-pan: `moved` fires while pressed; we send
+                        // the per-event delta as a fraction of the box so the
+                        // server scales it by the current range.
+                        pan-ta := TouchArea {
+                            property <length> px;
+                            property <length> py;
+                            pointer-event(e) => {
+                                if (e.kind == PointerEventKind.down) {
+                                    self.px = self.mouse-x;
+                                    self.py = self.mouse-y;
+                                }
+                            }
+                            moved => {
+                                root.lidar-pan(
+                                    (self.mouse-x - self.px) / self.width,
+                                    (self.mouse-y - self.py) / self.height);
+                                self.px = self.mouse-x;
+                                self.py = self.mouse-y;
+                            }
+                        }
+                        // Zoom / reset buttons — declared after pan-ta so they
+                        // sit on top and win taps in their own region.
+                        VerticalLayout {
+                            x: parent.width - 60px;
+                            y: 8px;
+                            width: 52px;
+                            spacing: 8px;
+                            Rectangle {
+                                height: 48px;
+                                border-radius: 10px;
+                                background: zin-ta.pressed ? #ffffff40 : #ffffff1f;
+                                border-width: 1px;
+                                border-color: #ffffff3a;
+                                Text { text: "＋"; color: white; font-size: 26px;
+                                    horizontal-alignment: center; vertical-alignment: center; }
+                                zin-ta := TouchArea { clicked => { root.lidar-zoom(0.8); } }
+                            }
+                            Rectangle {
+                                height: 48px;
+                                border-radius: 10px;
+                                background: zout-ta.pressed ? #ffffff40 : #ffffff1f;
+                                border-width: 1px;
+                                border-color: #ffffff3a;
+                                Text { text: "－"; color: white; font-size: 26px;
+                                    horizontal-alignment: center; vertical-alignment: center; }
+                                zout-ta := TouchArea { clicked => { root.lidar-zoom(1.25); } }
+                            }
+                            Rectangle {
+                                height: 48px;
+                                border-radius: 10px;
+                                background: rst-ta.pressed ? #ffffff40 : #ffffff1f;
+                                border-width: 1px;
+                                border-color: #ffffff3a;
+                                Text { text: "⟲"; color: white; font-size: 22px;
+                                    horizontal-alignment: center; vertical-alignment: center; }
+                                rst-ta := TouchArea { clicked => { root.lidar-reset(); } }
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.lidar-online ? "● 在线 · 拖动平移，＋/－ 缩放，⟲ 复位" : "○ 等待雷达数据…";
+                        color: root.lidar-online ? #4caf50 : #888888;
+                        font-size: 14px;
+                    }
                 }
             }
 

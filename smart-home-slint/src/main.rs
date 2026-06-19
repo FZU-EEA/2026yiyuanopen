@@ -1137,6 +1137,11 @@ fn init_bottom_nav(ui: &AppWindow) {
             name: SharedString::from("采集"),
             icon_char: glyph(icon_char("satellite_alt")),
         },
+        BottomNavItem {
+            id: SharedString::from("lidar"),
+            name: SharedString::from("雷达"),
+            icon_char: glyph(icon_char("blur_on")),
+        },
         // ---- 米家 (Xiaomi) — fixed entry, registered exactly once. ----
         BottomNavItem {
             id: SharedString::from("xiaomi"),
@@ -1540,6 +1545,9 @@ fn main() -> anyhow::Result<()> {
     // away. Separate from camera_cancel (camera-dialog) and
     // doorbell_cam_cancel (overlay) so their lifecycles don't interfere.
     let security_cam_cancel: Arc<AtomicBool> = Arc::new(AtomicBool::new(true));
+    // MJPEG cancel flag for the LiDAR point-cloud (雷达) tab — same
+    // start-on-enter / stop-on-leave lifecycle as the security camera.
+    let lidar_cancel: Arc<AtomicBool> = Arc::new(AtomicBool::new(true));
     // Idle-secs threshold — overridable via env.
     let idle_secs: u64 = std::env::var("IDLE_SECS")
         .ok()
@@ -1625,6 +1633,7 @@ fn main() -> anyhow::Result<()> {
         let api_cb = api.clone();
         let h_cb = rt_handle.clone();
         let sec_cancel = security_cam_cancel.clone();
+        let lid_cancel = lidar_cancel.clone();
         ui.on_tab_changed(move |id| {
             *last_interaction.lock().unwrap() = Instant::now();
             if let Some(ui) = ui_weak.upgrade() {
@@ -1651,6 +1660,59 @@ fn main() -> anyhow::Result<()> {
                     sec_cancel.store(true, Ordering::Relaxed);
                     ui.set_camera_online(false);
                 }
+                // LiDAR (雷达) tab — start the BEV MJPEG task on entry,
+                // cancel on exit. Mirrors the security-camera lifecycle.
+                if id_str == "lidar" {
+                    if lid_cancel.load(Ordering::Relaxed) {
+                        lid_cancel.store(false, Ordering::Relaxed);
+                        let ui_weak_t = ui_weak.clone();
+                        let c = lid_cancel.clone();
+                        h_cb.spawn(async move {
+                            camera::run_mjpeg_lidar(
+                                "http://127.0.0.1:8091/stream".to_string(),
+                                ui_weak_t,
+                                c,
+                            )
+                            .await;
+                        });
+                    }
+                } else {
+                    lid_cancel.store(true, Ordering::Relaxed);
+                    ui.set_lidar_online(false);
+                }
+            }
+        });
+    }
+
+    // LiDAR BEV pan/zoom/reset: send tiny UDP datagrams to the BEV server's
+    // control port (127.0.0.1:6690), NOT HTTP. A fast drag fires ~30 msgs/sec;
+    // per-request HTTP threads on the Python side starved its render loop under
+    // the GIL, whereas a UDP recv in the worker's own select loop is free. The
+    // server re-projects the cloud (true zoom/pan, not raster scaling).
+    // Fire-and-forget — a dropped datagram just skips one pan increment.
+    {
+        use std::net::UdpSocket;
+        let sock = UdpSocket::bind("0.0.0.0:0").ok();
+        if let Some(ref s) = sock {
+            let _ = s.connect("127.0.0.1:6690");
+        }
+        let sock = std::rc::Rc::new(sock);
+        let s_pan = sock.clone();
+        ui.on_lidar_pan(move |fx, fy| {
+            if let Some(s) = &*s_pan {
+                let _ = s.send(format!("p {:.5} {:.5}", fx, fy).as_bytes());
+            }
+        });
+        let s_zoom = sock.clone();
+        ui.on_lidar_zoom(move |f| {
+            if let Some(s) = &*s_zoom {
+                let _ = s.send(format!("z {:.4}", f).as_bytes());
+            }
+        });
+        let s_reset = sock.clone();
+        ui.on_lidar_reset(move || {
+            if let Some(s) = &*s_reset {
+                let _ = s.send(b"r");
             }
         });
     }
