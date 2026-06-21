@@ -38,6 +38,8 @@ All values are **definitive**. Engineers should import these or constant-define 
 | 40–89 m | `state.warn` (#FFB020) | CLOSING | Glow halo, no blink |
 | < 40 m | `state.danger` (#FF3B30) | CRITICAL | Blink 0.7 s, strong glow, full threat banner |
 
+These thresholds are the single distance encoding shared by `RearLaneBarsV2` (bar fill) and `OmniThreatRingV2` (arc colour).
+
 ---
 
 ## Typography
@@ -98,12 +100,29 @@ All values are **definitive**. Engineers should import these or constant-define 
 | Top strip | `top: 60, left/right: 80` |
 | Speed pill (top center) | `top: 180` |
 | Map / Turn cue (bottom row) | `bottom: 220, left/right: 70` |
-| Lane bars | `bottom: 42` |
+| Lane bars (legacy) | `bottom: 42` |
+| Threat ring (omni) | perimeter band 20 px, inside frame margins, outside the 640 × 360 clear zone |
 | Threat banner (when active) | `top: 170, centered, width: 1300` |
 
 ### Center clear zone
 
 Approx. **640 × 360 px** kept clear of all persistent UI to preserve the rider's primary sight line. Only the threat banner and turn-instruction overlay are permitted to enter this zone.
+
+---
+
+## Omnidirectional threat ring
+
+Geometry tokens for `OmniThreatRingV2` (the colour thresholds are the shared Threat-color set above):
+
+| Token | Value |
+|---|---|
+| `ring.sectors` | `12` (30° each); tunable 8–16 |
+| `ring.origin` | heading-relative, `0°` = top-center, clockwise |
+| `ring.band` | `20px` CRITICAL / `16px` CLOSING / `10px` TRACKED |
+| `ring.gap` | `2°` dark between adjacent sectors |
+| `ring.placement` | viewport perimeter, inside frame margins, **outside** the 640 × 360 clear zone |
+| `ring.proximity` | `clamp(1 − dist/150, 0, 1)` → arc thickness + opacity |
+| `ring.empty` | 6% tick per empty sector; one `motion.scan` sweep when fully idle |
 
 ---
 
@@ -158,6 +177,8 @@ If the device reports `prefers-reduced-motion`, replace all blinking with a sust
 3. Static text & numerics
 4. Animated glows and shimmer
 5. **Threat banner (top priority — always on top)**
+
+*The `OmniThreatRingV2` arcs paint at layer 4 (peripheral glow), always below the banner.*
 
 ---
 

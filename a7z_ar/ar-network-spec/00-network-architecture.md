@@ -17,7 +17,7 @@ This is the map; the per-protocol detail lives in the sibling specs:
 | Device | HW | Role | IP (WiFi) | BLE GAP name | Planes |
 |--------|----|------|-----------|--------------|--------|
 | **A7Z** (Radxa Cubie A7Z) | AIC8800D80 BT 5.4, USB; IMG BXM GPU | **BLE central + display**; runs `ar-ble-hub`, `ar-hud.service` / `smart-home.service` | `192.168.3.203` | (central, also `OPTIC HUD`) | BLE central (all) + WiFi client |
-| **qsm368 gateway** (QSM368ZP-WF, RK3568) | RTL8821CS WiFi/BT (UART BT 4.1) | smart-home backend (`smart-home-backend`, FastAPI :8765); BLE membership beacon | `192.168.3.200` | `qsm368_home` | WiFi server + BLE beacon |
+| **qsm368 gateway** (QSM368ZP-WF, RK3568) | RTL8821CS WiFi/BT (UART BT 4.1) | smart-home backend (`smart-home-backend`, FastAPI :8765); BLE membership beacon | `192.168.3.199` | `qsm368_home` | WiFi server + BLE beacon |
 | **Helmet** (ESP32, `200helmet`) | ESP32 + sensors/GPS/radar | bike telemetry source (GATT server) | — | `200helmet` (legacy `XR_HUD_ESP32`) | BLE peripheral (telemetry) |
 | **Glove L/R** (ESP32-S3, *future*) | 5 bend + IMU + haptic | control input (GATT server) | — | `glove_L` / `glove_R` | BLE peripheral (input) |
 
@@ -43,7 +43,7 @@ This is the map; the per-protocol detail lives in the sibling specs:
                           │   home WiFi SSID associated? ────┴─► MODE ARBITER (helmet?bike:home)   │
                           │                                                                      │
    WiFi ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓┼▓▓  data plane                                                          │
-   ════════════════════════┼══► HTTP/WS to gateway 192.168.3.200:8765 (token) ◄══ smart-home UI    │
+   ════════════════════════┼══► HTTP/WS to gateway 192.168.3.199:8765 (token) ◄══ smart-home UI    │
                           └──────────────────────────────────────────────────────────────────────┘
                                      ▓ WiFi (data)                ░ BLE (discovery/telemetry/input)
 ```
@@ -60,7 +60,7 @@ membership beacon, never a data path.
 | Input | `glove_L/R` → A7Z (+ haptic back) | bidirectional GATT | `21-ble-glove-protocol.md` |
 
 ### 2.2 WiFi plane — home data
-A7Z ↔ gateway `192.168.3.200:8765`: `GET /api/ar/snapshot` (boot), `WS
+A7Z ↔ gateway `192.168.3.199:8765`: `GET /api/ar/snapshot` (boot), `WS
 /api/ar/ws?token=` (live), `POST /api/ar/control` (commands), Bearer-token
 gated. Full spec: `30-wifi-gateway-api.md`.
 
@@ -76,13 +76,14 @@ devices — see `10-ble-connection-scheme.md` §8).
 | Item | Value |
 |------|-------|
 | Home WiFi SSID | **fixed**, configured as `AR_HOME_SSID` (drives "at home" detection) |
-| Gateway IP:port | `192.168.3.200:8765` |
+| Gateway IP:port | `192.168.3.199:8765` |
 | A7Z IP | `192.168.3.203` |
 | Auth | Bearer token in `/etc/smart-home-backend.env` (server) / `/etc/ar-hud/env` (client); loopback exempt |
 
 ### 3.2 BLE GAP names
 `200helmet` (helmet, legacy `XR_HUD_ESP32` also accepted) · `glove_L` ·
-`glove_R` · `qsm368_home` (gateway beacon). Case-sensitive, no MAC suffix —
+`glove_R` · `qsm368_home` (gateway beacon) · `ar_radar` (omni radar peripheral,
+BLE transport — see `23-ble-radar-protocol.md`). Case-sensitive, no MAC suffix —
 name is the role anchor (MAC may churn across resets).
 
 ### 3.3 BLE service / characteristic UUIDs
@@ -95,6 +96,8 @@ name is the role anchor (MAC may churn across resets).
 | `5c8e7a00-9b21-4c3e-9a10-9d6f5b3a0002` | glove **input** characteristic (Notify) |
 | `5c8e7a00-9b21-4c3e-9a10-9d6f5b3a0003` | glove **status** characteristic (Notify) |
 | `5c8e7a00-9b21-4c3e-9a10-9d6f5b3a0004` | glove **control/haptic** characteristic (Write) |
+| `5c8e7a00-9b21-4c3e-9a10-9d6f5b3a0005` | radar **service** (omni threat, BLE transport) |
+| `5c8e7a00-9b21-4c3e-9a10-9d6f5b3a0006` | radar **threat-line** characteristic (Notify) — `RADAR:`/`RADAR_OK:` lines |
 
 ---
 

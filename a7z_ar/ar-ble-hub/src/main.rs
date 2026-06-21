@@ -91,20 +91,33 @@ async fn main() -> Result<()> {
     // Helmet address is discovered by the glove reader's pre-scan (the radio can't
     // be scanned while a link is held) and shared with the helmet reader here.
     let helmet_slot: l2cap::HelmetSlot = std::sync::Arc::new(std::sync::Mutex::new(None));
-    // Self-healing rescan: the helmet re-randomises its BLE address on every BLE
-    // (re)start, so a cached address goes stale whenever the helmet reboots. The
+    // Radar slot — same shape/role as helmet_slot. Filled by the glove reader's
+    // single name-scan (which now serves helmet + radar) only when AR_RADAR=1, and
+    // read by the radar reader. When AR_RADAR is unset the radar reader returns
+    // immediately and never touches this — no extra scan, no 3rd link.
+    let radar_slot: l2cap::RadarSlot = std::sync::Arc::new(std::sync::Mutex::new(None));
+    // Self-healing rescan: the helmet (and radar) re-randomise their BLE address on
+    // every BLE (re)start, so a cached address goes stale whenever they reboot. The
     // single LE-initiator slot means we can only scan while the glove link is
-    // briefly dropped — so the helmet reader raises this flag and the glove reader
-    // yields the radio, rescans by name, and refills the slot. See l2cap.rs.
+    // briefly dropped — so a reader raises this flag and the glove reader yields the
+    // radio, rescans by name, and refills the slot(s). Shared flag; one scan refills
+    // both helmet and radar. See l2cap.rs.
     let rescan_req: l2cap::RescanReq = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let tx_glove = tx.clone();
     let slot_glove = helmet_slot.clone();
+    let radar_glove = radar_slot.clone();
     let rescan_glove = rescan_req.clone();
-    std::thread::spawn(move || l2cap::run_glove_reader(tx_glove, slot_glove, rescan_glove));
+    std::thread::spawn(move || l2cap::run_glove_reader(tx_glove, slot_glove, radar_glove, rescan_glove));
     // Helmet telemetry: hold the helmet via a 2nd raw L2CAP central and relay its
     // frames to ar-hud over the unix socket. Gated by AR_HELMET=1 / AR_HELMET_ADDR.
     let tx_helmet = tx.clone();
-    std::thread::spawn(move || l2cap::run_helmet_reader(tx_helmet, helmet_slot, rescan_req));
+    let rescan_helmet = rescan_req.clone();
+    std::thread::spawn(move || l2cap::run_helmet_reader(tx_helmet, helmet_slot, rescan_helmet));
+    // Radar threat ring: hold ar_radar via a 3rd raw L2CAP central and relay its
+    // RADAR:/RADAR_OK: lines to the SAME socket as the helmet. Gated by AR_RADAR=1 /
+    // AR_RADAR_ADDR; additive (no-op when unset). Does NOT affect mode arbitration.
+    let tx_radar = tx.clone();
+    std::thread::spawn(move || l2cap::run_radar_reader(tx_radar, radar_slot, rescan_req));
     drop(tx); // readers hold the senders; rx closes only if they all exit
 
     let consume = async {
@@ -305,6 +318,18 @@ async fn handle_event(
             // Relay the raw `\n`-terminated KEY:value frame to ar-hud over the
             // unix socket (bike-hci0-unify Phase 1). Err = no client connected.
             debug!(len = data.len(), "helmet frame -> socket");
+            let _ = helmet_tx.send(data);
+        }
+
+        HubEvent::Frame {
+            kind: SourceKind::Radar,
+            data,
+        } => {
+            // Radar threat lines (`RADAR:` / `RADAR_OK:`) go to the SAME socket as
+            // helmet telemetry; ar-hud's ParseState frames both on `\n` and renders
+            // the omni ring (ar-network-spec/23-ble-radar-protocol.md §6). Radar must
+            // NOT touch the mode arbiter — no bike/home effect.
+            debug!(len = data.len(), "radar frame -> socket");
             let _ = helmet_tx.send(data);
         }
 

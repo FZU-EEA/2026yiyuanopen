@@ -3,7 +3,7 @@
 A7Z 板（192.168.3.203, radxa/radxa, Ubuntu 22.04 Jammy）上的 AR HMD 全部相关工程：
 板侧运行的服务、协议规范、设计交付包、部署工具，以及已淘汰方案的归档。
 
-网关侧（QSM368ZP, 192.168.3.200）的工程**不在**本目录：
+网关侧（QSM368ZP, 192.168.3.199）的工程**不在**本目录：
 `smart-home-backend/`、`smart-home-slint/`、`touch-driver/`、`ubuntu-port/` 仍在仓库根目录。
 
 > AR 手套固件 `esp_gloves/`（FCM360W/QuecPython，实现 `ar-network-spec/21`、`22` 协议）放在**仓库根目录**，

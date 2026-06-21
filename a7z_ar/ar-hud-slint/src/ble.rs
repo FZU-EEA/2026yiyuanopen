@@ -25,7 +25,7 @@ use futures::{pin_mut, StreamExt};
 use tokio::time::{sleep, timeout};
 use tracing::{debug, error, info, warn};
 
-use crate::data::{HudData, TurnDirection};
+use crate::data::{HudData, RadarThreat, TurnDirection};
 
 // ----- Protocol constants — must match BleManager.kt -----
 /// GAP names accepted for the bike sensor. `200helmet` is the V2 name
@@ -317,17 +317,24 @@ async fn pump_data(
 }
 
 // ----- Line buffer + protocol parser -----
+//
+// `pub(crate)` so the UDP radar source (`radar_udp.rs`) can reuse the exact
+// same line parser for the omni `RADAR:` / `RADAR_OK:` frames it receives over
+// WiFi (ar-network-spec/40 §5: "parsed by the same ParseState family").
 
 #[derive(Default)]
-struct ParseState {
+pub(crate) struct ParseState {
     buf: String,
     snap: HudData,
+    /// Last accepted `RADAR:` frame_id, for UDP-reorder / drop detection
+    /// (40-§7.5). `None` until the first frame.
+    last_radar_frame: Option<u16>,
 }
 
 impl ParseState {
     /// Feed raw bytes, returning a fresh HudData snapshot if at least one
     /// `\n`-terminated line was processed.
-    fn feed(&mut self, bytes: &[u8]) -> Option<HudData> {
+    pub(crate) fn feed(&mut self, bytes: &[u8]) -> Option<HudData> {
         let chunk = match std::str::from_utf8(bytes) {
             Ok(s) => s,
             Err(_) => return None, // garbled — drop, keep buffer for next time
@@ -348,24 +355,250 @@ impl ParseState {
         produced.then(|| self.snap.clone())
     }
 
-    fn apply_line(&mut self, line: &str) {
+    /// Force the radar ring offline (radar UDP liveness timeout, 40-§7.4) and
+    /// return the resulting snapshot.
+    pub(crate) fn mark_radar_offline(&mut self) -> HudData {
+        self.snap.radar_ok = false;
+        self.snap.clone()
+    }
+
+    fn apply_line(&mut self, raw: &str) {
+        // 1) Line-level `*HH` XOR checksum (40-§2 / 20-§2.2.5). A present-but-
+        //    invalid checksum drops the WHOLE line — never mutates UI state.
+        let Some(line) = verify_checksum(raw) else { return };
+
+        // 2) `RADAR:` is NOT `;`-`KEY:value` — it's a comma/pipe threat list.
+        if line.starts_with("RADAR:") {
+            if let Some(frame) = parse_radar_line(line) {
+                if frame_is_newer(self.last_radar_frame, frame.frame_id) {
+                    self.last_radar_frame = Some(frame.frame_id);
+                    self.snap.radar_threats = frame.threats;
+                }
+            }
+            return;
+        }
+
+        // 3) Standard `KEY:value;…` status line (RADAR_OK rides along here too).
         for part in line.split(';') {
             let Some((k, v)) = part.split_once(':') else { continue };
             let k = k.trim();
             let v = v.trim();
             match k {
-                "HR"    => self.snap.heart_rate = v.parse().unwrap_or(0),
-                "SPD"   => self.snap.speed = v.parse().unwrap_or(0),
-                "DEST"  => self.snap.destination = v.to_string(),
-                "TIME"  => self.snap.remaining_time = v.to_string(),
-                "DIST"  => self.snap.remaining_distance = v.to_string(),
-                "LOC"   => self.snap.current_location = v.to_string(),
-                "TURN"  => self.snap.next_turn_direction = TurnDirection::parse(v),
-                "TDIST" => self.snap.next_turn_distance = v.to_string(),
-                "LS"    => self.snap.left_signal = v == "1",
-                "RS"    => self.snap.right_signal = v == "1",
+                "HR"       => self.snap.heart_rate = v.parse().unwrap_or(0),
+                "SPD"      => self.snap.speed = v.parse().unwrap_or(0),
+                "DEST"     => self.snap.destination = v.to_string(),
+                "TIME"     => self.snap.remaining_time = v.to_string(),
+                "DIST"     => self.snap.remaining_distance = v.to_string(),
+                "LOC"      => self.snap.current_location = v.to_string(),
+                "TURN"     => self.snap.next_turn_direction = TurnDirection::parse(v),
+                "TDIST"    => self.snap.next_turn_distance = v.to_string(),
+                "LS"       => self.snap.left_signal = v == "1",
+                "RS"       => self.snap.right_signal = v == "1",
+                "RADAR_OK" => self.snap.radar_ok = v == "1",
                 _ => {}
             }
         }
+    }
+}
+
+// ----- Standalone radar parsing (no Slint, unit-testable) -----
+
+/// One decoded `RADAR:` frame: its ordering id and per-bearing threats.
+#[derive(Debug, PartialEq)]
+pub(crate) struct RadarFrame {
+    pub frame_id: u16,
+    pub threats: Vec<RadarThreat>,
+}
+
+/// Validate & strip a trailing `*HH` XOR checksum (40-§2 / 20-§2.2.5).
+///
+/// `HH` is the 2-hex (case-insensitive) XOR of every byte before `*`. Returns:
+///   * `Some(payload)` with `*HH` removed when the checksum is valid;
+///   * `Some(line)` unchanged when the line carries no `*HH` token at all
+///     (checksum is optional);
+///   * `None` when a well-formed `*HH` token is present but does NOT match →
+///     the caller drops the whole line.
+fn verify_checksum(line: &str) -> Option<&str> {
+    let Some(star) = line.rfind('*') else { return Some(line) };
+    let sum = &line[star + 1..];
+    // Only a trailing `*` + exactly two hex digits counts as a checksum token;
+    // any other `*` is treated as literal data (no checksum → pass through).
+    if sum.len() != 2 || !sum.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Some(line);
+    }
+    let payload = &line[..star];
+    let want = u8::from_str_radix(sum, 16).ok()?;
+    let have = payload.bytes().fold(0u8, |acc, b| acc ^ b);
+    (want == have).then_some(payload)
+}
+
+/// Parse a checksum-stripped `RADAR:` line into a [`RadarFrame`].
+///
+/// Wire (40-§2): `RADAR:<frame_id>,<bearing>,<dist>,<closing>[|<bearing>,<dist>,<closing>…]`
+/// Returns `None` only if the header / `frame_id` is unusable. Individual
+/// malformed threat groups are tolerated (skipped) so one bad return cannot
+/// blank the whole ring. `bearing` is normalised into `[0,360)`; a missing or
+/// non-numeric `closing` defaults to `0`.
+fn parse_radar_line(line: &str) -> Option<RadarFrame> {
+    let body = line.strip_prefix("RADAR:")?;
+    let (id_str, rest) = match body.split_once(',') {
+        Some((a, b)) => (a, b),
+        None => (body, ""), // header only — a frame with zero threats
+    };
+    let frame_id: u16 = id_str.trim().parse().ok()?;
+
+    let mut threats = Vec::new();
+    for group in rest.split('|') {
+        if group.trim().is_empty() {
+            continue;
+        }
+        let mut it = group.split(',');
+        let (Some(b), Some(d)) = (it.next(), it.next()) else { continue };
+        let (Ok(bearing), Ok(dist)) = (b.trim().parse::<f32>(), d.trim().parse::<f32>())
+        else {
+            continue; // bad bearing/dist → tolerate, skip this return
+        };
+        let closing = it.next().and_then(|c| c.trim().parse::<f32>().ok()).unwrap_or(0.0);
+        threats.push(RadarThreat {
+            bearing_deg: bearing.rem_euclid(360.0),
+            dist_m: dist,
+            closing_kmh: closing,
+        });
+    }
+    Some(RadarFrame { frame_id, threats })
+}
+
+/// u16 sequence comparison with a half-range wrap window (40-§7.5): accept
+/// `incoming` iff it is strictly newer than `last` (or `last` is `None`).
+/// Forward distance in `1..=0x7FFF` is "newer" (incl. wrap past 65535); `0`
+/// (duplicate) and `>= 0x8000` (older / reorder) are rejected.
+fn frame_is_newer(last: Option<u16>, incoming: u16) -> bool {
+    match last {
+        None => true,
+        Some(last) => {
+            let fwd = incoming.wrapping_sub(last);
+            fwd != 0 && fwd < 0x8000
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ---- (a) RADAR: parse — multi-threat, pipe-separated, bad field tolerated
+    #[test]
+    fn radar_multi_threat() {
+        let f = parse_radar_line("RADAR:1024,135.0,30.4,18.0|180.0,95.0,0.0|225.0,62.1,8.0")
+            .expect("parse");
+        assert_eq!(f.frame_id, 1024);
+        assert_eq!(f.threats.len(), 3);
+        assert_eq!(f.threats[0], RadarThreat { bearing_deg: 135.0, dist_m: 30.4, closing_kmh: 18.0 });
+        assert_eq!(f.threats[1], RadarThreat { bearing_deg: 180.0, dist_m: 95.0, closing_kmh: 0.0 });
+        assert_eq!(f.threats[2], RadarThreat { bearing_deg: 225.0, dist_m: 62.1, closing_kmh: 8.0 });
+    }
+
+    #[test]
+    fn radar_closing_optional_and_bearing_wrap() {
+        // 2nd group omits closing (→0); 3rd group bearing 370 wraps to 10.
+        let f = parse_radar_line("RADAR:7,90,40.0,5|270,55.5|370,12,3").unwrap();
+        assert_eq!(f.threats.len(), 3);
+        assert_eq!(f.threats[1].closing_kmh, 0.0);
+        assert_eq!(f.threats[2].bearing_deg, 10.0);
+    }
+
+    #[test]
+    fn radar_bad_group_tolerated() {
+        // "junk" group is skipped; the good groups still parse.
+        let f = parse_radar_line("RADAR:3,0,100,0|junk|180,40,2").unwrap();
+        assert_eq!(f.threats.len(), 2);
+        assert_eq!(f.threats[0].bearing_deg, 0.0);
+        assert_eq!(f.threats[1].bearing_deg, 180.0);
+    }
+
+    #[test]
+    fn radar_header_only_is_empty_frame() {
+        let f = parse_radar_line("RADAR:42").unwrap();
+        assert_eq!(f.frame_id, 42);
+        assert!(f.threats.is_empty());
+    }
+
+    // ---- (b) *HH checksum — valid passes (stripped), invalid drops the line
+    #[test]
+    fn checksum_valid_strips_and_passes() {
+        // XOR of "RADAR:1025,135.0,29.8,19.2" == 0x74 (verified by hand).
+        let p = "RADAR:1025,135.0,29.8,19.2";
+        let want = p.bytes().fold(0u8, |a, b| a ^ b);
+        assert_eq!(want, 0x74);
+        let line = format!("{p}*{want:02X}");
+        assert_eq!(verify_checksum(&line), Some(p));
+        // Lowercase hex also accepted.
+        let line_lc = format!("{p}*{want:02x}");
+        assert_eq!(verify_checksum(&line_lc), Some(p));
+    }
+
+    #[test]
+    fn checksum_invalid_drops_line() {
+        // Correct sum is 0x74; an off-by-one (0x75) must reject → None → drop.
+        assert_eq!(verify_checksum("RADAR:1025,135.0,29.8,19.2*75"), None);
+    }
+
+    #[test]
+    fn checksum_absent_passes_unchanged() {
+        let l = "RADAR:1,0,100,0";
+        assert_eq!(verify_checksum(l), Some(l));
+        // RADAR_OK with no checksum also unchanged.
+        assert_eq!(verify_checksum("RADAR_OK:1"), Some("RADAR_OK:1"));
+    }
+
+    #[test]
+    fn checksum_drop_blocks_state_via_apply_line() {
+        let mut st = ParseState::default();
+        // Valid frame accepted.
+        st.apply_line("RADAR:1,0,30,0");
+        assert_eq!(st.snap.radar_threats.len(), 1);
+        // Corrupt checksum on a follow-up frame → dropped, state unchanged.
+        st.apply_line("RADAR:2,90,99,0*00");
+        assert_eq!(st.snap.radar_threats.len(), 1);
+        assert_eq!(st.snap.radar_threats[0].bearing_deg, 0.0);
+    }
+
+    // ---- (c) frame_id wrap / old-drop
+    #[test]
+    fn frame_ordering_accepts_newer_rejects_old_and_dup() {
+        assert!(frame_is_newer(None, 0));
+        assert!(frame_is_newer(Some(10), 11));
+        assert!(!frame_is_newer(Some(10), 10)); // duplicate
+        assert!(!frame_is_newer(Some(10), 9));  // older
+        // Wrap: last near max, incoming small → still newer.
+        assert!(frame_is_newer(Some(65530), 3));
+        // Reorder across the half-range boundary is treated as old.
+        assert!(!frame_is_newer(Some(3), 65530));
+    }
+
+    #[test]
+    fn apply_line_drops_out_of_order_frame() {
+        let mut st = ParseState::default();
+        st.apply_line("RADAR:100,0,30,0");
+        assert_eq!(st.snap.radar_threats[0].bearing_deg, 0.0);
+        // Older frame_id 99 → ignored, threats unchanged.
+        st.apply_line("RADAR:99,90,40,0");
+        assert_eq!(st.snap.radar_threats[0].bearing_deg, 0.0);
+        // Newer frame_id 101 → applied.
+        st.apply_line("RADAR:101,180,50,0");
+        assert_eq!(st.snap.radar_threats[0].bearing_deg, 180.0);
+    }
+
+    #[test]
+    fn radar_ok_arm_toggles_flag() {
+        let mut st = ParseState::default();
+        st.apply_line("RADAR_OK:0");
+        assert!(!st.snap.radar_ok);
+        st.apply_line("RADAR_OK:1");
+        assert!(st.snap.radar_ok);
+        // Embedded in a status line too.
+        st.apply_line("HR:120;RADAR_OK:0;SPD:20");
+        assert!(!st.snap.radar_ok);
+        assert_eq!(st.snap.heart_rate, 120);
     }
 }

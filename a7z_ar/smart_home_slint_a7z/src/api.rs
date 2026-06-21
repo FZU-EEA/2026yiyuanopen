@@ -112,7 +112,7 @@ fn parse_one_device(v: &serde_json::Value) -> Option<DynamicDevice> {
 
 #[derive(Clone)]
 pub struct Api {
-    base: Arc<str>,        // e.g. http://192.168.3.200:8765
+    base: Arc<str>,        // e.g. http://192.168.3.199:8765
     ws: Arc<str>,          // ws://...:8765/api/ws (?token=... appended when set)
     ble_base: Arc<str>,    // BLE bridge, default http://<backend-host>:8091
     cam_url: Arc<str>,     // camera MJPEG stream URL, default http://<backend-host>:8090/stream

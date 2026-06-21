@@ -39,7 +39,7 @@ That model cannot host a **persistent input layer**: gloves must stay connected 
 | Glove R | `glove_R` | peripheral | **input (persistent)** | `5c8e7a00-…-3b3a0001` | as above |
 | Gateway | `qsm368_home` | peripheral (beacon) | mode (home) | — | **BLE = liveness only; data over WiFi** |
 
-The gloves are **mode-independent**: connected in both bike and home UI. The helmet's *presence* selects the mode **and** its connection feeds the bike UI. The gateway's BLE advert is only a discovery/heartbeat signal — its real data plane is `http://192.168.3.200:8765` over WiFi.
+The gloves are **mode-independent**: connected in both bike and home UI. The helmet's *presence* selects the mode **and** its connection feeds the bike UI. The gateway's BLE advert is only a discovery/heartbeat signal — its real data plane is `http://192.168.3.199:8765` over WiFi.
 
 ---
 

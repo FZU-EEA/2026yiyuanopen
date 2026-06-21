@@ -1,0 +1,61 @@
+// OmniThreatRingV2 — directional warning on the screen's outer RECTANGULAR border.
+//
+// Replaces the earlier elliptical Path ring (fragile on the A7Z software
+// rasteriser — that was the "乱套"). The 1920×1080 viewport edge IS the warning
+// surface: a threat at its exact bearing lights the border brightest at that
+// precise point and dims toward both sides with EXPONENTIAL falloff (computed in
+// Rust, src/main.rs::border_tiles → bright = exp(-Δangle/τ)). Colour = distance
+// (≥90 green / 40-89 amber / <40 red). Heading-up: top edge = ahead, right edge
+// = right, bottom = rear, left = left.
+//
+// Plain axis-aligned Rectangles only — no Path / rotation / viewbox. Rust pushes
+// a `tiles` model each frame; each tile is a pre-positioned edge segment whose
+// dominant threat distance + brightness are already resolved, so this component
+// is a dumb renderer (no per-tile maths in Slint).
+
+import { Theme } from "../theme.slint";
+
+export struct RadarTile {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    dist: float,    // dominant-threat distance (m); < 0 = no threat near this tile
+    bright: float,  // 0..1 exponential angular intensity (1 = exactly on the bearing)
+}
+
+export component OmniThreatRingV2 inherits Rectangle {
+    in property <[RadarTile]> tiles;
+    in property <bool>  radar-ok: true;
+    in property <float> anim-t: 0.0;
+
+    width: 1920px;
+    height: 1080px;
+    background: transparent;
+
+    // CRITICAL blink (Design Tokens motion.blink — 0.7 s, 50% luminance).
+    property <float> blink: mod(root.anim-t / 0.7, 1.0) < 0.5 ? 1.0 : 0.45;
+
+    for t in root.tiles: Rectangle {
+        x: t.x;
+        y: t.y;
+        width: t.w;
+        height: t.h;
+        border-radius: 2px;
+        // Colour = distance band (empty tiles use the faint baseline frame colour).
+        background:
+            t.dist < 0.0  ? Theme.primary :
+            t.dist < 40.0 ? Theme.danger :
+            t.dist < 90.0 ? Theme.warn :
+            Theme.primary;
+        // Brightness = exponential angular falloff; faint baseline keeps the whole
+        // rectangular frame just visible (system-alive) when no threat is near.
+        opacity:
+            !root.radar-ok ? 0.05 :
+            t.dist < 0.0   ? 0.05 :
+            t.dist < 40.0  ? max(0.12, t.bright) * root.blink :   // CRITICAL: glow + blink
+            max(0.10, t.bright);                                  // CLOSING / TRACKED: glow
+        animate opacity    { duration: 180ms; easing: ease-out; }
+        animate background { duration: 180ms; easing: ease-out; }
+    }
+}

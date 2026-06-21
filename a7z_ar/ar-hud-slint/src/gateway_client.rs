@@ -27,7 +27,7 @@ use crate::gateway_data::{ArSnapshot, ArWsFrame, GatewayMsg, LinkState};
 
 #[derive(Clone)]
 pub struct GatewayConfig {
-    /// e.g. "http://192.168.3.200:8765" (no trailing slash required).
+    /// e.g. "http://192.168.3.199:8765" (no trailing slash required).
     pub base_url: String,
     /// AR_TOKEN — empty for dev/no-auth.
     pub token: String,

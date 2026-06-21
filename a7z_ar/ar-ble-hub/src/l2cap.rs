@@ -47,6 +47,11 @@ const DEFAULT_GLOVE_ADDR: &str = "00:9C:17:26:50:D0";
 /// glove L2CAP link is up) and read by the helmet reader.
 pub type HelmetSlot = std::sync::Arc<std::sync::Mutex<Option<([u8; 6], u8)>>>;
 
+/// Shared cell holding the radar's (addr_le, addr_type) — same shape/role as
+/// `HelmetSlot`. Filled by the glove reader's single name-scan (which now serves
+/// helmet + radar) only when `AR_RADAR=1`, and read by the radar reader.
+pub type RadarSlot = HelmetSlot;
+
 /// Cooperative rescan request. The helmet reader raises it when its address is
 /// unknown or has gone stale (helmet rebooted → new random address); the glove
 /// reader sees it, briefly yields the radio (drops the glove link), rescans
@@ -69,6 +74,14 @@ const GLOVE_INPUT_UUID_LE: [u8; 16] = [
 ];
 /// Client Characteristic Configuration descriptor UUID (0x2902), wire order.
 const CCCD_UUID_LE: [u8; 2] = [0x02, 0x29];
+
+/// Radar threat-line characteristic 5c8e7a00-9b21-4c3e-9a10-9d6f5b3a0006 in ATT
+/// wire order (128-bit little-endian). Per ar-network-spec/23-ble-radar-protocol.md:
+/// a single Notify char carries the whole `RADAR:`/`RADAR_OK:` line stream.
+/// Identical to GLOVE_INPUT_UUID_LE except the first byte (0x06 = `…0006`).
+const RADAR_CHAR_UUID_LE: [u8; 16] = [
+    0x06, 0x00, 0x3a, 0x5b, 0x6f, 0x9d, 0x10, 0x9a, 0x3e, 0x4c, 0x21, 0x9b, 0x00, 0x7a, 0x8e, 0x5c,
+];
 
 /// Helmet telemetry characteristic beb5483e-36e1-4688-b7f5-ea07361b26a8 in ATT
 /// wire order (128-bit little-endian = full byte reversal). Per the 200helmet
@@ -105,7 +118,12 @@ fn parse_addr_le(s: &str) -> Option<[u8; 6]> {
 
 /// Forever: prepare the controller as a central, hold the glove link, reconnect
 /// on drop. Runs on a dedicated blocking thread (raw sockets, not async).
-pub fn run_glove_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot, rescan_req: RescanReq) {
+pub fn run_glove_reader(
+    tx: UnboundedSender<HubEvent>,
+    helmet_slot: HelmetSlot,
+    radar_slot: RadarSlot,
+    rescan_req: RescanReq,
+) {
     let addr_str = std::env::var("AR_GLOVE_ADDR").unwrap_or_else(|_| DEFAULT_GLOVE_ADDR.to_string());
     let dst = match parse_addr_le(&addr_str) {
         Some(d) => d,
@@ -116,10 +134,29 @@ pub fn run_glove_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot, 
     };
     info!(glove = %addr_str, "glove transport: raw L2CAP ATT (bluetoothd-free central)");
     setup_controller();
-    // Pre-scan the helmet here, while the radio is still free — the AIC8800 cannot
-    // discover by name once the glove L2CAP link is held. The helmet reader picks
-    // the address up from the shared slot.
-    prescan_helmet(&helmet_slot);
+    // Pre-scan the by-name sources here, while the radio is still free — the AIC8800
+    // cannot discover by name once the glove L2CAP link is held. ONE scan serves
+    // both helmet (200helmet) and, when AR_RADAR=1, radar (ar_radar); the readers
+    // pick their addresses up from the shared slots. When neither is enabled this
+    // is a no-op (glove-only path unchanged).
+    prescan_sources(&helmet_slot, &radar_slot);
+
+    // AR_NO_GLOVE=1: skip the glove L2CAP link entirely and act only as the
+    // scanner / cooperative-rescan servicer. Frees the single LE-initiator for the
+    // helmet/radar readers — needed to bench-test radar without a physical glove
+    // (an absent glove's connect() otherwise hogs the initiator and starves the
+    // radar/helmet connects). setup_controller + prescan already ran above.
+    if std::env::var("AR_NO_GLOVE").as_deref() == Ok("1") {
+        info!("AR_NO_GLOVE=1 — glove link disabled; scanner / rescan-servicer only");
+        loop {
+            if rescan_req.swap(false, Ordering::SeqCst) {
+                info!("no-glove: servicing cooperative rescan (helmet + ar_radar)");
+                scan_and_fill(&helmet_slot, &radar_slot);
+                ensure_central();
+            }
+            thread::sleep(Duration::from_secs(2));
+        }
+    }
 
     let mut fails = 0u32;
     loop {
@@ -133,18 +170,13 @@ pub fn run_glove_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot, 
                 warn!(error = %e, "glove link error; reconnecting");
             }
         }
-        // The radio is now free (glove link dropped). If the helmet reader asked
-        // for a rescan (its address is unknown/stale), service it here — this is
-        // the only window the single-initiator AIC8800 can discover by name.
+        // The radio is now free (glove link dropped). If the helmet OR radar reader
+        // asked for a rescan (its address is unknown/stale), service it here — this
+        // is the only window the single-initiator AIC8800 can discover by name. The
+        // shared rescan flag is satisfied by a SINGLE scan that refills both slots.
         if rescan_req.swap(false, Ordering::SeqCst) {
-            info!("glove yielded radio — cooperative rescan for 200helmet");
-            match scan_helmet_addr() {
-                Some(a) => {
-                    *helmet_slot.lock().unwrap() = Some(a);
-                    info!("helmet re-discovered by cooperative rescan");
-                }
-                None => warn!("cooperative rescan: 200helmet still not advertising"),
-            }
+            info!("glove yielded radio — cooperative rescan (200helmet + ar_radar)");
+            scan_and_fill(&helmet_slot, &radar_slot);
             ensure_central();
         } else if fails > 0 && fails % 5 == 0 {
             // Don't power-cycle the radio on every drop (it churns the glove link);
@@ -229,6 +261,137 @@ pub fn run_helmet_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot,
     }
 }
 
+/// RADAR reader (ar-network-spec/23-ble-radar-protocol.md): hold the `ar_radar`
+/// peripheral via a raw L2CAP central, subscribe its Notify threat-line char, and
+/// relay each `RADAR:`/`RADAR_OK:` line to ar-hud over the SAME unix socket as the
+/// helmet (ar-hud's ParseState renders both → OmniThreatRingV2). Structure mirrors
+/// `run_helmet_reader`: it is a *consumer* of cooperative rescans (the glove
+/// reader's single scan refills both slots), not the yielder.
+///
+/// ADDITIVE / GATED: returns immediately unless `AR_RADAR=1` (scan-by-name) or
+/// `AR_RADAR_ADDR=AA:BB:..` (manual override). When neither is set this never
+/// scans, never opens a link, and never raises a rescan — so the glove + helmet
+/// single-initiator schedule is byte-for-byte unchanged.
+pub fn run_radar_reader(tx: UnboundedSender<HubEvent>, radar_slot: RadarSlot, rescan_req: RescanReq) {
+    let manual = std::env::var("AR_RADAR_ADDR").ok().filter(|s| !s.is_empty());
+    let scan_mode = std::env::var("AR_RADAR").as_deref() == Ok("1");
+    if manual.is_none() && !scan_mode {
+        return; // radar reader disabled — no 3rd link, no extra scan
+    }
+    info!(scan = scan_mode, "radar transport: raw L2CAP ATT (threat lines -> ar-hud socket)");
+    // Stagger start behind the glove setup + helmet's 4s settle so three LE
+    // initiations don't collide on the single-initiator slot.
+    thread::sleep(Duration::from_secs(6));
+    let mut connect_fails = 0u32;
+    // Rate-limit + back off cooperative rescans (each blips glove input ~10 s).
+    // Independent cooldown state from the helmet reader, sharing the same flag.
+    let mut last_request = Instant::now()
+        .checked_sub(RESCAN_COOLDOWN_MAX)
+        .unwrap_or_else(Instant::now); // allow an immediate first request
+    let mut cooldown = RESCAN_COOLDOWN_INIT;
+    loop {
+        let target = match manual {
+            // RK3588 bluez-peripheral advertises with the controller's PUBLIC
+            // identity address (no privacy), unlike the helmet's LE-random.
+            Some(ref a) => parse_addr_le(a).map(|d| (d, BDADDR_LE_PUBLIC)),
+            None => *radar_slot.lock().unwrap(), // filled by the glove reader's (re)scan
+        };
+        match target {
+            Some((dst, addr_type)) => match connect_and_pump_radar(dst, addr_type, &tx) {
+                Ok(()) => {
+                    // Streamed, then ended cleanly. Cached address is good — retry
+                    // it cheaply (no scan) and reset backoff.
+                    connect_fails = 0;
+                    cooldown = RESCAN_COOLDOWN_INIT;
+                    info!("radar link ended; retrying cached address");
+                }
+                Err(e) => {
+                    connect_fails += 1;
+                    warn!(error = %e, connect_fails, "radar link error");
+                    // Manual address never changes → keep retrying. In scan mode,
+                    // repeated failures mean the cached address is stale (radar
+                    // rebooted with a new random address): drop it and ask the glove
+                    // reader to rescan by name (single scan refills both slots).
+                    if manual.is_none() && connect_fails >= 3 {
+                        if request_rescan(&rescan_req, &mut last_request, &mut cooldown) {
+                            *radar_slot.lock().unwrap() = None;
+                            connect_fails = 0;
+                        }
+                    }
+                }
+            },
+            None => {
+                // No known address: ask the glove reader to yield + rescan by name.
+                // Rate-limited inside request_rescan so an absent radar can't storm
+                // glove blips; the glove reader refills the slot after its rescan.
+                if manual.is_some() {
+                    warn!("AR_RADAR_ADDR is not a valid BD address");
+                } else {
+                    request_rescan(&rescan_req, &mut last_request, &mut cooldown);
+                }
+            }
+        }
+        thread::sleep(Duration::from_secs(2));
+    }
+}
+
+/// Radar variant of connect_and_pump: connect, locate the Notify threat-line char
+/// by its 128-bit UUID, enable Notify on its CCCD, then forward each notify payload
+/// RAW to ar-hud. Radar is Notify-only — NO helmet-style poll-read. A `RADAR:` line
+/// may be split across consecutive notifications; we forward fragments as-is (ar-hud's
+/// ParseState frames on `\n`, so no app-level reassembly here).
+fn connect_and_pump_radar(
+    dst: [u8; 6],
+    addr_type: u8,
+    tx: &UnboundedSender<HubEvent>,
+) -> std::io::Result<()> {
+    let fd = open_att(dst, addr_type)?;
+    let _guard = FdGuard(fd);
+    info!("radar L2CAP ATT connected");
+    let (val_handle, cccd) = discover_char(fd, &RADAR_CHAR_UUID_LE)?;
+    info!(
+        vh = format!("0x{val_handle:04x}"),
+        cccd = cccd.map(|c| format!("0x{c:04x}")),
+        "radar threat-line char located (UUID-matched)"
+    );
+    if let Some(c) = cccd {
+        att_write(fd, &[0x12, (c & 0xff) as u8, (c >> 8) as u8, 0x01, 0x00])?;
+        let _ = att_read_until(fd, &[0x13], 4);
+        info!("radar notify enabled on threat-line CCCD");
+    }
+    let mut buf = [0u8; 256];
+    let mut frames: u64 = 0;
+    loop {
+        // Notify-only drain. Per spec §5 RADAR_OK heartbeats at >=2 Hz, so a multi-
+        // second silence means a dead link (mirrors the glove's timeout-as-dead on
+        // this AIC8800 driver, where POLLHUP is not always raised).
+        let n = match att_read(fd, &mut buf, 4000) {
+            Ok(0) => {
+                warn!("radar link closed (EOF)");
+                return Ok(());
+            }
+            Ok(n) => n,
+            Err(e) if is_timeout(&e) => {
+                warn!("radar read timeout — assuming link dead");
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        // ATT Handle Value Notification: [0x1B, handle_lo, handle_hi, value..].
+        if n >= 3 && buf[0] == 0x1b {
+            frames += 1;
+            if frames == 1 || frames % 256 == 0 {
+                info!(frames, len = n - 3, "radar frame stream alive");
+            }
+            // Forward the notify payload RAW (fragment as-is) to the helmet socket.
+            let _ = tx.send(HubEvent::Frame {
+                kind: SourceKind::Radar,
+                data: buf[3..n].to_vec(),
+            });
+        }
+    }
+}
+
 /// Raise the cooperative-rescan flag, rate-limited and with exponential back-off.
 /// Returns true if a fresh request was raised. No-op if one is already pending or
 /// the cool-down has not elapsed, so an absent helmet can't storm glove blips.
@@ -249,38 +412,80 @@ fn request_rescan(req: &RescanReq, last: &mut Instant, cooldown: &mut Duration) 
     true
 }
 
+/// Helmet scan-by-name is active: AR_HELMET=1 and no manual AR_HELMET_ADDR
+/// override. Mirrors the guards the original `prescan_helmet` used.
+fn helmet_scan_mode() -> bool {
+    std::env::var("AR_HELMET").as_deref() == Ok("1")
+        && std::env::var("AR_HELMET_ADDR").ok().filter(|s| !s.is_empty()).is_none()
+}
+
+/// Radar scan-by-name is active: AR_RADAR=1 and no manual AR_RADAR_ADDR override.
+fn radar_scan_mode() -> bool {
+    std::env::var("AR_RADAR").as_deref() == Ok("1")
+        && std::env::var("AR_RADAR_ADDR").ok().filter(|s| !s.is_empty()).is_none()
+}
+
+/// ONE name-scan that refills whichever scan-by-name slots are enabled. A single
+/// `scan_all_named()` serves helmet + radar so the radio is never power-cycled
+/// twice (a second scan would double the glove-input blip). The radar slot is
+/// filled only when AR_RADAR=1; the helmet slot only in helmet scan mode. No-op
+/// (no scan at all) when neither is enabled — preserving the glove-only path.
+fn scan_and_fill(helmet_slot: &HelmetSlot, radar_slot: &RadarSlot) {
+    let want_helmet = helmet_scan_mode();
+    let want_radar = radar_scan_mode();
+    if !want_helmet && !want_radar {
+        return; // glove-only — no scan (byte-for-byte original behaviour)
+    }
+    let found = scan_all_named();
+    if want_helmet {
+        match found.iter().find(|(n, _, _)| n == "200helmet") {
+            Some((_, a, t)) => {
+                *helmet_slot.lock().unwrap() = Some((*a, *t));
+                info!("scan: 200helmet address discovered");
+            }
+            None => warn!(
+                "scan: 200helmet not advertising — will auto-discover via cooperative \
+                 rescan once it powers on (no restart needed)"
+            ),
+        }
+    }
+    if want_radar {
+        match found.iter().find(|(n, _, _)| n == "ar_radar") {
+            Some((_, a, t)) => {
+                *radar_slot.lock().unwrap() = Some((*a, *t));
+                info!("scan: ar_radar address discovered");
+            }
+            None => warn!(
+                "scan: ar_radar not advertising — will auto-discover via cooperative \
+                 rescan once it powers on (no restart needed)"
+            ),
+        }
+    }
+}
+
 /// Called once by the glove reader after `setup_controller()` while the radio is
-/// still free: in scan mode, discover "200helmet"'s current address and store it
-/// in the shared slot for the helmet reader. No-op for the manual-address path.
-fn prescan_helmet(slot: &HelmetSlot) {
-    if std::env::var("AR_HELMET").as_deref() != Ok("1") {
+/// still free: discover the enabled by-name sources ("200helmet" and, when
+/// AR_RADAR=1, "ar_radar") in a SINGLE scan and store their addresses in the
+/// shared slots. No-op (no scan, no controller churn, no settle) when neither
+/// scan-by-name source is enabled — the original glove-only / manual-address path.
+fn prescan_sources(helmet_slot: &HelmetSlot, radar_slot: &RadarSlot) {
+    if !helmet_scan_mode() && !radar_scan_mode() {
         return;
     }
-    if std::env::var("AR_HELMET_ADDR").ok().filter(|s| !s.is_empty()).is_some() {
-        return; // manual override — helmet reader connects directly
-    }
-    match scan_helmet_addr() {
-        Some(a) => {
-            *slot.lock().unwrap() = Some(a);
-            info!("helmet pre-scan: 200helmet address discovered");
-        }
-        None => warn!(
-            "helmet pre-scan: 200helmet not advertising — will auto-discover via \
-             cooperative rescan once it powers on (no restart needed)"
-        ),
-    }
+    scan_and_fill(helmet_slot, radar_slot);
     // `find` left the controller in discovery state — re-assert the central config
-    // so the glove (and helmet) L2CAP connects succeed.
+    // so the glove (and helmet/radar) L2CAP connects succeed.
     ensure_central();
     thread::sleep(Duration::from_millis(1000));
 }
 
-/// Discover the current advertised address of the GAP-named "200helmet" via a
-/// short `btmgmt` LE scan. Returns (addr_le_bytes, addr_type). The helmet
-/// re-randomises its static address each boot, so it must be discovered by name.
-/// MUST run while the radio is free (no glove link held) — the AIC8800 will not
-/// discover while connected.
-fn scan_helmet_addr() -> Option<([u8; 6], u8)> {
+/// Discover ALL GAP-named devices currently advertising via a short `btmgmt` LE
+/// scan, returning (name, addr_le_bytes, addr_type) for each. ONE scan serves
+/// every by-name source (helmet + radar) so we never power-cycle the radio twice.
+/// Devices re-randomise their static address each boot, so they must be discovered
+/// by name. MUST run while the radio is free (no glove link held) — the AIC8800
+/// will not discover while connected.
+fn scan_all_named() -> Vec<(String, [u8; 6], u8)> {
     // Full scan-friendly controller sequence — the same power-cycle the standalone
     // scan uses, which actually surfaces devices on this AIC8800. (setup_controller's
     // residual state returns devices=0 from `find`.) Calling btmgmt directly, like
@@ -301,13 +506,16 @@ fn scan_helmet_addr() -> Option<([u8; 6], u8)> {
     {
         Ok(o) => o,
         Err(e) => {
-            warn!(error = %e, "helmet scan: scripted btmgmt find spawn failed");
-            return None;
+            warn!(error = %e, "scan: scripted btmgmt find spawn failed");
+            return Vec::new();
         }
     };
     let text = String::from_utf8_lossy(&out.stdout);
     let n_dev = text.matches("dev_found:").count();
-    info!(devices = n_dev, "helmet scan: btmgmt find done");
+    info!(devices = n_dev, "scan: btmgmt find done");
+    // A `name` line associates with the most recent `dev_found` line — exactly the
+    // pairing the original helmet-only parse used; we just collect every pair.
+    let mut found: Vec<(String, [u8; 6], u8)> = Vec::new();
     let mut last: Option<([u8; 6], u8)> = None;
     for line in text.lines() {
         let l = line.trim();
@@ -321,15 +529,25 @@ fn scan_helmet_addr() -> Option<([u8; 6], u8)> {
             };
             last = parse_addr_le(addr_str).map(|d| (d, ty));
         } else if let Some(name) = l.strip_prefix("name ") {
-            if name.trim() == "200helmet" {
-                if let Some(found) = last {
-                    info!("helmet found by scan: addr discovered for 200helmet");
-                    return Some(found);
-                }
+            if let Some((addr, ty)) = last {
+                found.push((name.trim().to_string(), addr, ty));
             }
         }
     }
-    None
+    found
+}
+
+/// Helmet-only entry point: the current advertised address of "200helmet", or
+/// None. Retained as a thin filter over `scan_all_named()` (preserving its prior
+/// contract); the live glove-reader path now uses `scan_and_fill` so one scan
+/// serves both helmet + radar. `#[allow(dead_code)]` because nothing calls this
+/// on the hot path anymore.
+#[allow(dead_code)]
+fn scan_helmet_addr() -> Option<([u8; 6], u8)> {
+    scan_all_named()
+        .into_iter()
+        .find(|(name, _, _)| name == "200helmet")
+        .map(|(_, addr, ty)| (addr, ty))
 }
 
 /// Helmet variant of connect_and_pump: connects (LE Random), enables notify on

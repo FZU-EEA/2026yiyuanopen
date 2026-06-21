@@ -16,6 +16,10 @@ pub enum SourceKind {
     Helmet,
     /// Control glove (`ar-network-spec/21-ble-glove-protocol.md`).
     Glove(Hand),
+    /// Omnidirectional radar threat ring (`ar-network-spec/23-ble-radar-protocol.md`).
+    /// Notify-only; its `RADAR:`/`RADAR_OK:` lines relay to the same socket as
+    /// helmet telemetry. Does NOT participate in mode arbitration.
+    Radar,
 }
 
 /// A subscribable source: acceptable GAP names + GATT service/characteristic.
@@ -34,6 +38,9 @@ const HELMET_CHR: u128 = 0xbeb5483e_36e1_4688_b7f5_ea07361b26a8;
 // Glove GATT (project-local, ar-network-spec/21-ble-glove-protocol.md).
 const GLOVE_SVC: u128 = 0x5c8e7a00_9b21_4c3e_9a10_9d6f5b3a0001;
 const GLOVE_INPUT_CHR: u128 = 0x5c8e7a00_9b21_4c3e_9a10_9d6f5b3a0002;
+// Radar GATT (omni threat ring, ar-network-spec/23-ble-radar-protocol.md).
+const RADAR_SVC: u128 = 0x5c8e7a00_9b21_4c3e_9a10_9d6f5b3a0005;
+const RADAR_CHR: u128 = 0x5c8e7a00_9b21_4c3e_9a10_9d6f5b3a0006;
 
 /// Network-membership service UUID advertised by EVERY device in this AR
 /// network (helmet, both gloves, gateway). The central filters discovery on
@@ -74,6 +81,13 @@ pub const SOURCES: &[SourceSpec] = &[
         names: &["glove_R"],
         service: Uuid::from_u128(GLOVE_SVC),
         characteristic: Uuid::from_u128(GLOVE_INPUT_CHR),
+    },
+    SourceSpec {
+        kind: SourceKind::Radar,
+        label: "radar",
+        names: &["ar_radar"],
+        service: Uuid::from_u128(RADAR_SVC),
+        characteristic: Uuid::from_u128(RADAR_CHR),
     },
 ];
 

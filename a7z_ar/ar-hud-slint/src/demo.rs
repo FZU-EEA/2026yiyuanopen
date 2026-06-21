@@ -76,45 +76,41 @@ pub fn run(tx: Sender<HudData>) {
                 let speed_kmh = gps.speed_kmh;
                 let heading_deg = gps.heading_deg;
 
-                // ALL 3 lanes ALWAYS populated so the fill effect is always
-                // visible. Each lane oscillates inside its own band so the
-                // viewer sees fill width + colour change in real time without
-                // having to wait for a state-machine cycle.
-                //   Lane 0 (left)  : TRACKED band  130 → 95 m (green, ~30% fill)
-                //   Lane 1 (centre): CLOSING band   75 → 45 m (amber, ~55% fill)
-                //   Lane 2 (right) : CRITICAL band  35 → 18 m (red,  ~85% fill)
+                // OmniThreatRingV2 demo: 4 threats spread around the bearing
+                // circle, each oscillating in distance so the ring shows arcs
+                // in several directions cycling through TRACKED/CLOSING/CRITICAL
+                // bands without waiting for a state-machine. `bearing_deg` is
+                // heading-relative (0 = ahead, CW): the ring bins these into
+                // its 12 sectors.
                 let mut threats: Vec<RadarThreat> = Vec::new();
                 let osc = |freq_hz: f32, phase: f32| {
                     ((elapsed * freq_hz * std::f32::consts::TAU + phase).sin() + 1.0) * 0.5
                 };
+                // A — "tour" threat: orbits the full 360° at ~18°/s while its
+                // distance sweeps the whole 20..140 m range (all three states).
                 threats.push(RadarThreat {
-                    lane: 0,
-                    dist_m: 95.0 + osc(0.18, 0.0) * 35.0,         // 95 .. 130
-                    closing_kmh: 8.0 + osc(0.30, 1.0) * 4.0,
+                    bearing_deg: (elapsed * 18.0).rem_euclid(360.0),
+                    dist_m: 20.0 + osc(0.07, 0.0) * 120.0,        // 20 .. 140
+                    closing_kmh: 10.0 + osc(0.30, 1.0) * 12.0,
                 });
+                // B — right-rear, dithers CRITICAL ↔ CLOSING.
                 threats.push(RadarThreat {
-                    lane: 1,
-                    dist_m: 45.0 + osc(0.22, 2.0) * 30.0,         // 45 .. 75
-                    closing_kmh: 16.0 + osc(0.32, 0.5) * 10.0,
+                    bearing_deg: 135.0 + osc(0.13, 2.0) * 20.0 - 10.0, // ~125..145
+                    dist_m: 30.0 + osc(0.22, 2.0) * 35.0,         // 30 .. 65
+                    closing_kmh: 22.0 + osc(0.32, 0.5) * 10.0,
                 });
+                // C — left side, dithers CLOSING ↔ TRACKED.
                 threats.push(RadarThreat {
-                    lane: 2,
-                    dist_m: 18.0 + osc(0.28, 4.0) * 17.0,         // 18 .. 35
-                    closing_kmh: 30.0 + osc(0.40, 1.5) * 8.0,
+                    bearing_deg: 270.0 + osc(0.10, 1.0) * 30.0 - 15.0, // ~255..285
+                    dist_m: 60.0 + osc(0.18, 4.0) * 45.0,         // 60 .. 105
+                    closing_kmh: 8.0 + osc(0.25, 1.5) * 6.0,
                 });
-
-                let _cyc = elapsed.rem_euclid(28.0); // legacy, kept for compat
-                let lane_for_cycle: u8 = 0;
-                let _ = lane_for_cycle;
-
-                if false {
-                    let other_lane: u8 = 0;
-                    threats.push(RadarThreat {
-                        lane: other_lane,
-                        dist_m: 130.0,
-                        closing_kmh: 6.0,
-                    });
-                }
+                // D — dead ahead, mostly TRACKED green dipping toward CLOSING.
+                threats.push(RadarThreat {
+                    bearing_deg: 0.0,
+                    dist_m: 85.0 + osc(0.15, 3.0) * 50.0,         // 85 .. 135
+                    closing_kmh: 4.0 + osc(0.20, 0.0) * 4.0,
+                });
 
                 // Battery slow-drains then resets — 100 → 18 over 60 s
                 let bat_cycle = elapsed.rem_euclid(60.0);

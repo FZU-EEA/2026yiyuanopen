@@ -7,7 +7,9 @@
 import { Theme } from "../theme.slint";
 
 export component ThreatBannerV2 inherits Rectangle {
-    in property <int>   lane:        2;       // 1-indexed
+    // Raised by OmniThreatRingV2 → threat DIRECTION as a clock label
+    // (e.g. "4 O'CLOCK"), replacing the legacy lane number (Components.md).
+    in property <string> clock-text: "12 O'CLOCK";
     in property <float> dist-m:      38.0;
     in property <float> speed-kmh:   64.0;
     in property <float> anim-t:      0.0;
@@ -45,10 +47,10 @@ export component ThreatBannerV2 inherits Rectangle {
         color: Theme.danger;
     }
 
-    // ─── Title: "VEHICLE · LANE N" ───────────────────────────────
+    // ─── Title: "VEHICLE · <clock>" (e.g. "VEHICLE · 4 O'CLOCK") ──
     Text {
         x: 160px; y: 24px;
-        text: "VEHICLE · LANE " + root.lane;
+        text: "VEHICLE · " + root.clock-text;
         font-family: Theme.font;
         font-size: Theme.fs-heading-lg;
         font-weight: 700;

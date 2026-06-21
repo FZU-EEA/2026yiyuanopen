@@ -1,6 +1,6 @@
 # smart-home-backend — QSM368ZP 网关后端
 
-跑在 QSM368ZP-WF 网关板（192.168.3.200）上的 FastAPI 后端，绑定 `0.0.0.0:8765`。
+跑在 QSM368ZP-WF 网关板（192.168.3.199）上的 FastAPI 后端，绑定 `0.0.0.0:8765`。
 Phase 8 起为前后端分离架构的唯一数据持有方：**独占** mosquitto、NetworkManager、
 BlueZ、小米 MIoT 桥、EC200U 传感器轮询——UI 客户端只跟本服务的 HTTP/WS 说话。
 
@@ -9,7 +9,7 @@ BlueZ、小米 MIoT 桥、EC200U 传感器轮询——UI 客户端只跟本服�
 | 客户端 | 链路 |
 |--------|------|
 | `smart-home-slint/`（网关本机 UI） | `http://127.0.0.1:8765` |
-| `a7z_ar/smart_home_slint_a7z/`（A7Z 家居 UI） | `http://192.168.3.200:8765` + Bearer token |
+| `a7z_ar/smart_home_slint_a7z/`（A7Z 家居 UI） | `http://192.168.3.199:8765` + Bearer token |
 | `a7z_ar/ar-hud-slint/`（A7Z 骑行 HUD，Phase 9 网关联动） | `/api/ar/snapshot` · `/api/ar/ws` · `/api/ar/control` |
 
 AR 通道协议见 `a7z_ar/ar-network-spec/30-wifi-gateway-api.md`，

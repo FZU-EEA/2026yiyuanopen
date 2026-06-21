@@ -1,6 +1,6 @@
 # WiFi Data Plane — Smart-Home Gateway API
 
-**Server**: `smart-home-backend` (FastAPI) on the qsm368 gateway, `192.168.3.200:8765`, bound `0.0.0.0`.
+**Server**: `smart-home-backend` (FastAPI) on the qsm368 gateway, `192.168.3.199:8765`, bound `0.0.0.0`.
 **Clients**: A7Z smart-home UI (`smart_home_slint_a7z`) and the bike-mode gateway panel (`ar-hud-slint/src/gateway_client.rs`).
 **Transport**: WiFi (home LAN). This is the **data plane** — home telemetry and control. BLE is not involved here (see `00-network-architecture.md`).
 

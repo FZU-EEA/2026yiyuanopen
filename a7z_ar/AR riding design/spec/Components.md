@@ -140,7 +140,49 @@ Next-maneuver instruction card.
 
 ---
 
+## OmniThreatRingV2
+
+Omnidirectional threat ring. **Supersedes `RearLaneBarsV2`.** Where the lane bars showed only the 3 rear lanes along the screen bottom, this shows threats from **any** bearing as colored arc segments around the viewport edge — so the full 360° of a spinning-LiDAR / point-cloud sensor is used, not just the rear. Colour = distance, with the **same thresholds** as the lane bars. Heading-up: the top of the ring is the direction of travel, so a threat appears in the direction the rider would turn to look.
+
+### Props
+| Prop | Type | Description |
+|---|---|---|
+| `threats` | `Array<{bearing:0–359, dist:m, closing?:kmh}>` | Active threats. `bearing` is **heading-relative**: 0 = dead ahead, clockwise (90 = right, 180 = rear, 270 = left) |
+| `sectors` | number | Sector count, default **12** (30° each); tunable 8–16 |
+| `radarOk` | bool | Sensor online; `false` → whole ring fail-renders (faint outline only) |
+| `accent` / `warn` / `danger` | hex | TRACKED / CLOSING / CRITICAL colours — reuse `accent.primary` / `state.warn` / `state.danger` |
+
+### Layout
+- The ring **is** the viewport perimeter: a colored band hugging just inside the frame margins, **outside the 640 × 360 center clear zone**. No center disc — the rider is the implicit center.
+- Bearing → perimeter position: heading-relative angle mapped onto the rounded-rect edge, **0° = top-center, sweeping clockwise**. Each sector spans `360 / sectors`° and lights as one arc segment.
+- Band thickness: 20 px. Gap between adjacent sectors: 2° of dark so directions stay legible.
+
+### Sizes
+- Arc band: 20 px (CRITICAL) / 16 px (CLOSING) / 10 px (TRACKED), see per-state.
+- Bearing tick labels (optional, off by default): 18 px / 500 at `12 / 3 / 6 / 9 o'clock`.
+
+### Per-sector visual (nearest threat in each sector wins)
+| State | Distance | Arc | Thickness | Animation |
+|---|---|---|---|---|
+| EMPTY | — | none | faint 6% tick | part of the idle scan sweep |
+| TRACKED | ≥ 90 m | `accent` 45% | 10 px | none |
+| CLOSING | 40–89 m | `warn` solid | 16 px + `glow.medium` | glow halo, no blink |
+| CRITICAL | < 40 m | `danger` solid | 20 px + `glow.strong` | blink 0.7 s |
+
+### Behavior
+- Colour is the primary distance channel; arc **thickness + opacity** reinforce it via `proximity = clamp(1 − dist/150, 0, 1)` (closer → thicker, brighter).
+- Rider-frame: when heading changes the ring does **not** spin — only threats move between sectors ("up = where I'm going").
+- New threat fades in over `motion.fast` (200 ms colour); a cleared sector fades out over `motion.normal`.
+- Empty ring (`radarOk`, no threats) runs a single `motion.scan` (3.5 s) arc once around the ring — the "sensor alive" cue (same role as the lane bars' empty sweep).
+- Any sector < 40 m raises **ThreatBannerV2** (unchanged escalation), with the banner showing a bearing/clock label instead of a lane.
+- Reduce-motion: blink → sustained high-luminance; drop the scan sweep (per Design Tokens fallback).
+- Each sector shows only its **nearest** return; nearest-per-bearing reduction is the producer's job — see `a7z_ar/ar-network-spec/40-radar-threat-frame.md`.
+
+---
+
 ## RearLaneBarsV2
+
+> **Superseded by `OmniThreatRingV2`** (omnidirectional). Retained for reference and as a rear-only fallback.
 
 3 lane-segment bars at the screen bottom. Each shows whether a vehicle is in that lane, how close, and how fast it's closing.
 
@@ -214,6 +256,7 @@ Full-width critical-threat alert. Appears in place of the SpeedHRCompact (top ce
 - Animation: `blink 0.7s infinite` (50% luminance cycle).
 - "HOLD LINE" copy is the recommended action — stays constant; we don't tell the rider to swerve because swerving into another lane could be worse.
 - Dismisses automatically when threat clears (no manual dismiss).
+- When raised by `OmniThreatRingV2`, the `lane` field is replaced by a **bearing/clock label** (e.g. `VEHICLE · 4 O'CLOCK` / `REAR-RIGHT`) — same layout, threat direction instead of lane number.
 
 ---
 

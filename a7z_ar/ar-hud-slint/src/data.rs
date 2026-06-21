@@ -51,16 +51,21 @@ impl TurnDirection {
     }
 }
 
-/// Rear radar threat — one detected vehicle.
+/// Omnidirectional radar threat — one detected vehicle/return.
 ///
-/// `lane`: 0 = left rear lane, 1 = center (rider's own), 2 = right.
-/// `dist_m`: distance in metres. Used for state classification:
+/// `bearing_deg`: heading-relative bearing in degrees, range `[0,360)`:
+///   `0` = dead ahead, clockwise — `90` = right, `180` = rear, `270` = left
+///   (see ar-network-spec/40-radar-threat-frame.md §2). The consumer bins this
+///   into the `OmniThreatRingV2` sectors (default 12 × 30°, sector 0 centred on
+///   bearing 0 = top of the ring).
+/// `dist_m`: nearest return in that bearing, metres. Drives state class:
 ///     >= 90 → TRACKED, 40..89 → CLOSING, < 40 → CRITICAL.
-/// `closing_kmh`: positive when the vehicle is approaching the rider faster
-///   than the rider, used only for the "▲ N" indicator on the lane bar.
-#[derive(Debug, Clone, Copy)]
+/// `closing_kmh`: positive when the vehicle approaches faster than the rider.
+///   Optional / `0` if unknown (LiDAR has no Doppler); the ring does not render
+///   it today, but the threat banner shows it as the alert closing speed.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RadarThreat {
-    pub lane: u8,
+    pub bearing_deg: f32,
     pub dist_m: f32,
     pub closing_kmh: f32,
 }
@@ -95,7 +100,7 @@ pub struct HudData {
     pub battery_pct: u8,
     /// Seconds since ride started — drives "T+ 01:24:33".
     pub ride_duration_s: u32,
-    /// 0–3 active rear-radar threats in priority order.
+    /// Active omnidirectional radar threats (≤ 12, nearest-per-bearing).
     pub radar_threats: Vec<RadarThreat>,
     /// BT (rider phone / sensors) link state — for top status pill.
     pub bt_connected: bool,
@@ -103,7 +108,7 @@ pub struct HudData {
     pub ant_connected: bool,
     /// GPS lock state (true when satellites >= 4).
     pub gps_ok: bool,
-    /// Rear radar online — when false ALL lane bars must visibly fail.
+    /// Radar online — when false the whole OmniThreatRingV2 fail-renders.
     pub radar_ok: bool,
 }
 

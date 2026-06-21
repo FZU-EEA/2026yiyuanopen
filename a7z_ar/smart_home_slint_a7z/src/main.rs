@@ -27,7 +27,7 @@ use tokio::sync::mpsc;
 
 slint::include_modules!();
 
-const DEFAULT_BACKEND: &str = "http://192.168.3.200:8765";
+const DEFAULT_BACKEND: &str = "http://192.168.3.199:8765";
 const DEFAULT_SENSOR: &str = "http://106.126.2.127:5000"; // cloud upload_server
 
 /// Convert a Material Icon char into a SharedString for Slint.

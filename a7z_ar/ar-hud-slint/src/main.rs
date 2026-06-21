@@ -19,6 +19,7 @@ mod gateway_data;
 mod gps_sim;
 mod mbtiles_map;
 mod projection;
+mod radar_udp;
 mod wifi_provision;
 
 slint::include_modules!();
@@ -68,6 +69,10 @@ fn main() -> anyhow::Result<()> {
     // HUD data source — `--demo` for synthetic loop, default for real BLE.
     let use_demo = std::env::args().any(|a| a == "--demo");
     let (tx, rx) = mpsc::channel::<data::HudData>();
+    // Optional omnidirectional radar source (UDP, ar-network-spec/40 Mode A).
+    // Additive: no-op unless AR_RADAR_UDP=1 + AR_RADAR_HOST set, so --demo and
+    // the default BLE/helmet paths are unaffected. Uses its own tx clone.
+    radar_udp::spawn(tx.clone());
     if std::env::var("AR_HELMET_SOCK").as_deref() == Ok("1") {
         // bike-hci0-unify: helmet telemetry arrives from ar-glove over a unix
         // socket (ar-hud no longer owns hci0). Takes priority over --demo so the
@@ -91,7 +96,7 @@ fn main() -> anyhow::Result<()> {
     }
 
     // Phase 9 — optional smart-home gateway link. Enabled when
-    // GATEWAY_URL is set (e.g. http://192.168.3.200:8765); GATEWAY_TOKEN
+    // GATEWAY_URL is set (e.g. http://192.168.3.199:8765); GATEWAY_TOKEN
     // is forwarded as Bearer (HTTP) / ?token= (WS). With no GATEWAY_URL
     // the eyewear keeps running as a pure bike HUD, so this layer is
     // strictly additive and cannot break existing deploys.
@@ -271,29 +276,15 @@ fn main() -> anyhow::Result<()> {
             ui.set_gps_ok(d.gps_ok);
             ui.set_radar_ok(d.radar_ok);
 
-            // Per-lane state for the 3 lane bars. Pick the closest threat in
-            // each lane; if none, lane is EMPTY. Lane indices 0/1/2.
-            let mut per_lane: [Option<(f32, f32)>; 3] = [None, None, None];
-            for t in &d.radar_threats {
-                let idx = t.lane.min(2) as usize;
-                let new_pair = (t.dist_m, t.closing_kmh);
-                per_lane[idx] = match per_lane[idx] {
-                    None => Some(new_pair),
-                    Some((dist, _)) if t.dist_m < dist => Some(new_pair),
-                    other => other,
-                };
-            }
-            let (l0_dist, l0_close) = per_lane[0].unwrap_or((-1.0, 0.0));
-            let (l1_dist, l1_close) = per_lane[1].unwrap_or((-1.0, 0.0));
-            let (l2_dist, l2_close) = per_lane[2].unwrap_or((-1.0, 0.0));
-            ui.set_lane0_dist(l0_dist);
-            ui.set_lane0_closing(l0_close);
-            ui.set_lane1_dist(l1_dist);
-            ui.set_lane1_closing(l1_close);
-            ui.set_lane2_dist(l2_dist);
-            ui.set_lane2_closing(l2_close);
+            // OmniThreatRingV2: build the rectangular-border intensity field from
+            // the EXACT threat bearings — each tile is a pre-positioned screen-edge
+            // segment whose brightness is the exponential angular falloff from the
+            // nearest threat (peak on the precise bearing), colour = distance.
+            ui.set_tiles(ModelRc::new(VecModel::from(border_tiles(&d.radar_threats))));
 
-            // Threat banner: select most-critical lane (smallest dist < 40).
+            // Threat banner: nearest threat under 40 m (CRITICAL). Pass a
+            // bearing/clock label instead of a lane number (Components.md
+            // ThreatBannerV2 — raised by the omni ring).
             let critical = d
                 .radar_threats
                 .iter()
@@ -301,17 +292,12 @@ fn main() -> anyhow::Result<()> {
                 .min_by(|a, b| a.dist_m.partial_cmp(&b.dist_m).unwrap());
             if let Some(t) = critical {
                 ui.set_threat_active(true);
-                ui.set_threat_lane((t.lane + 1) as i32); // 1-indexed for display
+                ui.set_threat_clock_text(SharedString::from(clock_label(t.bearing_deg)));
                 ui.set_threat_dist(t.dist_m);
                 ui.set_threat_closing(t.closing_kmh);
             } else {
                 ui.set_threat_active(false);
             }
-
-            // Bind radar-threats as a Slint Model so the lane bars can flatten
-            // arbitrary detections — currently unused by the 3-fixed-lane UI,
-            // kept for future per-vehicle stacking (Requirements §4 E1).
-            let _empty: ModelRc<i32> = ModelRc::new(VecModel::from(Vec::<i32>::new()));
         }
 
         // ----- Phase 9: drain gateway messages -----
@@ -551,5 +537,163 @@ fn truncate_cjk(s: &str, max_chars: usize) -> String {
             out.push(' ');
         }
         out
+    }
+}
+
+// ---------------------------------------------------------------------------
+// OmniThreatRingV2 — bearing → sector binding helpers
+// ---------------------------------------------------------------------------
+
+/// Rectangular-border directional warning field — the rendering model for
+/// `OmniThreatRingV2`. The 1920×1080 viewport edge is sampled into `RING_N`
+/// tiles walked clockwise from top-centre; each tile's brightness is the
+/// EXPONENTIAL angular falloff from the nearest threat (peak == the precise
+/// bearing) and its colour comes from that threat's distance. Geometry is fixed;
+/// only dist/bright change per frame.
+const RING_N: usize = 48; // perimeter tiles (~7.5° each) — smooth directional glow
+const RING_T: f32 = 26.0; // border band thickness (px)
+const RING_TAU: f32 = 18.0; // exp falloff τ: bright = exp(-Δdeg / τ)
+const FRAME_W: f32 = 1920.0;
+const FRAME_H: f32 = 1080.0;
+
+/// Point on the 1920×1080 perimeter at clockwise distance `d` from top-centre.
+/// Returns (x, y, vertical_edge?). Perimeter P = 2·(W+H) = 6000.
+fn perim_point(d: f32) -> (f32, f32, bool) {
+    let ht = FRAME_W / 2.0; // 960 — perimeter starts at top-centre
+    let s1 = ht; // end of top right-half
+    let s2 = ht + FRAME_H; // end of right edge
+    let s3 = ht + FRAME_H + FRAME_W; // end of bottom edge
+    let s4 = ht + 2.0 * FRAME_H + FRAME_W; // end of left edge
+    let d = d.rem_euclid(2.0 * (FRAME_W + FRAME_H));
+    if d < s1 {
+        (ht + d, 0.0, false) // top edge, right half
+    } else if d < s2 {
+        (FRAME_W, d - s1, true) // right edge
+    } else if d < s3 {
+        (FRAME_W - (d - s2), FRAME_H, false) // bottom edge
+    } else if d < s4 {
+        (0.0, FRAME_H - (d - s3), true) // left edge
+    } else {
+        (d - s4, 0.0, false) // top edge, left half
+    }
+}
+
+/// Per-frame border tiles: each perimeter tile's dominant-threat distance
+/// (drives colour) + exponential angular brightness (peak on the exact bearing).
+fn border_tiles(threats: &[data::RadarThreat]) -> Vec<RadarTile> {
+    let p = 2.0 * (FRAME_W + FRAME_H);
+    let seg = p / RING_N as f32;
+    let mut out = Vec::with_capacity(RING_N);
+    for i in 0..RING_N {
+        let d = (i as f32 + 0.5) * seg;
+        let bearing = d / p * 360.0;
+        let (cx, cy, vert) = perim_point(d);
+        let (x, y, w, h) = if vert {
+            let x = if cx >= FRAME_W - 0.5 { FRAME_W - RING_T } else { 0.0 };
+            (x, cy - seg / 2.0, RING_T, seg)
+        } else {
+            let y = if cy <= 0.5 { 0.0 } else { FRAME_H - RING_T };
+            (cx - seg / 2.0, y, seg, RING_T)
+        };
+        // Dominant threat for this tile = the one with the largest exp falloff.
+        let mut bright = 0.0f32;
+        let mut dist = -1.0f32;
+        for t in threats {
+            if t.dist_m < 0.0 {
+                continue;
+            }
+            let mut delta = (bearing - t.bearing_deg).rem_euclid(360.0);
+            if delta > 180.0 {
+                delta = 360.0 - delta;
+            }
+            let b = (-delta / RING_TAU).exp();
+            if b > bright {
+                bright = b;
+                dist = t.dist_m;
+            }
+        }
+        out.push(RadarTile { x, y, w, h, dist, bright });
+    }
+    out
+}
+
+/// Number of ring sectors (Design Tokens `ring.sectors` = 12 × 30°).
+/// Superseded by the border-tile field for rendering; kept for the unit tests.
+#[allow(dead_code)]
+const RING_SECTORS: usize = 12;
+
+/// Reduce the per-bearing threats to the NEAREST distance in each 30° sector.
+/// Sector 0 is centred on bearing 0 (top of the ring); sector index is the
+/// 30°-bin of the bearing offset by +15° so 0 lands mid-sector
+/// (`((bearing+15)/30).floor() % 12`). Empty sectors return `-1`.
+#[allow(dead_code)]
+fn nearest_per_sector(threats: &[data::RadarThreat]) -> [f32; RING_SECTORS] {
+    let mut sectors = [-1.0f32; RING_SECTORS];
+    for t in threats {
+        if t.dist_m < 0.0 {
+            continue;
+        }
+        let b = t.bearing_deg.rem_euclid(360.0);
+        let idx = (((b + 15.0) / 30.0).floor() as usize) % RING_SECTORS;
+        if sectors[idx] < 0.0 || t.dist_m < sectors[idx] {
+            sectors[idx] = t.dist_m;
+        }
+    }
+    sectors
+}
+
+/// Map a heading-relative bearing to a clock-face label for the threat banner
+/// (12 = dead ahead, 3 = right, 6 = rear, 9 = left). Used in place of the
+/// legacy lane number (Components.md ThreatBannerV2).
+fn clock_label(bearing_deg: f32) -> String {
+    let b = bearing_deg.rem_euclid(360.0);
+    let mut h = (b / 30.0).round() as i32 % 12;
+    if h == 0 {
+        h = 12;
+    }
+    format!("{h} O'CLOCK")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::RadarThreat as T;
+
+    #[test]
+    fn sector_binning_keeps_nearest_per_sector() {
+        let threats = vec![
+            T { bearing_deg: 0.0,   dist_m: 100.0, closing_kmh: 0.0 }, // sector 0
+            T { bearing_deg: 5.0,   dist_m: 80.0,  closing_kmh: 0.0 }, // sector 0
+            T { bearing_deg: 350.0, dist_m: 60.0,  closing_kmh: 0.0 }, // sector 0 (wrap)
+            T { bearing_deg: 90.0,  dist_m: 50.0,  closing_kmh: 0.0 }, // sector 3
+            T { bearing_deg: 180.0, dist_m: 30.0,  closing_kmh: 0.0 }, // sector 6
+        ];
+        let s = nearest_per_sector(&threats);
+        assert_eq!(s[0], 60.0); // nearest of {100, 80, 60} incl. 350° wrap
+        assert_eq!(s[3], 50.0);
+        assert_eq!(s[6], 30.0);
+        // Untouched sectors stay empty.
+        assert_eq!(s[1], -1.0);
+        assert_eq!(s[5], -1.0);
+        assert_eq!(s[9], -1.0);
+    }
+
+    #[test]
+    fn sector_boundaries() {
+        // 0 → sector 0 (centred top); 15 → sector 1; 344 → sector 11; 345 → 0.
+        assert_eq!(nearest_per_sector(&[T { bearing_deg: 0.0,   dist_m: 1.0, closing_kmh: 0.0 }])[0], 1.0);
+        assert_eq!(nearest_per_sector(&[T { bearing_deg: 15.0,  dist_m: 1.0, closing_kmh: 0.0 }])[1], 1.0);
+        assert_eq!(nearest_per_sector(&[T { bearing_deg: 344.0, dist_m: 1.0, closing_kmh: 0.0 }])[11], 1.0);
+        assert_eq!(nearest_per_sector(&[T { bearing_deg: 345.0, dist_m: 1.0, closing_kmh: 0.0 }])[0], 1.0);
+    }
+
+    #[test]
+    fn clock_labels() {
+        assert_eq!(clock_label(0.0),   "12 O'CLOCK");
+        assert_eq!(clock_label(90.0),  "3 O'CLOCK");
+        assert_eq!(clock_label(180.0), "6 O'CLOCK");
+        assert_eq!(clock_label(270.0), "9 O'CLOCK");
+        assert_eq!(clock_label(120.0), "4 O'CLOCK");
+        assert_eq!(clock_label(345.0), "12 O'CLOCK"); // rounds up into 12
     }
 }

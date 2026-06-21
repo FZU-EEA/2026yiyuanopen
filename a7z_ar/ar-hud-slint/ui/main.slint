@@ -18,7 +18,7 @@ import { Theme }                 from "theme.slint";
 import { TopStripV2 }            from "components/top-strip.slint";
 import { HeadingUpMap }          from "components/heading-up-map.slint";
 import { TurnCueV2 }             from "components/turn-cue.slint";
-import { RearLaneBarsV2 }        from "components/lane-bars.slint";
+import { OmniThreatRingV2, RadarTile } from "components/omni-threat-ring.slint";
 import { ThreatBannerV2 }        from "components/threat-banner.slint";
 import { GatewayRemotePanel }    from "components/gateway-remote-panel.slint";
 import { AlertToast }            from "components/alert-toast.slint";
@@ -64,17 +64,14 @@ export component MainWindow inherits Window {
     in property <bool>   gps-ok: false;
     in property <bool>   radar-ok: true;
 
-    // Per-lane radar inputs (−1 = no threat). Closing > 0 = closing speed.
-    in property <float>  lane0-dist: -1;
-    in property <float>  lane0-closing: 0;
-    in property <float>  lane1-dist: -1;
-    in property <float>  lane1-closing: 0;
-    in property <float>  lane2-dist: -1;
-    in property <float>  lane2-closing: 0;
+    // Directional radar warning on the screen's rectangular border. Rust pushes
+    // pre-positioned border tiles each frame (src/main.rs::border_tiles); each
+    // carries its dominant threat's distance + exponential angular brightness.
+    in property <[RadarTile]> tiles: [];
 
-    // Threat banner inputs (set by Rust when any lane crosses CRITICAL).
+    // Threat banner inputs (set by Rust when any sector crosses CRITICAL).
     in property <bool>   threat-active: false;
-    in property <int>    threat-lane: 1;
+    in property <string> threat-clock-text: "12 O'CLOCK";
     in property <float>  threat-dist: 0.0;
     in property <float>  threat-closing: 0.0;
 
@@ -143,6 +140,18 @@ export component MainWindow inherits Window {
         opacity: 0.18;
     }
 
+    // ─── 5. Omnidirectional threat ring (perimeter, full-frame overlay) ──
+    // 12 arc sectors hugging the viewport edge, 0° = top (dead ahead),
+    // clockwise. Declared before the threat banner so the banner stays on top.
+    // Transparent + no TouchArea → does not intercept gateway-panel input.
+    OmniThreatRingV2 {
+        x: 0; y: 0;
+        width: 1920px; height: 1080px;
+        tiles: root.tiles;
+        radar-ok: root.radar-ok;
+        anim-t: root.anim-t;
+    }
+
     // ─── 2. Threat banner (top-centre, y=170) — solo, no SpeedHR placeholder ──
     // The previous SpeedHRCompact pill was removed; the top-centre area at
     // y≈180 is intentionally empty now (no brackets, no frame). Threat
@@ -150,7 +159,7 @@ export component MainWindow inherits Window {
     ThreatBannerV2 {
         x: (1920px - 1300px) / 2;
         y: 170px;
-        lane: root.threat-lane;
+        clock-text: root.threat-clock-text;
         dist-m: root.threat-dist;
         speed-kmh: root.threat-closing;
         anim-t: root.anim-t;
@@ -225,20 +234,9 @@ export component MainWindow inherits Window {
         rem-distance: root.remaining-distance;
     }
 
-    // ─── 5. Rear lane bars (3 hollow bars, hugging viewport bottom) ──
-    // 12 px from the bottom edge; 44 px tall (no labels/scale anymore).
-    RearLaneBarsV2 {
-        x: (1920px - 1768px) / 2;    // 76
-        y: 1080px - 12px - 44px;     // 1024
-        anim-t: root.anim-t;
-        radar-ok: root.radar-ok;
-        lane0-dist: root.lane0-dist;
-        lane0-closing: root.lane0-closing;
-        lane1-dist: root.lane1-dist;
-        lane1-closing: root.lane1-closing;
-        lane2-dist: root.lane2-dist;
-        lane2-closing: root.lane2-closing;
-    }
+    // (5) Omnidirectional threat ring is declared earlier — before the threat
+    // banner — so the banner always paints on top (Design Tokens z-stacking:
+    // "the ring arcs paint at layer 4, always below the banner").
 
     // ─── 6. Phase 9 — gateway remote panel (right upper, Stage 2) ───
     // y=80 starts right below the top status strip. ThreatBanner (y=170)
