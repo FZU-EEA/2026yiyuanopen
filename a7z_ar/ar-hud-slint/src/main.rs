@@ -550,8 +550,13 @@ fn truncate_cjk(s: &str, max_chars: usize) -> String {
 /// EXPONENTIAL angular falloff from the nearest threat (peak == the precise
 /// bearing) and its colour comes from that threat's distance. Geometry is fixed;
 /// only dist/bright change per frame.
-const RING_N: usize = 48; // perimeter tiles (~7.5° each) — smooth directional glow
-const RING_T: f32 = 26.0; // border band thickness (px)
+const RING_N: usize = 160; // perimeter tiles (~2.25° each) — fine, feathered directional glow
+const RING_T: f32 = 40.0; // border band depth (px) — Slint feathers the gradient to transparent inward
+// Each tile is drawn 2× its slot length (centred), so every perimeter point is
+// covered by exactly two neighbouring tiles. Their alpha-composite blends adjacent
+// brightnesses into a continuous along-edge gradient (no per-tile stair-steps) while
+// keeping uniform coverage (no ripple in the empty baseline frame).
+const RING_OVERLAP: f32 = 2.0;
 const RING_TAU: f32 = 18.0; // exp falloff τ: bright = exp(-Δdeg / τ)
 const FRAME_W: f32 = 1920.0;
 const FRAME_H: f32 = 1080.0;
@@ -588,12 +593,15 @@ fn border_tiles(threats: &[data::RadarThreat]) -> Vec<RadarTile> {
         let d = (i as f32 + 0.5) * seg;
         let bearing = d / p * 360.0;
         let (cx, cy, vert) = perim_point(d);
-        let (x, y, w, h) = if vert {
-            let x = if cx >= FRAME_W - 0.5 { FRAME_W - RING_T } else { 0.0 };
-            (x, cy - seg / 2.0, RING_T, seg)
+        let tlen = seg * RING_OVERLAP; // 2× slot → uniform 2-tile coverage, blended edge
+        let (x, y, w, h, edge) = if vert {
+            let right = cx >= FRAME_W - 0.5;
+            let x = if right { FRAME_W - RING_T } else { 0.0 };
+            (x, cy - tlen / 2.0, RING_T, tlen, if right { 1 } else { 3 })
         } else {
-            let y = if cy <= 0.5 { 0.0 } else { FRAME_H - RING_T };
-            (cx - seg / 2.0, y, seg, RING_T)
+            let top = cy <= 0.5;
+            let y = if top { 0.0 } else { FRAME_H - RING_T };
+            (cx - tlen / 2.0, y, tlen, RING_T, if top { 0 } else { 2 })
         };
         // Dominant threat for this tile = the one with the largest exp falloff.
         let mut bright = 0.0f32;
@@ -612,7 +620,7 @@ fn border_tiles(threats: &[data::RadarThreat]) -> Vec<RadarTile> {
                 dist = t.dist_m;
             }
         }
-        out.push(RadarTile { x, y, w, h, dist, bright });
+        out.push(RadarTile { x, y, w, h, dist, bright, edge });
     }
     out
 }

@@ -5,6 +5,12 @@
 //! Kept deliberately small: only the fields the AR HUD renders. Anything
 //! the backend sends that we don't deserialise is dropped silently.
 
+// Some fields/variants here exist only to match the backend wire schema and are
+// never read on our side (intentional partial mirror). Besides silencing those
+// expected dead-code warnings, this also sidesteps a rustc 1.95.0 ICE (slice OOB
+// in `check_mod_deathness` on this module) seen when cross-compiling for aarch64.
+#![allow(dead_code)]
+
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize)]

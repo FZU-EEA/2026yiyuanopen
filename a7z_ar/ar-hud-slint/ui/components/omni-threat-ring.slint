@@ -10,8 +10,13 @@
 //
 // Plain axis-aligned Rectangles only — no Path / rotation / viewbox. Rust pushes
 // a `tiles` model each frame; each tile is a pre-positioned edge segment whose
-// dominant threat distance + brightness are already resolved, so this component
-// is a dumb renderer (no per-tile maths in Slint).
+// dominant threat distance + brightness + edge-id are already resolved, so this
+// component is a dumb renderer (no per-tile maths in Slint).
+//
+// FEATHER (羽化): each tile is NOT a flat colour block. It is a gradient with a
+// thin solid lip at the very screen edge that fades to transparent toward the
+// interior — a soft glow rather than a hard band. Combined with a high tile count
+// (Rust RING_N) the directional warning reads as a smooth, delicate edge glow.
 
 import { Theme } from "../theme.slint";
 
@@ -22,6 +27,7 @@ export struct RadarTile {
     h: length,
     dist: float,    // dominant-threat distance (m); < 0 = no threat near this tile
     bright: float,  // 0..1 exponential angular intensity (1 = exactly on the bearing)
+    edge: int,      // screen edge this tile sits on: 0=top 1=right 2=bottom 3=left
 }
 
 export component OmniThreatRingV2 inherits Rectangle {
@@ -41,21 +47,31 @@ export component OmniThreatRingV2 inherits Rectangle {
         y: t.y;
         width: t.w;
         height: t.h;
-        border-radius: 2px;
+
         // Colour = distance band (empty tiles use the faint baseline frame colour).
-        background:
+        property <color> glow-color:
             t.dist < 0.0  ? Theme.primary :
             t.dist < 40.0 ? Theme.danger :
             t.dist < 90.0 ? Theme.warn :
             Theme.primary;
+
+        // Feather perpendicular to the screen edge: a thin solid lip at the very
+        // edge → fade to transparent toward the interior. Fade direction depends on
+        // which edge the tile sits on. (Slint gradient angle: 0deg→up, 90deg→right,
+        // 180deg→down, 270deg→left; the first stop is the start of that direction.)
+        background:
+            t.edge == 0 ? @linear-gradient(180deg, glow-color 0%, glow-color 6%, transparent 100%) :  // top → fade down
+            t.edge == 1 ? @linear-gradient(270deg, glow-color 0%, glow-color 6%, transparent 100%) :  // right → fade left
+            t.edge == 2 ? @linear-gradient(0deg,   glow-color 0%, glow-color 6%, transparent 100%) :  // bottom → fade up
+                          @linear-gradient(90deg,  glow-color 0%, glow-color 6%, transparent 100%);   // left → fade right
+
         // Brightness = exponential angular falloff; faint baseline keeps the whole
         // rectangular frame just visible (system-alive) when no threat is near.
         opacity:
-            !root.radar-ok ? 0.05 :
-            t.dist < 0.0   ? 0.05 :
+            !root.radar-ok ? 0.04 :
+            t.dist < 0.0   ? 0.04 :
             t.dist < 40.0  ? max(0.12, t.bright) * root.blink :   // CRITICAL: glow + blink
             max(0.10, t.bright);                                  // CLOSING / TRACKED: glow
-        animate opacity    { duration: 180ms; easing: ease-out; }
-        animate background { duration: 180ms; easing: ease-out; }
+        animate opacity { duration: 180ms; easing: ease-out; }
     }
 }

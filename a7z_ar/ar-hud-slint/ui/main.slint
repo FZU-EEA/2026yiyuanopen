@@ -175,7 +175,7 @@ export component MainWindow inherits Window {
     // Big tactical-green number with a small "KMH" suffix in dim green.
     // Lives directly above the map at x=20, baseline-aligned.
     Rectangle {
-        x: 20px; y: 480px;
+        x: 56px; y: 480px;            // inset 56 > 40px feather band (no edge-glow overlap)
         width: 460px; height: 96px;
         background: transparent;
         HorizontalLayout {
@@ -208,7 +208,7 @@ export component MainWindow inherits Window {
     // Original spec 620×400 → shrunk to 434×280 (70%). Bottom edge kept
     // at y=860 (=1080-220) to align with turn-cue + lane-bar baseline.
     HeadingUpMap {
-        x: 20px;
+        x: 56px;                     // inset 56 > 40px feather band (no edge-glow overlap)
         y: 1080px - 220px - 280px;   // 580
         width: 434px;
         height: 280px;
@@ -222,7 +222,7 @@ export component MainWindow inherits Window {
     // ─── 4. Turn cue (bottom-right, 70% size, hugging right edge) ──
     // Original 700×400 → 490×280 (70%).
     TurnCueV2 {
-        x: 1920px - 20px - 490px;    // 1410
+        x: 1920px - 56px - 490px;    // 1374 — inset 56 > 40px feather band
         y: 1080px - 220px - 280px;   // 580
         width: 490px;
         height: 280px;
@@ -244,7 +244,7 @@ export component MainWindow inherits Window {
     // any panel overlap — critical safety pixels stay on top no matter
     // how tall the panel grows.
     GatewayRemotePanel {
-        x: 1920px - 20px - 490px;    // 1410
+        x: 1920px - 56px - 490px;    // 1374 — inset 56 > 40px feather band
         y: 170px;
         width: 490px;
         height: 400px;
