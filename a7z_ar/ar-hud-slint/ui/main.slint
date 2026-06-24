@@ -18,7 +18,7 @@ import { Theme }                 from "theme.slint";
 import { TopStripV2 }            from "components/top-strip.slint";
 import { HeadingUpMap }          from "components/heading-up-map.slint";
 import { TurnCueV2 }             from "components/turn-cue.slint";
-import { OmniThreatRingV2, RadarTile } from "components/omni-threat-ring.slint";
+import { OmniThreatRingV2 } from "components/omni-threat-ring.slint";
 import { ThreatBannerV2 }        from "components/threat-banner.slint";
 import { GatewayRemotePanel }    from "components/gateway-remote-panel.slint";
 import { AlertToast }            from "components/alert-toast.slint";
@@ -64,10 +64,10 @@ export component MainWindow inherits Window {
     in property <bool>   gps-ok: false;
     in property <bool>   radar-ok: true;
 
-    // Directional radar warning on the screen's rectangular border. Rust pushes
-    // pre-positioned border tiles each frame (src/main.rs::border_tiles); each
-    // carries its dominant threat's distance + exponential angular brightness.
-    in property <[RadarTile]> tiles: [];
+    // Directional radar warning on the screen's rectangular border. Rust builds a
+    // single full-frame RGBA glow image each tick (src/main.rs::border_glow):
+    // brightest at each threat's exact bearing, feathered, colour = distance.
+    in property <image> glow;
 
     // Threat banner inputs (set by Rust when any sector crosses CRITICAL).
     in property <bool>   threat-active: false;
@@ -147,9 +147,8 @@ export component MainWindow inherits Window {
     OmniThreatRingV2 {
         x: 0; y: 0;
         width: 1920px; height: 1080px;
-        tiles: root.tiles;
+        glow: root.glow;
         radar-ok: root.radar-ok;
-        anim-t: root.anim-t;
     }
 
     // ─── 2. Threat banner (top-centre, y=170) — solo, no SpeedHR placeholder ──
@@ -157,7 +156,7 @@ export component MainWindow inherits Window {
     // y≈180 is intentionally empty now (no brackets, no frame). Threat
     // banner still owns this slot when a critical lane fires.
     ThreatBannerV2 {
-        x: (1920px - 1300px) / 2;
+        x: (1920px - 520px) / 2;
         y: 170px;
         clock-text: root.threat-clock-text;
         dist-m: root.threat-dist;
@@ -238,24 +237,12 @@ export component MainWindow inherits Window {
     // banner — so the banner always paints on top (Design Tokens z-stacking:
     // "the ring arcs paint at layer 4, always below the banner").
 
-    // ─── 6. Phase 9 — gateway remote panel (right upper, Stage 2) ───
-    // y=80 starts right below the top status strip. ThreatBanner (y=170)
-    // and TurnCueV2 (y=580) are both declared LATER so they paint over
-    // any panel overlap — critical safety pixels stay on top no matter
-    // how tall the panel grows.
-    GatewayRemotePanel {
-        x: 1920px - 56px - 490px;    // 1374 — inset 56 > 40px feather band
-        y: 170px;
-        width: 490px;
-        height: 400px;
-        link-state: root.gw-link-state;
-        ble-state: root.gw-ble-state;
-        security-mode: root.gw-security-mode;
-        rooms-text: root.gw-rooms-text;
-        devices-text: root.gw-devices-text;
-        scenes-text: root.gw-scenes-text;
-        revision-text: root.gw-revision-text;
-    }
+    // ─── 6. (removed) Smart-home gateway remote panel ───
+    // The "智能家居遥控" panel belongs to HOME mode (smart_home_slint_a7z),
+    // not the riding/bike HUD. Removed from bike mode per user: the right-upper
+    // area stays clear so the border threat ring + turn cue own the view.
+    // gw-* properties/callbacks are kept above so the Rust binding still
+    // compiles (they're just no longer rendered here).
 
     // ─── 7. Phase 9 — alert toast (top centre, above threat banner) ─
     // Sits 90 px from top so it never crashes into ThreatBannerV2

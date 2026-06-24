@@ -27,7 +27,7 @@ slint::include_modules!();
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode};
 use tracing::{info, warn};
 
 /// Path to the MVT mbtiles file on the board (alternative vector backend).
@@ -189,6 +189,9 @@ fn main() -> anyhow::Result<()> {
     // without re-snapshotting the whole UI.
     let mut gw_state = GwState::default();
     let mut ble_state = wifi_provision::BleProvState::Idle;
+    // Latest radar threats, cached so the border glow can be regenerated every
+    // tick (keeps the CRITICAL blink animating between radar frames).
+    let mut last_threats: Vec<data::RadarThreat> = Vec::new();
 
     // Vector mbtiles (single-colour tactical, heading-up rotation).
     let mbtiles = mbtiles_map::MbtilesMap::open(std::path::Path::new(MBTILES_PATH))
@@ -215,6 +218,10 @@ fn main() -> anyhow::Result<()> {
             .as_secs_f64();
         let anim_t = (now - t0) as f32;
         ui.set_anim_t(anim_t);
+
+        // Border threat glow — regenerated every tick (using the most recent
+        // threats) so the CRITICAL blink keeps animating between radar frames.
+        ui.set_glow(border_glow(&last_threats, anim_t));
 
         // Clock — UTC+8
         let secs = now as i64 + 8 * 3600;
@@ -276,11 +283,11 @@ fn main() -> anyhow::Result<()> {
             ui.set_gps_ok(d.gps_ok);
             ui.set_radar_ok(d.radar_ok);
 
-            // OmniThreatRingV2: build the rectangular-border intensity field from
-            // the EXACT threat bearings — each tile is a pre-positioned screen-edge
-            // segment whose brightness is the exponential angular falloff from the
-            // nearest threat (peak on the precise bearing), colour = distance.
-            ui.set_tiles(ModelRc::new(VecModel::from(border_tiles(&d.radar_threats))));
+            // OmniThreatRingV2: cache the latest threats; the border glow image is
+            // rebuilt every tick above (border_glow) from the EXACT bearings —
+            // exponential angular falloff (peak on the precise bearing) + inward
+            // feather, colour = distance.
+            last_threats = d.radar_threats.clone();
 
             // Threat banner: nearest threat under 40 m (CRITICAL). Pass a
             // bearing/clock label instead of a lane number (Components.md
@@ -544,66 +551,45 @@ fn truncate_cjk(s: &str, max_chars: usize) -> String {
 // OmniThreatRingV2 — bearing → sector binding helpers
 // ---------------------------------------------------------------------------
 
-/// Rectangular-border directional warning field — the rendering model for
-/// `OmniThreatRingV2`. The 1920×1080 viewport edge is sampled into `RING_N`
-/// tiles walked clockwise from top-centre; each tile's brightness is the
-/// EXPONENTIAL angular falloff from the nearest threat (peak == the precise
-/// bearing) and its colour comes from that threat's distance. Geometry is fixed;
-/// only dist/bright change per frame.
-const RING_N: usize = 160; // perimeter tiles (~2.25° each) — fine, feathered directional glow
-const RING_T: f32 = 40.0; // border band depth (px) — Slint feathers the gradient to transparent inward
-// Each tile is drawn 2× its slot length (centred), so every perimeter point is
-// covered by exactly two neighbouring tiles. Their alpha-composite blends adjacent
-// brightnesses into a continuous along-edge gradient (no per-tile stair-steps) while
-// keeping uniform coverage (no ripple in the empty baseline frame).
-const RING_OVERLAP: f32 = 2.0;
-const RING_TAU: f32 = 18.0; // exp falloff τ: bright = exp(-Δdeg / τ)
-const FRAME_W: f32 = 1920.0;
-const FRAME_H: f32 = 1080.0;
+/// Continuous rectangular-border directional warning glow — the rendering source
+/// for `OmniThreatRingV2`. Earlier this was a row of discrete edge tiles, which
+/// read as a grid of cells. Instead the WHOLE border is drawn per-frame into a
+/// single RGBA image: for every pixel in the border band we take the EXPONENTIAL
+/// angular falloff from the nearest threat (peak == its precise bearing,
+/// τ=`GLOW_TAU`), an exponential feather inward (τ=`GLOW_PFADE`), and a colour
+/// from that threat's distance. One image, no tiles → a single unified glow.
+const GLOW_W: usize = 1920; // full-res so no upscale (crisp regardless of Image scaler)
+const GLOW_H: usize = 1080;
+const GLOW_BAND: usize = 40; // border band depth (px)
+const GLOW_TAU: f32 = 18.0; // along-perimeter exp falloff τ (deg): bright = exp(-Δdeg/τ)
+const GLOW_PFADE: f32 = 14.0; // perpendicular feather τ (px): fade = exp(-depth/τ)
 
-/// Point on the 1920×1080 perimeter at clockwise distance `d` from top-centre.
-/// Returns (x, y, vertical_edge?). Perimeter P = 2·(W+H) = 6000.
-fn perim_point(d: f32) -> (f32, f32, bool) {
-    let ht = FRAME_W / 2.0; // 960 — perimeter starts at top-centre
-    let s1 = ht; // end of top right-half
-    let s2 = ht + FRAME_H; // end of right edge
-    let s3 = ht + FRAME_H + FRAME_W; // end of bottom edge
-    let s4 = ht + 2.0 * FRAME_H + FRAME_W; // end of left edge
-    let d = d.rem_euclid(2.0 * (FRAME_W + FRAME_H));
-    if d < s1 {
-        (ht + d, 0.0, false) // top edge, right half
-    } else if d < s2 {
-        (FRAME_W, d - s1, true) // right edge
-    } else if d < s3 {
-        (FRAME_W - (d - s2), FRAME_H, false) // bottom edge
-    } else if d < s4 {
-        (0.0, FRAME_H - (d - s3), true) // left edge
+/// Distance band → (r,g,b), matching the Slint theme (primary / warn / danger).
+fn glow_rgb(dist: f32) -> (u8, u8, u8) {
+    if dist < 0.0 {
+        (0x7B, 0xFF, 0x59) // baseline frame — primary green
+    } else if dist < 40.0 {
+        (0xFF, 0x3B, 0x30) // danger red (CRITICAL)
+    } else if dist < 90.0 {
+        (0xFF, 0xB0, 0x20) // warn amber (CLOSING)
     } else {
-        (d - s4, 0.0, false) // top edge, left half
+        (0x7B, 0xFF, 0x59) // primary green (TRACKED)
     }
 }
 
-/// Per-frame border tiles: each perimeter tile's dominant-threat distance
-/// (drives colour) + exponential angular brightness (peak on the exact bearing).
-fn border_tiles(threats: &[data::RadarThreat]) -> Vec<RadarTile> {
-    let p = 2.0 * (FRAME_W + FRAME_H);
-    let seg = p / RING_N as f32;
-    let mut out = Vec::with_capacity(RING_N);
-    for i in 0..RING_N {
-        let d = (i as f32 + 0.5) * seg;
-        let bearing = d / p * 360.0;
-        let (cx, cy, vert) = perim_point(d);
-        let tlen = seg * RING_OVERLAP; // 2× slot → uniform 2-tile coverage, blended edge
-        let (x, y, w, h, edge) = if vert {
-            let right = cx >= FRAME_W - 0.5;
-            let x = if right { FRAME_W - RING_T } else { 0.0 };
-            (x, cy - tlen / 2.0, RING_T, tlen, if right { 1 } else { 3 })
-        } else {
-            let top = cy <= 0.5;
-            let y = if top { 0.0 } else { FRAME_H - RING_T };
-            (cx - tlen / 2.0, y, tlen, RING_T, if top { 0 } else { 2 })
-        };
-        // Dominant threat for this tile = the one with the largest exp falloff.
+/// Build the whole border glow as one RGBA image (non-premultiplied, drawn over
+/// the black scene). Regenerated every UI tick so the CRITICAL blink animates
+/// from `anim_t`. Perimeter walked clockwise from top-centre; P = 2·(W+H).
+fn border_glow(threats: &[data::RadarThreat], anim_t: f32) -> slint::Image {
+    let pn = 2 * (GLOW_W + GLOW_H); // perimeter length in px (= sample count)
+    let p = pn as f32;
+    let blink = if (anim_t / 0.7).rem_euclid(1.0) < 0.5 { 1.0 } else { 0.45 };
+
+    // 1-D pass: per perimeter pixel resolve the dominant threat → (rgb, pre-fade level).
+    // Done once (not per band pixel) so the 2-D fill below is just LUT lookups.
+    let mut line: Vec<(u8, u8, u8, f32)> = Vec::with_capacity(pn);
+    for d in 0..pn {
+        let bearing = d as f32 / p * 360.0;
         let mut bright = 0.0f32;
         let mut dist = -1.0f32;
         for t in threats {
@@ -614,15 +600,68 @@ fn border_tiles(threats: &[data::RadarThreat]) -> Vec<RadarTile> {
             if delta > 180.0 {
                 delta = 360.0 - delta;
             }
-            let b = (-delta / RING_TAU).exp();
+            let b = (-delta / GLOW_TAU).exp();
             if b > bright {
                 bright = b;
                 dist = t.dist_m;
             }
         }
-        out.push(RadarTile { x, y, w, h, dist, bright, edge });
+        let level = if dist < 0.0 {
+            0.05 // faint always-on frame (system alive)
+        } else if dist < 40.0 {
+            bright.max(0.12) * blink // CRITICAL: glow + blink
+        } else {
+            bright.max(0.10) // CLOSING / TRACKED: glow
+        };
+        let (r, g, b) = glow_rgb(dist);
+        line.push((r, g, b, level));
     }
-    out
+
+    // perpendicular feather LUT (alpha multiplier by depth from the outer edge)
+    let mut fade = [0f32; GLOW_BAND];
+    for (depth, f) in fade.iter_mut().enumerate() {
+        *f = (-(depth as f32) / GLOW_PFADE).exp();
+    }
+
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(GLOW_W as u32, GLOW_H as u32);
+    {
+        let px = buf.make_mut_slice(); // zero-initialised → interior stays transparent
+        let (w, h, hw) = (GLOW_W, GLOW_H, GLOW_W / 2);
+        let mut put = |x: usize, y: usize, di: usize, depth: usize| {
+            let (r, g, b, level) = line[di];
+            let a = (level * fade[depth] * 255.0) as u8;
+            if a != 0 {
+                px[y * w + x] = Rgba8Pixel { r, g, b, a };
+            }
+        };
+        // Top edge (full width, incl. both corners): d wraps at top-centre.
+        for x in 0..w {
+            let di = ((x as isize - hw as isize).rem_euclid(pn as isize)) as usize;
+            for y in 0..GLOW_BAND {
+                put(x, y, di, y);
+            }
+        }
+        // Bottom edge (full width): right→left.
+        for x in 0..w {
+            let di = (hw + h + (w - x)) % pn;
+            for y in (h - GLOW_BAND)..h {
+                put(x, y, di, h - 1 - y);
+            }
+        }
+        // Left & right edges (middle rows only — corners already done above).
+        let left0 = hw + h + w;
+        for y in GLOW_BAND..(h - GLOW_BAND) {
+            let dr = (hw + y) % pn; // right edge, top→bottom
+            for x in (w - GLOW_BAND)..w {
+                put(x, y, dr, w - 1 - x);
+            }
+            let dl = (left0 + (h - y)) % pn; // left edge, bottom→top
+            for x in 0..GLOW_BAND {
+                put(x, y, dl, x);
+            }
+        }
+    }
+    slint::Image::from_rgba8(buf)
 }
 
 /// Number of ring sectors (Design Tokens `ring.sectors` = 12 × 30°).

@@ -6,6 +6,11 @@
 
 import { Theme } from "../theme.slint";
 
+// Compact, low-key readout of the single most-critical threat. The PRIMARY
+// omnidirectional warning is the screen-border glow ring (OmniThreatRingV2),
+// which shows ALL threats at their true bearings simultaneously; this banner is
+// just a small supplementary text line for the closest/critical one, kept small
+// and visually weak on purpose so it never competes with the border.
 export component ThreatBannerV2 inherits Rectangle {
     // Raised by OmniThreatRingV2 → threat DIRECTION as a clock label
     // (e.g. "4 O'CLOCK"), replacing the legacy lane number (Components.md).
@@ -14,59 +19,38 @@ export component ThreatBannerV2 inherits Rectangle {
     in property <float> speed-kmh:   64.0;
     in property <float> anim-t:      0.0;
 
-    width: 1300px;
-    height: 156px;
-    background: transparent;
-    // Blink: 700 ms cycle, 50 % luminance oscillation
-    opacity: mod(root.anim-t / 0.7, 1.0) < 0.5 ? 1.0 : 0.55;
+    width: 520px;
+    height: 44px;
+    // Faint pill — thin border, barely-there fill. Gentle, slow blink at low
+    // amplitude so the eye is drawn to the border ring, not here.
+    background: rgba(255, 59, 48, 0.05);
+    border-width: 1px;
+    border-color: rgba(255, 59, 48, 0.45);
+    border-radius: 6px;
+    opacity: mod(root.anim-t / 0.9, 1.0) < 0.5 ? 0.9 : 0.6;
 
-    // Heavy banner border + faint inner fill
-    Rectangle {
-        x: 0; y: 0; width: parent.width; height: parent.height;
-        background: rgba(255, 59, 48, 0.10);
-        border-width: Theme.stroke-banner;
-        border-color: Theme.danger;
-    }
-    // Inner secondary border for the glow-ish double-stroke effect
-    Rectangle {
-        x: 8px; y: 8px;
-        width: parent.width - 16px; height: parent.height - 16px;
-        background: transparent;
-        border-width: Theme.stroke-hair;
-        border-color: Theme.danger;
-        opacity: 0.45;
-    }
-
-    // ─── Warning icon — Unicode ⚠ glyph (no Rectangle rotation needed) ──
-    Text {
-        x: 28px; y: 0;
-        width: 120px; height: parent.height;
-        vertical-alignment: center; horizontal-alignment: center;
-        text: "⚠";
-        font-family: Theme.font; font-size: 84px; font-weight: 700;
-        color: Theme.danger;
-    }
-
-    // ─── Title: "VEHICLE · <clock>" (e.g. "VEHICLE · 4 O'CLOCK") ──
-    Text {
-        x: 160px; y: 24px;
-        text: "VEHICLE · " + root.clock-text;
-        font-family: Theme.font;
-        font-size: Theme.fs-heading-lg;
-        font-weight: 700;
-        letter-spacing: 2px;
-        color: Theme.danger;
-    }
-    // ─── Subtitle: distance · speed · TTC · HOLD LINE ────────────
     property <float>  ttc-raw:  root.dist-m / max(root.speed-kmh * 0.278, 0.1);
     property <string> ttc-text: floor(root.ttc-raw * 10.0) / 10.0 + "S";
-    Text {
-        x: 160px; y: 96px;
-        text: floor(root.dist-m) + "M  ·  " + floor(root.speed-kmh) + " KMH  ·  TTC " + root.ttc-text + "  ·  HOLD LINE";
-        font-family: Theme.font;
-        font-size: 38px;
-        font-weight: 600;
-        letter-spacing: 1.5px;
-        color: Theme.danger;
+
+    HorizontalLayout {
+        x: 14px; y: 0;
+        height: parent.height;
+        alignment: start;
+        spacing: 10px;
+        Text {
+            vertical-alignment: center;
+            text: "⚠";
+            font-family: Theme.font; font-size: 22px; font-weight: 700;
+            color: Theme.danger;
+        }
+        Text {
+            vertical-alignment: center;
+            text: "VEHICLE · " + root.clock-text + "  ·  " + floor(root.dist-m) + "M  ·  TTC " + root.ttc-text;
+            font-family: Theme.font;
+            font-size: 18px;
+            font-weight: 600;
+            letter-spacing: 1px;
+            color: Theme.danger;
+        }
     }
 }
