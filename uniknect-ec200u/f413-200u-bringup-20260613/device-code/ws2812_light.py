@@ -1,6 +1,7 @@
 # -*- coding: UTF-8 -*-
 # A7Z light output controller.
-# HEAD is a GPIO high/low output. LEFT/RIGHT are independent 18-LED WS2812 strips.
+# LEFT = 一条 18 灯 WS2812 (G8): 黄色彗星「流光向外循环」(亮头+渐暗拖尾, 0->17 扫, 循环).
+# HEAD(G7) 现为没接线的废脚(真头灯已移到 PF6, 见 head_light.py); RIGHT 未接.
 
 import time
 import machine
@@ -9,13 +10,8 @@ from machine import Pin
 
 HEAD_PIN_NAMES = ("G7", "PG7")
 LEFT_DATA_PIN_NAMES = ("G8", "PG8")
-# PG9 is USART6_RX -- the EC200U AT-link RX pin on NUCLEO-F413ZH (ZIO D0).
-# Driving it as GPIO output severs every AT response: TCP/GNSS/BLE commands
-# all time out forever (this was the "BLE breaks AT" mystery).
-# The right strip's real data GPIO was never confirmed (ws2812_yellow.py.bak
-# left it empty on purpose); measure the wiring, then fill it in here.
+# PG9 是 USART6_RX(EC200U AT)。当 GPIO 输出会切断 AT 回复 -> 永久禁用。
 RIGHT_DATA_PIN_NAMES = ()
-# EC200U AT UART pins: never allow light output on these.
 FORBIDDEN_PIN_NAMES = ("G9", "PG9", "G14", "PG14")
 
 STRIP_LED_COUNT = 18
@@ -25,11 +21,16 @@ BRIGHTNESS = 48
 BLINK_MS = 500
 WS2812B_TIMING_NS = (400, 850, 800, 450)
 
+# --- 流光参数(可调) ---
+FLOW_ENABLED = True        # True=左条跑黄色彗星流光; False=回退老的转向灯亮灭
+FLOW_TAIL_LEN = 6          # 拖尾像素数(越大尾巴越长越柔)
+FLOW_SWEEP_MS = 1500       # 一个彗星从内扫到外(含拖尾退出)一轮的时间(ms)
+FLOW_REVERSE = False       # 物理装反了就改 True(改成 17->0 方向)
+
 _head_pin = None
-_left_strip = None
+_left_strip = None         # write_frame(colors): 逐像素 (r,g,b) 列表
 _right_strip = None
 _ready = False
-_last_left_on = None
 _last_right_on = None
 _last_head_on = None
 _state = {
@@ -68,52 +69,68 @@ def _dim(value):
     return (value * BRIGHTNESS) // 255
 
 
-def _color(on):
-    if not on:
-        return OFF_RGB
-    red, green, blue = YELLOW_RGB
-    return (_dim(red), _dim(green), _dim(blue))
-
-
-def _to_grb_bytes(on):
-    red, green, blue = _color(on)
-    data = bytearray()
-    for _ in range(STRIP_LED_COUNT):
-        data.append(green)
-        data.append(red)
-        data.append(blue)
-    return data
+def _color_on():
+    r, g, b = YELLOW_RGB
+    return (_dim(r), _dim(g), _dim(b))
 
 
 def _make_strip(pin, label):
+    # 返回 write_frame(colors): colors 是长度 STRIP_LED_COUNT 的 (r,g,b) 列表.
     try:
         import neopixel
         strip = neopixel.NeoPixel(pin, STRIP_LED_COUNT)
 
-        def write(on):
-            color = _color(on)
-            for index in range(STRIP_LED_COUNT):
-                strip[index] = color
+        def write_frame(colors):
+            for i in range(STRIP_LED_COUNT):
+                strip[i] = colors[i]
             strip.write()
 
         _log(label, "driver=neopixel")
-        return write
+        return write_frame
     except Exception:
         pass
 
     if not hasattr(machine, "bitstream"):
         raise RuntimeError("{} no neopixel or machine.bitstream".format(label))
 
-    def write(on):
-        machine.bitstream(pin, 0, WS2812B_TIMING_NS, _to_grb_bytes(on))
+    def write_frame(colors):
+        data = bytearray()
+        for c in colors:
+            data.append(c[1])  # G
+            data.append(c[0])  # R
+            data.append(c[2])  # B
+        machine.bitstream(pin, 0, WS2812B_TIMING_NS, data)
 
     _log(label, "driver=machine.bitstream")
-    return write
+    return write_frame
+
+
+def _fill(on):
+    return [_color_on() if on else OFF_RGB] * STRIP_LED_COUNT
+
+
+def _flow_colors(now):
+    # 黄色彗星: 亮头在 head 位置, 其后 FLOW_TAIL_LEN 个像素渐暗成拖尾, 向外(0->17)扫, 循环.
+    r, g, b = YELLOW_RGB
+    cyc = STRIP_LED_COUNT + FLOW_TAIL_LEN
+    head = (now % FLOW_SWEEP_MS) * cyc / FLOW_SWEEP_MS    # 0..cyc 浮点
+    colors = []
+    for i in range(STRIP_LED_COUNT):
+        idx = (STRIP_LED_COUNT - 1 - i) if FLOW_REVERSE else i
+        d = head - idx
+        if 0.0 <= d < FLOW_TAIL_LEN:
+            f = 1.0 - d / FLOW_TAIL_LEN                   # 头最亮, 尾渐暗
+            colors.append((int(r * BRIGHTNESS * f / 255),
+                           int(g * BRIGHTNESS * f / 255),
+                           int(b * BRIGHTNESS * f / 255)))
+        else:
+            colors.append(OFF_RGB)
+    return colors
 
 
 def init():
     global _head_pin, _left_strip, _right_strip, _ready
-    global _last_left_on, _last_right_on, _last_head_on
+    global _last_right_on, _last_head_on
 
     if _ready:
         return True
@@ -121,8 +138,6 @@ def init():
         _head_pin = _make_pin(HEAD_PIN_NAMES, "head")
         left_pin = _make_pin(LEFT_DATA_PIN_NAMES, "left")
         _left_strip = _make_strip(left_pin, "left")
-        # Right strip is optional until its real data GPIO is confirmed;
-        # head + left must keep working without it.
         try:
             right_pin = _make_pin(RIGHT_DATA_PIN_NAMES, "right")
             _right_strip = _make_strip(right_pin, "right")
@@ -130,11 +145,11 @@ def init():
             _right_strip = None
             _log("right strip disabled:", exc)
         _ready = True
-        _last_left_on = None
         _last_right_on = None
         _last_head_on = None
         off()
-        _log("ready left_count={} right_count={}".format(STRIP_LED_COUNT, STRIP_LED_COUNT))
+        _log("ready left=18 flow={} sweep_ms={} tail={}".format(
+            FLOW_ENABLED, FLOW_SWEEP_MS, FLOW_TAIL_LEN))
         return True
     except Exception as exc:
         _ready = False
@@ -153,17 +168,6 @@ def _write_head(on):
     _last_head_on = on
 
 
-def _write_left(on):
-    global _last_left_on
-    if _left_strip is None:
-        return
-    on = 1 if on else 0
-    if _last_left_on == on:
-        return
-    _left_strip(on)
-    _last_left_on = on
-
-
 def _write_right(on):
     global _last_right_on
     if _right_strip is None:
@@ -171,7 +175,7 @@ def _write_right(on):
     on = 1 if on else 0
     if _last_right_on == on:
         return
-    _right_strip(on)
+    _right_strip(_fill(on))
     _last_right_on = on
 
 
@@ -186,11 +190,7 @@ def apply(cmd):
     _state["left"] = 1 if int(cmd.get("left", 0)) else 0
     _state["right"] = 1 if int(cmd.get("right", 0)) else 0
     _log("apply seq={} head={} left={} right={}".format(
-        _state["seq"],
-        _state["head"],
-        _state["left"],
-        _state["right"],
-    ))
+        _state["seq"], _state["head"], _state["left"], _state["right"]))
     tick()
     return True
 
@@ -202,26 +202,37 @@ def _blink_on(now):
 def tick():
     if not _ready:
         return False
-
     now = _ticks_ms()
-    blink = _blink_on(now)
     _write_head(_state["head"])
-    _write_left(_state["left"] and blink)
+    if FLOW_ENABLED:
+        if _left_strip is not None:
+            _left_strip(_flow_colors(now))             # 左条: 黄色流光, 持续
+    else:
+        # 回退: 老转向灯亮灭
+        blink = _blink_on(now)
+        if _left_strip is not None:
+            _left_strip(_fill(_state["left"] and blink))
+    blink = _blink_on(now)
     _write_right(_state["right"] and blink)
     return True
 
 
 def off():
+    global _last_right_on
     _state["head"] = 0
     _state["left"] = 0
     _state["right"] = 0
     _write_head(0)
-    _write_left(0)
-    _write_right(0)
+    if _left_strip is not None:
+        _left_strip(_fill(0))
+    if _right_strip is not None:
+        _right_strip(_fill(0))
+    _last_right_on = 0
 
 
 def status():
     return {
         "ready": _ready,
+        "flow": FLOW_ENABLED,
         "state": dict(_state),
     }

@@ -265,16 +265,34 @@ async fn handle_event(
             data,
         } => match glove::Frame::parse(&data) {
             Some(frame) => {
-                // 解算 on the A7Z: normalise flex with calibration, then derive
-                // the gesture + wrist-roll steps the glove deliberately leaves to
-                // us (it ships gesture=0, quat=identity).
-                let bend = [
-                    calib.norm(0, frame.bend[0] as i32),
-                    calib.norm(1, frame.bend[1] as i32),
-                    calib.norm(2, frame.bend[2] as i32),
-                    calib.norm(3, frame.bend[3] as i32),
-                    calib.norm(4, frame.bend[4] as i32),
-                ];
+                // 解算 on the A7Z. Two glove generations feed this path:
+                //
+                //  * FLAG_CALIBRATED set — the FCM360 glove already judged each
+                //    finger on-device (calibration + hysteresis) and ships the
+                //    decision as bend[i] = 0 (open / not pressed) or 1000 (bent /
+                //    pressed). We take it as-is (just clamp); no A7Z re-normalise.
+                //  * flag clear — legacy glove ships RAW flex; we normalise here
+                //    with /etc/ar-glove/calib.json as before.
+                //
+                // Either way the glove leaves gesture composition + wrist roll to
+                // us, and always ships RAW IMU (accel/gyro) which we fuse below.
+                let bend = if frame.calibrated() {
+                    [
+                        (frame.bend[0] as i32).clamp(0, 1000),
+                        (frame.bend[1] as i32).clamp(0, 1000),
+                        (frame.bend[2] as i32).clamp(0, 1000),
+                        (frame.bend[3] as i32).clamp(0, 1000),
+                        (frame.bend[4] as i32).clamp(0, 1000),
+                    ]
+                } else {
+                    [
+                        calib.norm(0, frame.bend[0] as i32),
+                        calib.norm(1, frame.bend[1] as i32),
+                        calib.norm(2, frame.bend[2] as i32),
+                        calib.norm(3, frame.bend[3] as i32),
+                        calib.norm(4, frame.bend[4] as i32),
+                    ]
+                };
                 // Gesture-tuning trace (AR_GLOVE_TRACE=1): per-frame normalised
                 // bend + raw flex, so a live pinch/victory can be inspected to see
                 // exactly which finger misses the classify() window. Off by default.

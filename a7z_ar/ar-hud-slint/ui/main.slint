@@ -20,9 +20,8 @@ import { HeadingUpMap }          from "components/heading-up-map.slint";
 import { TurnCueV2 }             from "components/turn-cue.slint";
 import { OmniThreatRingV2 } from "components/omni-threat-ring.slint";
 import { ThreatBannerV2 }        from "components/threat-banner.slint";
-import { GatewayRemotePanel }    from "components/gateway-remote-panel.slint";
-import { AlertToast }            from "components/alert-toast.slint";
-import { AsrOverlay }            from "components/asr-overlay.slint";
+// Smart-home gateway surfaces (GatewayRemotePanel / AlertToast / AsrOverlay)
+// belong to HOME mode and are no longer rendered in the riding/bike HUD.
 
 // Map turn direction code → English street label for the spec's TurnCue.
 // Falls back to the original CJK turn label only when we have no map name.
@@ -130,6 +129,7 @@ export component MainWindow inherits Window {
         duration-text: root.ride-duration;
         heading-deg: root.heading-deg;
         current-location: root.current-location;
+        radar-ok: root.radar-ok;
     }
 
     // Hair separator under the strip
@@ -244,27 +244,11 @@ export component MainWindow inherits Window {
     // gw-* properties/callbacks are kept above so the Rust binding still
     // compiles (they're just no longer rendered here).
 
-    // ─── 7. Phase 9 — alert toast (top centre, above threat banner) ─
-    // Sits 90 px from top so it never crashes into ThreatBannerV2
-    // (which owns y=170+). visible: false until Rust raises an alert.
-    AlertToast {
-        x: (1920px - 1100px) / 2;
-        y: 80px;
-        width: 1100px;
-        height: 64px;
-        active: root.gw-alert-active;
-        severity: root.gw-alert-severity;
-        text: root.gw-alert-text;
-    }
-
-    // ─── 8. Phase 9 — ASR overlay (bottom centre, 14 px above lane bars) ─
-    // Only visible when gw-asr-text is non-empty; otherwise the area
-    // stays clean for the lane-bars rendering pass below.
-    AsrOverlay {
-        x: (1920px - 900px) / 2;
-        y: 950px;
-        width: 900px;
-        height: 44px;
-        text: root.gw-asr-text;
-    }
+    // ─── 7. (removed) Smart-home alert toast + ASR overlay ───
+    // Both AlertToast (gw-alert-*) and AsrOverlay (gw-asr-text) are smart-home
+    // gateway surfaces — they belong to HOME mode, not the riding/bike HUD.
+    // Removed per user: bike mode must not show 家居 (home) warnings. The only
+    // alerts in riding mode are road threats, which the OmniThreatRing border +
+    // ThreatBannerV2 own. gw-* properties/callbacks are kept above so the Rust
+    // binding still compiles (they're just no longer rendered here).
 }

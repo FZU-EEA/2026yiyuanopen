@@ -1,27 +1,24 @@
 # -*- coding: utf-8 -*-
-"""PC-as-bridge: COM89 sensor stream -> frame -> COM88 'ble notify'.
+"""PC-as-bridge: COM89 *judged* frame stream -> COM88 'ble notify' (DUMB FORWARD).
 
-Stands in for the UART2->UART0 jumper wires so the full chain
-(real sensors -> CLI BLE notify -> PC visualizer) runs today.
+The glove-to-A7Z link is ALWAYS Bluetooth (BLE notify, handle 19). This bridge is
+NOT a data wire -- it only stands in, during dev, for the tiny on-glove UART2->UART0
+loopback that lets the QuecPython program reach the chip's CLI BLE radio (QuecPython's
+own BLE API is broken on the FCM360W). The A7Z never sees a wire; it sees pure BLE.
+
+Judgment now lives ON the glove (glove_fw_judged.py): the glove emits ready-made
+"F,<hex>,<bits>" frames (per-finger bend booleans + raw IMU, FLAG_CALIBRATED set).
+This bridge forwards the hex UNCHANGED -- no normalization, no calibration here.
 """
-import binascii
 import os
 import re
-import struct
-import sys
 import time
 
 import serial
 
-sys.modules['ustruct'] = struct
-sys.modules['ubinascii'] = binascii
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                '..', 'glove_fw'))
-import glove_frame as gf  # noqa: E402
-
 HERE = os.path.dirname(os.path.abspath(__file__))
-PAYLOAD = os.path.join(HERE, 'stream_sensors_repl.py')
-HAND = 0
+# on-device judged streamer (prints "F,<80-hex>,<bits>"); injected over the REPL
+PAYLOAD = os.path.join(HERE, '..', 'glove_fw_judged.py')
 NOTIFY_HANDLE = 19
 ADV_CMD = b'ble start_adv 1 0x30 0x30 7\r\n'
 
@@ -125,22 +122,12 @@ def run_session():
 
     conn = -1
     subscribed = False
-    seq = 0
-    cal = [[None, None] for _ in range(5)]   # per-channel [min, max] auto-cal
     line_buf = b''
     cli_buf = b''
-    sensor_n = 0
+    frame_n = 0
     sent_n = 0
+    last_bits = ''
     t_stat = time.time()
-
-    def norm(i, v):
-        c = cal[i]
-        if c[0] is None or v < c[0]:
-            c[0] = v
-        if c[1] is None or v > c[1]:
-            c[1] = v
-        span = max(c[1] - c[0], 200)          # guard until real motion seen
-        return max(0, min(1000, (v - c[0]) * 1000 // span))
 
     while True:
         # ---- CLI events ----
@@ -164,7 +151,7 @@ def run_session():
                     subscribed = True
                     print('[BRIDGE] central subscribed -> forwarding frames')
 
-        # ---- sensor lines ----
+        # ---- judged frame lines: "F,<hex>,<bits>" -> forward hex unchanged ----
         n = repl.in_waiting
         if n:
             line_buf += repl.read(n)
@@ -172,37 +159,23 @@ def run_session():
             idx = line_buf.find(b'\n')
             line = line_buf[:idx].strip()
             line_buf = line_buf[idx + 1:]
-            if not line.startswith(b'D,'):
+            if not line.startswith(b'F,'):
                 continue
-            try:
-                parts = [int(x) for x in line[2:].split(b',')]
-                ax, ay, az, gx, gy, gz = parts[:6]
-                braw = parts[6:11]
-                if len(braw) != 5:
-                    continue
-            except Exception:
+            parts = line.split(b',')
+            if len(parts) < 2 or not parts[1]:
                 continue
-            sensor_n += 1
-            bend = [norm(i, v) for i, v in enumerate(braw)]
-            # gyro raw(+-500dps) -> 0.01 dps units
-            g01 = [int(v * 50000 / 32768) for v in (gx, gy, gz)]
-            g01 = [max(-32768, min(32767, v)) for v in g01]
+            hex_frame = parts[1].strip()
+            last_bits = parts[2].decode('ascii', 'replace') if len(parts) > 2 else ''
+            frame_n += 1
             if conn >= 0 and subscribed:
-                frame = gf.build_input(HAND, seq, gf.GESTURE_NONE,
-                                       gf.FLAG_IMU_OK,
-                                       bend,
-                                       (ax, ay, az), tuple(g01), 0)
                 cli.write(b'ble notify %d %d ' % (conn, NOTIFY_HANDLE)
-                          + frame + b'\r\n')
-                seq = (seq + 1) & 0xFF
+                          + hex_frame + b'\r\n')
                 sent_n += 1
 
         if time.time() - t_stat >= 5.0:
-            spans = ' '.join('b%d[%s..%s]' % (i, c[0], c[1])
-                             for i, c in enumerate(cal))
-            print('[BRIDGE] sensors %.1f/s  notify %.1f/s  conn=%d sub=%d  %s'
-                  % (sensor_n / 5.0, sent_n / 5.0, conn, subscribed, spans))
-            sensor_n = 0
+            print('[BRIDGE] judged %.1f/s  notify %.1f/s  conn=%d sub=%d  bits=%s'
+                  % (frame_n / 5.0, sent_n / 5.0, conn, subscribed, last_bits))
+            frame_n = 0
             sent_n = 0
             t_stat = time.time()
         time.sleep(0.002)

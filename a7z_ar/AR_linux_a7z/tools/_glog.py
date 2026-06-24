@@ -13,7 +13,7 @@ else:
 sftp = c.open_sftp()
 sftp.open("/tmp/_glog.sh", "w").write(
     "sed 's/\\x1b\\[[0-9;]*m//g' /var/log/ar-glove.log "
-    "| grep -iE 'pre-scan|find done|devices=|glove transport|glove L2CAP|helmet transport|scan:' "
+    "| grep -iE 'helmet' "
     "| tail -14\n")
 sftp.close()
 i, o, e = c.exec_command("echo radxa | sudo -S bash /tmp/_glog.sh", get_pty=True, timeout=30)

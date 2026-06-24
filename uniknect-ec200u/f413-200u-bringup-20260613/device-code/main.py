@@ -88,6 +88,9 @@ helmet_ble_boot_after_ms=0
 ws2812_light=None
 ws2812_light_ready=False
 light_last_error_ms=0
+head_light=None
+head_light_ready=False
+head_light_last_error_ms=0
 i2c_fail_counts={'heart':0,'imu':0,'aht':0}
 i2c_last_recover_ms=0
 i2c_unhealthy_until_ms=0
@@ -549,6 +552,41 @@ def init_light_control():
         print("WS2812 light init failed:",e)
 
 
+def init_head_light():
+    global head_light,head_light_ready
+    if not LIGHT_CONTROL_ENABLED:
+        return
+    try:
+        import head_light as _head_light
+        head_light=_head_light
+        head_light_ready=head_light.init()
+        print("Head light ready:",head_light_ready)
+    except Exception as e:
+        head_light=None
+        head_light_ready=False
+        print("Head light init failed:",e)
+
+
+def tick_head_light():
+    global head_light_last_error_ms
+    if (not LIGHT_CONTROL_ENABLED) or (not head_light_ready) or head_light is None:
+        return
+    try:
+        try:
+            head_light.set_ambient(sensor_data.get('ldr', 0))
+        except Exception:
+            pass
+        head_light.tick()
+    except Exception as e:
+        try:
+            now=time.ticks_ms()
+            if time.ticks_diff(now,head_light_last_error_ms)>=5000:
+                head_light_last_error_ms=now
+                print("Head light tick failed:",e)
+        except:
+            pass
+
+
 def maybe_start_helmet_ble_boot():
     global helmet_ble_boot_after_ms
     if not HELMET_BLE_ENABLED:
@@ -593,6 +631,8 @@ def poll_light_commands():
 
 def tick_light_control():
     global light_last_error_ms
+    # PWM 头灯(PC12)独立于 WS2812 灯条/BLE, 先驱动一拍流光.
+    tick_head_light()
     if (not LIGHT_CONTROL_ENABLED) or (not ws2812_light_ready) or ws2812_light is None:
         return
     try:
@@ -626,6 +666,7 @@ def init_sensors():
         lcd_static()
     except Exception as e:
         lcd=None
+    init_head_light()
 
 
 def init_heart_sensor(i2c):

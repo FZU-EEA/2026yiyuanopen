@@ -15,7 +15,7 @@
 //! This matches the Kotlin behaviour where `startScan()` reschedules itself.
 
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bluer::gatt::remote::Characteristic;
 use bluer::{
@@ -51,12 +51,24 @@ pub fn run_socket(tx: Sender<HudData>) {
     use std::io::Read;
     use std::os::unix::net::UnixStream;
     const PATH: &str = "/run/ar-helmet.sock";
+    // No RADAR / RADAR_OK line for this long ⇒ the omni radar link is dead. The
+    // RK3588 producer streams RADAR_OK:1 at ~2 Hz even with zero targets, so 3 s
+    // of radar silence is unambiguous. ar-ble-hub just goes quiet when its radar
+    // L2CAP link drops (it sends no RADAR_OK:0 sentinel), so the consumer MUST
+    // self-detect — otherwise the ring + status strip would show a stale
+    // "online" forever after the radar disconnects.
+    const RADAR_FAIL_TIMEOUT: Duration = Duration::from_secs(3);
     std::thread::spawn(move || loop {
         match UnixStream::connect(PATH) {
             Ok(mut stream) => {
                 info!("HUD source: helmet socket connected {}", PATH);
+                // Wake read() periodically so the radar-liveness timer still runs
+                // when the socket is silent (no helmet, radar dropped).
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
                 let mut state = ParseState::default();
                 let mut buf = [0u8; 256];
+                let mut last_radar = Instant::now();
+                let mut radar_offline = false;
                 loop {
                     match stream.read(&mut buf) {
                         Ok(0) => {
@@ -64,23 +76,53 @@ pub fn run_socket(tx: Sender<HudData>) {
                             break;
                         }
                         Ok(n) => {
+                            // Any RADAR / RADAR_OK traffic ⇒ radar link alive.
+                            if contains_radar(&buf[..n]) {
+                                last_radar = Instant::now();
+                                radar_offline = false;
+                            }
                             if let Some(snap) = state.feed(&buf[..n]) {
                                 if tx.send(snap).is_err() {
                                     return; // UI gone
                                 }
                             }
                         }
+                        // Read timeout → no bytes this window; fall through to the
+                        // radar-liveness check below.
+                        Err(ref e)
+                            if e.kind() == std::io::ErrorKind::WouldBlock
+                                || e.kind() == std::io::ErrorKind::TimedOut => {}
                         Err(e) => {
                             warn!("helmet socket read error: {}", e);
                             break;
                         }
                     }
+                    // Radar liveness: once the stream stops carrying RADAR frames
+                    // (link dropped / producer down), mark the ring + strip offline
+                    // exactly once. Cleared automatically when frames resume above.
+                    if !radar_offline && last_radar.elapsed() > RADAR_FAIL_TIMEOUT {
+                        if tx.send(state.mark_radar_offline()).is_err() {
+                            return; // UI gone
+                        }
+                        radar_offline = true;
+                    }
+                }
+                // Socket gone entirely ⇒ radar is offline too; tell the UI before
+                // we sleep & reconnect so the strip never shows a stale "online".
+                if tx.send(state.mark_radar_offline()).is_err() {
+                    return;
                 }
             }
             Err(e) => warn!("helmet socket connect failed: {} (ar-glove up?)", e),
         }
         std::thread::sleep(RETRY_BACKOFF);
     });
+}
+
+/// True if the byte slice carries an ASCII `RADAR` token (`RADAR:` threat list
+/// or `RADAR_OK:` heartbeat) — used as the radar-liveness signal on the socket.
+fn contains_radar(bytes: &[u8]) -> bool {
+    bytes.windows(5).any(|w| w == b"RADAR")
 }
 
 /// Spawn the BLE worker thread. Returns immediately; the thread loops forever.

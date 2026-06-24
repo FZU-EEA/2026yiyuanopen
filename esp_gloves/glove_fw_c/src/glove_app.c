@@ -222,6 +222,38 @@ static void put_i16(uint8_t *p, int32_t v)
 }
 
 /* ------------------------------------------------------------------ */
+/* on-device finger JUDGMENT (per the A7Z architecture: the glove ships  */
+/* per-finger booleans + RAW IMU; the A7Z only fuses IMU + composes      */
+/* gestures). Calibration captured by the PC tool (calib_{L,R}.json);    */
+/* channel order = ADS AIN0..3 then on-chip AUX ADC. norm raw -> 0..1000 */
+/* (open->0, fist->1000), then a Schmitt trigger with a tolerance band   */
+/* picks the stable boolean, placed into thumb..pinky via finger_map.    */
+/* ------------------------------------------------------------------ */
+#define FLAG_IMU_OK     0x01
+#define FLAG_CALIBRATED 0x02
+#define JUDGE_HI        575     /* enter active above this (normalised 0..1000) */
+#define JUDGE_LO        425     /* leave active below (HI-LO = tolerance band)  */
+#if GLOVE_HAND      /* glove_R (pressure) - calib_R.json */
+static const int32_t s_open[5] = {24, 55, 27, 23, 33};
+static const int32_t s_fist[5] = {8354, 18122, 16415, 16353, 2046};
+static const uint8_t s_slot[5] = {3, 4, 0, 1, 2};   /* map ring,pinky,thumb,index,middle */
+#else               /* glove_L (flex) - calib_L.json */
+static const int32_t s_open[5] = {232, 499, 451, 404, 873};
+static const int32_t s_fist[5] = {1, 59, 38, 37, 123};
+static const uint8_t s_slot[5] = {0, 1, 4, 3, 2};   /* map thumb,index,pinky,ring,middle */
+#endif
+static bool s_active[5];        /* per-channel Schmitt state */
+
+static int32_t judge_norm(int32_t o, int32_t f, int32_t raw)
+{
+    int32_t v;
+    if (f == o)
+        return 0;
+    v = (raw - o) * 1000 / (f - o);
+    return v < 0 ? 0 : (v > 1000 ? 1000 : v);
+}
+
+/* ------------------------------------------------------------------ */
 /* sensors                                                             */
 /* ------------------------------------------------------------------ */
 static int mpu_wr(uint8_t reg, uint8_t val)
@@ -527,7 +559,7 @@ static void send_input_frame(uint8_t seq, const int32_t bend[5],
     p[0] = (uint8_t)((0x1 << 4) | GLOVE_HAND);
     p[1] = seq;
     p[2] = 0;                                       /* gesture: host-side */
-    p[3] = 0x01;                                    /* flags: IMU_OK */
+    p[3] = FLAG_IMU_OK | FLAG_CALIBRATED;           /* bend judged on-device */
     for (i = 0; i < 5; i++)
         put_i16(&p[4 + i * 2], bend[i]);
     put_i16(&p[14], 32767);                         /* quat identity (A7Z fuses) */
@@ -622,7 +654,7 @@ static void glove_task(void *arg)
                 gyr01[i]  = (int16_t)((int32_t)gyr[i] * 50000 / 32768);
             }
         }
-        if (ads_read_conv(&v) == 0)
+        if (ads_read_conv(&v) == 0 && v > -2000)    /* reject ADS noise spikes */
             bend_raw[cur] = v;
         cur = (cur + 1) & 3;
         ads_set_mux(cur);
@@ -635,11 +667,20 @@ static void glove_task(void *arg)
                 bend_raw[4] = mv / 1000;            /* driver returns uV */
             chip_i2c_pinmux_cfg(I2C_SCL_USED_GPIO2, I2C_SDA_USED_GPIO3);
         }
-        /* RAW values on the wire: all normalization/fusion is host-side.
-         * ADS raw (15-bit) >> 4 -> 0..2047; aux ADC already in mV. */
-        for (i = 0; i < 4; i++)
-            bend[i] = bend_raw[i] > 0 ? (bend_raw[i] >> 4) : 0;
-        bend[4] = bend_raw[4];
+        /* on-device judgment: norm each channel (full raw ADS / aux mV -- the
+         * SAME units the PC calib was captured in) -> Schmitt hysteresis ->
+         * per-finger boolean, placed into thumb..pinky order via finger_map.
+         * Only booleans go on the wire; raw IMU is shipped unchanged below. */
+        for (i = 0; i < 5; i++) {
+            int32_t n = judge_norm(s_open[i], s_fist[i], bend_raw[i]);
+            if (s_active[i]) {
+                if (n < JUDGE_LO)
+                    s_active[i] = false;
+            } else if (n > JUDGE_HI) {
+                s_active[i] = true;
+            }
+            bend[s_slot[i]] = s_active[i] ? 1000 : 0;
+        }
 
         /* time floor: never exceed 40 Hz on air even if TX events lie about
          * completion (some stacks ack on ENQUEUE, defeating the credits) */

@@ -85,13 +85,13 @@ def main():
             "systemctl daemon-reload && systemctl restart ar-glove.service")
     stream(c, f"echo {PASS} | sudo -S bash -lc '{drop}'", label="install + AR_HELMET_ADDR drop-in + restart")
 
-    print("\n[*] 等 75s 让双链建立+streaming ...", flush=True)
-    time.sleep(75)
+    print("\n[*] 等 25s 让双链建立+streaming ...", flush=True)
+    time.sleep(25)
 
     cap = ("sed 's/\\x1b\\[[0-9;]*m//g' /var/log/ar-glove.log | "
-           "grep -E 'glove frame stream alive|helmet L2CAP ATT connected|CCCDs found|"
-           "notify\\+poll|helmet POLL-READ|helmet NOTIFY|poll-read empty|"
-           "helmet link|read timeout|DUAL-LINK|EBUSY|Disallowed|Invalid|os error' | tail -80")
+           "grep -E 'glove frame stream alive|helmet L2CAP ATT connected|GATT attr|"
+           "telemetry char located|notify\\+poll|helmet POLL-READ|helmet NOTIFY|poll-read empty|"
+           "helmet link|read timeout|UUID not found|DUAL-LINK|EBUSY|Disallowed|Invalid|os error' | tail -90")
     _i, o, _e = c.exec_command(f"echo {PASS} | sudo -S sh -c \"{cap}\"", get_pty=True, timeout=40)
     text = o.read().decode("utf-8", "replace")
     c.close()

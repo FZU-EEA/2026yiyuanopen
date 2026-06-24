@@ -1,0 +1,32 @@
+{
+  "hand": "L",
+  "open": [
+    232,
+    499,
+    451,
+    404,
+    873
+  ],
+  "fist": [
+    1,
+    59,
+    38,
+    37,
+    123
+  ],
+  "imu_level": null,
+  "map": {
+    "0": "thumb",
+    "1": "index",
+    "4": "middle",
+    "3": "ring",
+    "2": "pinky"
+  },
+  "finger_pressed": {
+    "thumb": 1,
+    "index": 100,
+    "middle": 167,
+    "ring": 33,
+    "pinky": 102
+  }
+}

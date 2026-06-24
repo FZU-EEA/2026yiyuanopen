@@ -7,7 +7,7 @@ console noise corrupts raw-REPL parsing.
 """
 import serial, time, subprocess, sys, os, base64, re
 
-PORT = 'COM40'
+PORT = os.environ.get('F413_PORT', 'COM40')  # USB 重插后口会变(COM40/COM49...): F413_PORT=COMxx 覆盖
 BAUD = 115200
 SKILL_DIR = r'C:\Users\Neko\.claude\skills\quecpython-dev-skill'
 CODE_DIR = sys.argv[1] if len(sys.argv) > 1 else r'E:\2026socchina\200U_in_test\code'

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Reset F413 and capture COM40 runtime log with host timestamps."""
-import serial, time, subprocess, sys
+import serial, time, subprocess, sys, os
 
-PORT = 'COM40'
+PORT = os.environ.get('F413_PORT', 'COM40')  # USB 重插后口会变(COM40/COM49...): F413_PORT=COMxx 覆盖
 BAUD = 115200
 SKILL_DIR = r'C:\Users\Neko\.claude\skills\quecpython-dev-skill'
 DURATION = int(sys.argv[1]) if len(sys.argv) > 1 else 300

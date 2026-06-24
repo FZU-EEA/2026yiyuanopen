@@ -16,6 +16,7 @@ import utime
 
 from usr import glove_frame as gf
 from usr.glove_ble import BleCli
+from usr.glove_sensors import Sensors
 
 # ---------------- configuration ----------------
 HAND = 0                 # 0 = glove_L, 1 = glove_R  (only difference between gloves)
@@ -27,7 +28,9 @@ FW_VER = 1
 state = {
     'rate_hz': RATE_HZ,
     'streaming_paused': False,
-    'flags': gf.FLAG_IMU_OK,   # sensors stubbed: pretend IMU ok, not calibrated
+    # On-device judged (calib + hysteresis) + raw IMU: bend[i] is already the
+    # final 0/1000 decision, so FLAG_CALIBRATED tells the A7Z not to re-normalise.
+    'flags': gf.FLAG_IMU_OK | gf.FLAG_CALIBRATED,
 }
 
 
@@ -87,6 +90,9 @@ def main():
         utime.sleep(3)
     print('[main] advertising as %s' % DEV_NAME)
 
+    # Real sensors + on-device finger judgment (calib + hysteresis).
+    sensors = Sensors()
+
     seq = 0
     tick = 0
     boot_ms = utime.ticks_ms()
@@ -102,9 +108,9 @@ def main():
             ble.start()
 
         if ble.subscribed and not state['streaming_paused']:
-            bend, acc, gyr, aux = read_sensors_stub(tick)
+            bend, acc, gyr = sensors.read_judged()
             frame = gf.build_input(HAND, seq, gf.GESTURE_NONE, state['flags'],
-                                   bend, acc, gyr, aux)
+                                   bend, acc, gyr, 0)
             if ble.notify(frame):
                 seq = (seq + 1) & 0xFF
                 sent += 1

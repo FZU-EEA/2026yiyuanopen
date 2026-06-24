@@ -296,7 +296,10 @@ fn main() -> anyhow::Result<()> {
                 .radar_threats
                 .iter()
                 .filter(|t| t.dist_m < 40.0 && t.dist_m >= 0.0)
-                .min_by(|a, b| a.dist_m.partial_cmp(&b.dist_m).unwrap());
+                .min_by(|a, b| a.dist_m.partial_cmp(&b.dist_m).unwrap())
+                // Radar offline ⇒ suppress the banner so a stale frame can't show
+                // a phantom threat (the ring already dims to 0.3 via radar-ok).
+                .filter(|_| d.radar_ok);
             if let Some(t) = critical {
                 ui.set_threat_active(true);
                 ui.set_threat_clock_text(SharedString::from(clock_label(t.bearing_deg)));

@@ -1,0 +1,132 @@
+[   0.30] [0;37m1970-01-01 00:00:00 [DEBUG]  [ql_dev.c  ]	[ql_module_hardware_init():22][6448]	Now restart the module...[0m
+[   4.99] [0;37m1970-01-01 00:00:05 [DEBUG]  [ql_dev.c  ]	[ql_module_hardware_init():31][6448]	Restart module done.
+[   4.99] [0m
+[   4.99] uart_obj->uart_id = 6, irqn = 5
+[   5.39] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_client.c]	[at_client_para_init():1013][6416]	name=at_clnt0[0m
+[   5.39] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_client.c]	[at_client_para_init():1055][6416]	at_client_para_init done.[0m
+[   5.39] [0;34m1970-01-01 00:00:05 [INFO ]  [at_client.c]	[at_client_init():1100][6416]	AT client(V1.3.1) initialize success.[0m
+[   5.39] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6144]		sendline: AT.[0m
+[   5.45] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2144]		recvline: ..[0m
+[   5.45] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2144]		recvline: OK..[0m
+[   5.45] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6144]		sendline: ATE0.[0m
+[   5.45] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   5.45] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[   5.53] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6144]		sendline: AT&W.[0m
+[   5.53] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   5.53] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[   5.53] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6144]		sendline: ATI.[0m
+[   5.53] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   5.58] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: Quectel..[0m
+[   5.58] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: EC200U..[0m
+[   5.58] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: Revision: EC200UCNAAR03A15M08..[0m
+[   5.58] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   5.58] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[   5.64] [0;34m1970-01-01 00:00:05 [INFO ]  [ql_module_compat.c]	[ql_set_module_model():72][6144]	model = EC200U[0m
+[   5.64] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6136]		sendline: AT+CPIN?.[0m
+[   5.64] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   5.64] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +CPIN: READY..[0m
+[   5.64] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   5.70] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[   5.70] [0;34m1970-01-01 00:00:05 [INFO ]  [ql_net.c  ]	[ql_net_query_sim_state():100][6136]	SIM card detected successfully[0m
+[   5.70] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6024]		sendline: AT+QCFG="nwscanmode",0.[0m
+[   5.70] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   5.70] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[   5.77] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6024]		sendline: AT+CREG?.[0m
+[   5.77] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   5.77] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +CREG: 0,0..[0m
+[   5.77] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   5.77] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[   6.08] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6024]		sendline: AT+CEREG?.[0m
+[   6.08] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   6.08] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +CEREG: 0,0..[0m
+[   6.08] [0;37m1970-01-01 00:00:05 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   6.08] [0;37m1970-01-01 00:00:06 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[   7.89] [0;37m1970-01-01 00:00:08 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6024]		sendline: AT+CREG?.[0m
+[   7.89] [0;37m1970-01-01 00:00:08 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   7.89] [0;37m1970-01-01 00:00:08 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +CREG: 0,0..[0m
+[   7.89] [0;37m1970-01-01 00:00:08 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   7.95] [0;37m1970-01-01 00:00:08 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[   7.95] [0;37m1970-01-01 00:00:08 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6024]		sendline: AT+CEREG?.[0m
+[   7.95] [0;37m1970-01-01 00:00:08 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   7.95] [0;37m1970-01-01 00:00:08 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +CEREG: 0,0..[0m
+[   7.95] [0;37m1970-01-01 00:00:08 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[   8.26] [0;37m1970-01-01 00:00:08 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[  10.01] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6024]		sendline: AT+CREG?.[0m
+[  10.01] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  10.01] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +CREG: 0,1..[0m
+[  10.01] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  10.07] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[  10.07] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6024]		sendline: AT+CEREG?.[0m
+[  10.07] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  10.07] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +CEREG: 0,1..[0m
+[  10.07] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  10.13] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[  10.13] [0;34m1970-01-01 00:00:10 [INFO ]  [ql_net.c  ]	[ql_net_query_register_status():214][6024]	Network registration successful[0m
+[  10.13] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6024]		sendline: AT+QIACT?.[0m
+[  10.13] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  10.13] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[  10.44] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6024]		sendline: AT+QIACT=1.[0m
+[  10.84] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  10.84] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[  10.84] [0;37m1970-01-01 00:00:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6024]		sendline: AT+QIACT?.[0m
+[  10.84] [0;37m1970-01-01 00:00:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  10.91] [0;37m1970-01-01 00:00:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +QIACT: 1,1,3,"10.109.178.66","2409:8D34:13C:BCB9::1"..[0m
+[  10.91] [0;37m1970-01-01 00:00:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  10.91] [0;37m1970-01-01 00:00:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[  10.91] [0;34m1970-01-01 00:00:11 [INFO ]  [ql_net.c  ]	[ql_net_query_actice_state():245][6024]	device IP address: 10.109.178.66[0m
+[  10.91] [0;37m1970-01-01 00:00:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6024]		sendline: AT+QNTP=1,"pool.ntp.org".[0m
+[  11.21] [0;37m1970-01-01 00:00:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  11.21] [0;37m1970-01-01 00:00:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[  13.00] [0;37m1970-01-01 00:00:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][6024]		sendline: AT+QENG="servingcell".[0m
+[  13.00] [0;37m1970-01-01 00:00:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  13.00] [0;37m1970-01-01 00:00:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +QENG: "servingcell","NOCONN","LTE","TDD",460,00,68AF403,140,38400,39,5,5,59C4,-122,-12,-91,49,1[0m
+[  13.00] [0;37m1970-01-01 00:00:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  13.31] [0;37m1970-01-01 00:00:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  13.31] [0;37m1970-01-01 00:00:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[  13.31] network strength = -122, quality = 49
+[  17.37] [0;37m1970-01-01 00:00:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  17.37] [0;37m1970-01-01 00:00:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +QNTP: 0,"2026/06/21,14:13:24+32"..[0m
+[  22.66] MAX30102 ready
+[  24.50] [HEAD] hardware PWM on F6 TIM10_CH1 freq 1000
+[  24.50] [HEAD] ready pin=F6 hw=True wave rise=300 fall=2000 duty=0..100%
+[  24.50] Head light ready: True
+[  24.50] Helmet BLE/light boot delayed 30000 ms
+[  24.50] [0;37m2026-06-21 22:13:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][1776]		sendline: AT+QGPS=1.[0m
+[  24.50] [0;37m2026-06-21 22:13:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  24.50] [0;37m2026-06-21 22:13:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[  24.56] [0;37m2026-06-21 22:13:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][1536]		sendline: AT+QGPSLOC=2.[0m
+[  24.56] [0;37m2026-06-21 22:13:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  24.56] [0;37m2026-06-21 22:13:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +CME ERROR: 516..[0m
+[  24.56] [0;33m2026-06-21 22:13:31 [WARN ]  [at_client.c]	[at_obj_exec_cmd():417][1536]	execute command (AT+QGPSLOC=2) failed![0m
+[  24.88] [0;31m2026-06-21 22:13:31 [ERR  ]  [mp_gnss.c ]	[quectel_gnss_get_location():82][1536]	GNSS get location failed, error code: 516[0m
+[  25.50] Audio thread started
+[  25.76] Audio autostart: thread
+[  25.76] Button init: C13 idle_level=0 pull=DOWN active=None
+[  25.76] Audio initialized
+[  25.76] Audio init: True
+[  25.76] [0;37m2026-06-21 22:13:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][13176]		sendline: ATI.[0m
+[  25.76] [0;37m2026-06-21 22:13:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  25.76] [0;37m2026-06-21 22:13:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: Quectel..[0m
+[  25.81] [0;37m2026-06-21 22:13:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: EC200U..[0m
+[  25.81] [0;37m2026-06-21 22:13:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: Revision: EC200UCNAAR03A15M08..[0m
+[  25.81] [0;37m2026-06-21 22:13:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  25.81] [0;37m2026-06-21 22:13:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[  25.81] [0;34m2026-06-21 22:13:32 [INFO ]  [ql_module_compat.c]	[ql_set_module_model():72][13176]	model = EC200U[0m
+[  25.81] Network initialized
+[  25.88] [0;37m2026-06-21 22:13:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][13176]		sendline: AT+CREG?.[0m
+[  25.88] [0;37m2026-06-21 22:13:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  25.88] [0;37m2026-06-21 22:13:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +CREG: 0,1..[0m
+[  25.88] [0;37m2026-06-21 22:13:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  25.88] [0;37m2026-06-21 22:13:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[  25.94] [0;37m2026-06-21 22:13:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][13176]		sendline: AT+CEREG?.[0m
+[  25.94] [0;37m2026-06-21 22:13:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  25.94] [0;37m2026-06-21 22:13:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +CEREG: 0,1..[0m
+[  25.94] [0;37m2026-06-21 22:13:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  25.94] [0;37m2026-06-21 22:13:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: OK..[0m
+[  25.94] Network prewarm: ok
+[  26.25] Ready. Press C13 once to record 5s and upload.
+[  34.89] [0;37m2026-06-21 22:13:42 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][1536]		sendline: AT+QGPSLOC=2.[0m
+[  34.89] [0;37m2026-06-21 22:13:42 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: ..[0m
+[  34.89] [0;37m2026-06-21 22:13:42 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2112]		recvline: +CME ERROR: 516..[0m
+[  34.89] [0;33m2026-06-21 22:13:42 [WARN ]  [at_client.c]	[at_obj_exec_cmd():417][1536]	execute command (AT+QGPSLOC=2) failed![0m
+[  35.20] [0;31m2026-06-21 22:13:42 [ERR  ]  [mp_gnss.c ]	[quectel_gnss_get_location():82][1536]	GNSS get location failed, error code: 516[0m

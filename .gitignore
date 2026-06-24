@@ -36,6 +36,13 @@ a7z_ar/_archive/_bsp/kernel-archive/
 # scripts only and MUST stay out of git.
 **/.ar_token
 
+# Nested Android project — it has its OWN .git (~1.9GB incl. build/.git/.gradle).
+# Versioned/pushed from its own repo, NOT bundled into 2026socgit.
+a7z_ar/optic-android-app/
+
+# Large machine-generated debug dumps (regenerable)
+a7z_ar/AR_linux_a7z/tools/*.out.txt
+
 # Editor / OS noise
 .vscode/
 .idea/

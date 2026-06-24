@@ -1,0 +1,25 @@
+2026-05-23T15:18:52.132222Z  INFO ar_hud::ble: BLE: scanning for XR_HUD_ESP32 (timeout 30s)
+2026-05-23T15:19:07.050104Z  INFO ar_hud: AR HUD starting
+Using FemtoVG OpenGL renderer
+Rendering at 1920x1080
+2026-05-23T15:19:07.264521Z  INFO ar_hud: HUD source: BLE (XR_HUD_ESP32 over BlueZ)
+2026-05-23T15:19:07.310701Z  INFO ar_hud::ble: BLE: using adapter hci0 (9C:04:B6:84:1E:44)
+2026-05-23T15:19:07.312108Z  INFO ar_hud::ble: BLE: scanning for XR_HUD_ESP32 (timeout 30s)
+2026-05-23T15:19:37.732759Z  WARN ar_hud::ble: BLE: error in session: the target object was either not present or removed: scan timeout, no XR_HUD_ESP32; retrying after 3s
+2026-05-23T15:19:40.795696Z  INFO ar_hud::ble: BLE: using adapter hci0 (9C:04:B6:84:1E:44)
+2026-05-23T15:19:40.798338Z  INFO ar_hud::ble: BLE: scanning for XR_HUD_ESP32 (timeout 30s)
+2026-05-23T15:20:10.816219Z  WARN ar_hud::ble: BLE: error in session: the target object was either not present or removed: scan timeout, no XR_HUD_ESP32; retrying after 3s
+2026-05-23T15:20:13.842219Z  INFO ar_hud::ble: BLE: using adapter hci0 (9C:04:B6:84:1E:44)
+2026-05-23T15:20:13.842927Z  INFO ar_hud::ble: BLE: scanning for XR_HUD_ESP32 (timeout 30s)
+2026-05-23T15:20:43.859423Z  WARN ar_hud::ble: BLE: error in session: the target object was either not present or removed: scan timeout, no XR_HUD_ESP32; retrying after 3s
+2026-05-23T15:20:46.890970Z  INFO ar_hud::ble: BLE: using adapter hci0 (9C:04:B6:84:1E:44)
+2026-05-23T15:20:46.892352Z  INFO ar_hud::ble: BLE: scanning for XR_HUD_ESP32 (timeout 30s)
+2026-05-23T15:21:16.910616Z  WARN ar_hud::ble: BLE: error in session: the target object was either not present or removed: scan timeout, no XR_HUD_ESP32; retrying after 3s
+2026-05-23T15:21:19.934802Z  INFO ar_hud::ble: BLE: using adapter hci0 (9C:04:B6:84:1E:44)
+2026-05-23T15:21:19.935551Z  INFO ar_hud::ble: BLE: scanning for XR_HUD_ESP32 (timeout 30s)
+2026-05-23T15:21:49.950412Z  WARN ar_hud::ble: BLE: error in session: the target object was either not present or removed: scan timeout, no XR_HUD_ESP32; retrying after 3s
+2026-05-23T15:21:52.978678Z  INFO ar_hud::ble: BLE: using adapter hci0 (9C:04:B6:84:1E:44)
+2026-05-23T15:21:52.980071Z  INFO ar_hud::ble: BLE: scanning for XR_HUD_ESP32 (timeout 30s)
+2026-05-23T15:22:22.998546Z  WARN ar_hud::ble: BLE: error in session: the target object was either not present or removed: scan timeout, no XR_HUD_ESP32; retrying after 3s
+2026-05-23T15:22:26.023353Z  INFO ar_hud::ble: BLE: using adapter hci0 (9C:04:B6:84:1E:44)
+2026-05-23T15:22:26.024345Z  INFO ar_hud::ble: BLE: scanning for XR_HUD_ESP32 (timeout 30s)
