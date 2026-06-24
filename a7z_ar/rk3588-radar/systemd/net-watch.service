@@ -1,0 +1,9 @@
+[Unit]
+Description=Auto uplink selector (wired > wifi > 4G, internet-aware)
+After=network.target lidar-4g.service
+[Service]
+ExecStart=/bin/bash /home/cat/net-watch.sh
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

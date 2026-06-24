@@ -1,0 +1,18 @@
+[Unit]
+Description=ar_radar BLE smoke peripheral (omni radar)
+After=bluetooth.service
+Wants=bluetooth.service
+
+[Service]
+# Make the controller connectable AND advertise fast (60ms) — the A7Z AIC8800
+# raw-L2CAP connect-scan can't catch the BlueZ default ~1.28s advert in crowded
+# RF (LE Create Connection times out 0x02). debugfs resets on reboot, so re-apply
+# on every (re)start. '-' = ignore failures so ExecStart still runs.
+ExecStartPre=-/usr/bin/btmgmt -i hci0 connectable on
+ExecStartPre=-/bin/sh -c 'echo 96 > /sys/kernel/debug/bluetooth/hci0/adv_min_interval; echo 96 > /sys/kernel/debug/bluetooth/hci0/adv_max_interval'
+ExecStart=/usr/bin/python3 /home/cat/ble_test/ar_radar_ble_min.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

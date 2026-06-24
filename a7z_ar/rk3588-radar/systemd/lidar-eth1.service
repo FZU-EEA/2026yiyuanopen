@@ -1,0 +1,9 @@
+[Unit]
+Description=Bring up eth1 for direct LiDAR (VLP-16 6699)
+After=network.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /home/cat/lidar-eth1-up.sh
+[Install]
+WantedBy=multi-user.target

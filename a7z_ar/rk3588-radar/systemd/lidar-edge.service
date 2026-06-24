@@ -1,0 +1,12 @@
+[Unit]
+Description=LiDAR edge detection + upload + recording (live)
+After=lidar-eth1.service network-online.target
+Wants=lidar-eth1.service
+[Service]
+User=cat
+WorkingDirectory=/home/cat
+ExecStart=/usr/bin/python3 -u /home/cat/edge_sender.py 114.66.31.212 live
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
