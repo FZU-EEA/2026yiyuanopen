@@ -361,19 +361,32 @@ fn connect_and_pump_radar(
     }
     let mut buf = [0u8; 256];
     let mut frames: u64 = 0;
+    // The 3588's BLE notify stream has periodic >4 s gaps (RKNN inference hitches /
+    // heartbeat jitter) while the link is still alive, so a single 4 s read timeout is
+    // a false "dead link" that made the ring flap every ~37 s. Only tear down after
+    // several consecutive timeouts (~20 s of true silence); reset on any byte.
+    let mut idle = 0u32;
+    const RADAR_IDLE_DEAD: u32 = 5; // 5 × 4 s ≈ 20 s sustained silence = really dead
     loop {
-        // Notify-only drain. Per spec §5 RADAR_OK heartbeats at >=2 Hz, so a multi-
-        // second silence means a dead link (mirrors the glove's timeout-as-dead on
-        // this AIC8800 driver, where POLLHUP is not always raised).
+        // Notify-only drain. Per spec §5 RADAR_OK heartbeats at >=2 Hz; *sustained*
+        // silence (not a single hitch) means a dead link (mirrors the glove's
+        // timeout-as-dead on this AIC8800 driver, where POLLHUP is not always raised).
         let n = match att_read(fd, &mut buf, 4000) {
             Ok(0) => {
                 warn!("radar link closed (EOF)");
                 return Ok(());
             }
-            Ok(n) => n,
+            Ok(n) => {
+                idle = 0;
+                n
+            }
             Err(e) if is_timeout(&e) => {
-                warn!("radar read timeout — assuming link dead");
-                return Ok(());
+                idle += 1;
+                if idle >= RADAR_IDLE_DEAD {
+                    warn!(idle_s = idle * 4, "radar silent too long — assuming link dead");
+                    return Ok(());
+                }
+                continue;
             }
             Err(e) => return Err(e),
         };
