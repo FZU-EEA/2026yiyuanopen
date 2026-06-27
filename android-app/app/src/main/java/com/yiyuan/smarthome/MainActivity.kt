@@ -76,7 +76,9 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
                     icon = { Icon(Icons.Default.Sensors, null) }, label = { Text("传感器") })
                 NavigationBarItem(tab == 2, {
                     tab = 2
-                    if (!radarPermGranted) permLauncher.launch(blePerms()) else vm.startRadar()
+                    if (!ui.demoMode) {                       // 演示用假数据,不必申请蓝牙/定位
+                        if (!radarPermGranted) permLauncher.launch(blePerms()) else vm.startRadar()
+                    }
                 }, icon = { Icon(Icons.Default.Radar, null) }, label = { Text("雷达") })
             }
         }
