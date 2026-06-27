@@ -1,5 +1,9 @@
 # EC800M 语音对话系统
 
+> ⚠️ **暂时遗弃（2026-06-25）** — 这条"小菲音色"自建后端线（FireRedASR + GPT-5.4 + Bert-VITS2 小菲音色 + 手写 usocket HTTPS）暂停维护。
+> 当前在用的是接开源小智服务端的那条线，见 [`../code/xz/README.md`](../code/xz/README.md)（SenseVoice ASR / DeepSeek / EdgeTTS / WSS）。
+> 本目录代码、固件、服务端配置原样保留，需要回滚或参考手写 HTTPS / 情感多音色方案时再启用。
+
 基于 Quectel EC800M-CNLE + RTX 5090 服务器的自建语音对话系统，小智风格，**猫娘喵 prompt + 情感多音色 + 网络搜索**。
 
 ## 架构
