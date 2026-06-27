@@ -2,7 +2,7 @@
 
 第三方设备通过服务器读取 EC200U 头盔上传的信息。
 
-- **基址**：`http://<host>:5000` 或 `https://<host>:5000`（自签名证书，curl 用 `-k`）
+- **基址**：`https://<host>:5000`（自签名证书，curl 用 `-k`；服务仅监听 HTTPS，纯 HTTP 不可用）
 - **单端点**：`GET /api/v1`，用查询参数 `type` 选数据
 - **只读**、**完全开放（无鉴权）**、**单设备**（返回最近上报的那台）
 - **CORS**：`Access-Control-Allow-Origin: *`（浏览器/App 可直接跨域调）
@@ -73,3 +73,4 @@ curl -k "https://<host>:5000/api/v1?type=recordings"
 ## 备注
 - 当前**无鉴权**，公网任何人可读。若要加密钥：服务器 `upload_server.py` 的 `_api_guard()` 单点加 `X-API-Key`/`?key=` 校验即可。
 - **单设备**：将来多头盔需上行帧加 `device_id`，再扩展为 `?device_id=` 或升 `/api/v2`。
+- **HTTPS**：自签名证书与私钥位于服务器 `uniknect_upload/certs/`（`upload_server.crt` + `upload_server.key`）；缺任一文件时 `start_upload_server_prod.sh` 会回退到纯 HTTP。证书为 IP 自签，浏览器/客户端需忽略证书校验或导入信任。
