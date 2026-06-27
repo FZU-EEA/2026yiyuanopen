@@ -62,12 +62,15 @@ jobs:
           disable-animations: true
           script: |
             adb install -r apk/*.apk
-            adb shell am start -n com.yiyuan.smarthome/.MainActivity
+            adb shell am start -n com.yiyuan.smarthome/.MainActivity --ez demo true
             sleep 14
             adb exec-out screencap -p > devices.png
             adb shell input tap 540 2180 || true
-            sleep 4
+            sleep 3
             adb exec-out screencap -p > sensors.png
+            adb shell input tap 900 2180 || true
+            sleep 3
+            adb exec-out screencap -p > radar.png
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots

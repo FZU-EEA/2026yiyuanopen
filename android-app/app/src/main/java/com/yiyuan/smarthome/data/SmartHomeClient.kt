@@ -10,6 +10,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -31,6 +34,7 @@ sealed interface WsEvent {
     data class FamilyUpdate(val family: List<FamilyMember>) : WsEvent
     data class Ec200uUpdate(val hasData: Boolean, val latest: Ec200uMetrics?) : WsEvent
     data class AsrUpdate(val text: String) : WsEvent
+    data class RadarUpdate(val connected: Boolean, val targets: List<RadarTarget>) : WsEvent
     object Connected : WsEvent
     data class Disconnected(val reason: String) : WsEvent
 }
@@ -139,6 +143,19 @@ class SmartHomeClient(
                     runCatching { json.decodeFromJsonElement(Ec200uMetrics.serializer(), el) }.getOrNull()
                 })
             "asr_update" -> WsEvent.AsrUpdate(obj["text"]?.jsonPrimitive?.contentOrNull ?: "")
+            "radar_update" -> {
+                val arr = obj["targets"]?.jsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                val targets = arr.map { el ->
+                    val o = el.jsonObject
+                    RadarTarget(
+                        rangeM = o["range"]?.jsonPrimitive?.floatOrNull ?: 0f,
+                        angleDeg = o["angle"]?.jsonPrimitive?.floatOrNull ?: 0f,
+                        velocity = o["velocity"]?.jsonPrimitive?.floatOrNull ?: 0f,
+                        id = o["id"]?.jsonPrimitive?.intOrNull ?: 0,
+                    )
+                }
+                WsEvent.RadarUpdate(obj["connected"]?.jsonPrimitive?.booleanOrNull ?: true, targets)
+            }
             else -> null
         }
     }.getOrNull()

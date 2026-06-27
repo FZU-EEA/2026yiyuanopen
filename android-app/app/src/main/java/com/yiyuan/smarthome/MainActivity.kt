@@ -26,7 +26,8 @@ import com.yiyuan.smarthome.ui.SensorScreen
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme(colorScheme = darkColorScheme()) { AppRoot() } }
+        val startDemo = intent.getBooleanExtra("demo", false)  // CI 预览:--ez demo true
+        setContent { MaterialTheme(colorScheme = darkColorScheme()) { AppRoot(startDemo = startDemo) } }
     }
 }
 
@@ -38,8 +39,9 @@ private fun blePerms(): Array<String> =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppRoot(vm: AppViewModel = viewModel()) {
+fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { if (startDemo && !ui.demoMode) vm.toggleDemo() }
     var tab by remember { mutableStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     var radarPermGranted by remember { mutableStateOf(false) }
@@ -56,7 +58,10 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             TopAppBar(
                 title = { Text(listOf("设备控制", "传感器 EC200U", "雷达")[tab]) },
                 actions = {
-                    StatusDot(ui.connected)
+                    StatusDot(ui.connected || ui.demoMode)
+                    TextButton(onClick = { vm.toggleDemo() }) {
+                        Text(if (ui.demoMode) "实时" else "演示")
+                    }
                     IconButton(onClick = { showSettings = true }) {
                         Icon(Icons.Default.Settings, "设置")
                     }
