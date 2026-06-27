@@ -1,0 +1,145 @@
+package com.yiyuan.smarthome.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import java.util.concurrent.TimeUnit
+
+/** WebSocket 推来的实时事件(后端 /api/ws,帧用 "kind",EC200U 用 "type")。 */
+sealed interface WsEvent {
+    data class Hello(val snapshot: Snapshot) : WsEvent
+    data class DeviceUpdate(val device: DeviceState, val roomId: String) : WsEvent
+    data class SceneActivated(val sceneId: String) : WsEvent
+    data class TelemetryUpdate(val telemetry: Telemetry) : WsEvent
+    data class SecurityModeChanged(val mode: String) : WsEvent
+    data class FamilyUpdate(val family: List<FamilyMember>) : WsEvent
+    data class Ec200uUpdate(val hasData: Boolean, val latest: Ec200uMetrics?) : WsEvent
+    data class AsrUpdate(val text: String) : WsEvent
+    object Connected : WsEvent
+    data class Disconnected(val reason: String) : WsEvent
+}
+
+/**
+ * 连 RK3568 后端。host 形如 "192.168.3.199",port 部署是 8765(代码默认 8000)。
+ * token 对应后端 AR_TOKEN,远程访问需要;同局域网直连一般留空即可。
+ */
+class SmartHomeClient(
+    @Volatile var host: String = "192.168.3.199",
+    @Volatile var port: Int = 8765,
+    @Volatile var token: String = "",
+) {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)   // WS 长连接不超时
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+
+    private fun base() = "http://$host:$port"
+    private val jsonMedia = "application/json".toMediaType()
+
+    private fun Request.Builder.auth(): Request.Builder =
+        if (token.isNotBlank()) header("Authorization", "Bearer $token") else this
+
+    // ---------------- 控制(REST) ----------------
+
+    suspend fun toggleDevice(deviceId: String) = post("/api/devices/$deviceId/toggle")
+
+    suspend fun setDeviceValue(deviceId: String, value: Double, turnOnIfNeeded: Boolean = true) =
+        put("/api/devices/$deviceId/value",
+            """{"value":$value,"turn_on_if_needed":$turnOnIfNeeded}""")
+
+    suspend fun activateScene(sceneId: String) = post("/api/scenes/$sceneId/activate")
+
+    suspend fun setSecurityMode(mode: String) =
+        put("/api/security/mode", """{"mode":"$mode"}""")
+
+    suspend fun setFamilyPresence(memberId: String, present: Boolean) =
+        put("/api/family/$memberId/presence", """{"present":$present}""")
+
+    suspend fun fetchSnapshot(): Snapshot? = get("/api/state")?.let {
+        runCatching { json.decodeFromString<Snapshot>(it) }.getOrNull()
+    }
+
+    private suspend fun get(path: String): String? = exec(
+        Request.Builder().url(base() + path).get().auth().build())
+
+    private suspend fun post(path: String): String? = exec(
+        Request.Builder().url(base() + path).post(ByteArray(0).toRequestBody()).auth().build())
+
+    private suspend fun put(path: String, body: String): String? = exec(
+        Request.Builder().url(base() + path).put(body.toRequestBody(jsonMedia)).auth().build())
+
+    private suspend fun exec(req: Request): String? = withContext(Dispatchers.IO) {
+        runCatching { http.newCall(req).execute().use { it.body?.string() } }.getOrNull()
+    }
+
+    // ---------------- 实时(WebSocket) ----------------
+
+    /** 连 /api/ws,返回事件流。断线后由上层(ViewModel)负责重连。 */
+    fun connect(): Flow<WsEvent> = callbackFlow {
+        val url = buildString {
+            append("http://$host:$port/api/ws")
+            if (token.isNotBlank()) append("?token=$token")
+        }
+        val listener = object : WebSocketListener() {
+            override fun onOpen(ws: WebSocket, response: Response) {
+                trySend(WsEvent.Connected)
+            }
+            override fun onMessage(ws: WebSocket, text: String) {
+                parse(text)?.let { trySend(it) }
+            }
+            override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                trySend(WsEvent.Disconnected("closed $code"))
+                close()
+            }
+            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                trySend(WsEvent.Disconnected(t.message ?: "failure"))
+                close()
+            }
+        }
+        val ws = http.newWebSocket(Request.Builder().url(url).build(), listener)
+        awaitClose { ws.cancel() }
+    }
+
+    private fun parse(text: String): WsEvent? = runCatching {
+        val obj = json.parseToJsonElement(text).jsonObject
+        when (obj["kind"]?.jsonPrimitive?.contentOrNull
+            ?: obj["type"]?.jsonPrimitive?.contentOrNull) {
+            "hello" -> WsEvent.Hello(json.decodeFromJsonElement(Snapshot.serializer(), obj["snapshot"]!!))
+            "device_update" -> WsEvent.DeviceUpdate(
+                json.decodeFromJsonElement(DeviceState.serializer(), obj["device"]!!),
+                obj["room_id"]?.jsonPrimitive?.contentOrNull ?: "")
+            "scene_activated" -> WsEvent.SceneActivated(obj["scene_id"]?.jsonPrimitive?.contentOrNull ?: "")
+            "telemetry_update" -> WsEvent.TelemetryUpdate(
+                json.decodeFromJsonElement(Telemetry.serializer(), obj["telemetry"]!!))
+            "security_mode_changed" -> WsEvent.SecurityModeChanged(
+                obj["mode"]?.jsonPrimitive?.contentOrNull ?: "disarm")
+            "family_update" -> WsEvent.FamilyUpdate(
+                json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(FamilyMember.serializer()), obj["family"]!!))
+            "ec_metrics_update" -> WsEvent.Ec200uUpdate(
+                obj["has_data"]?.jsonPrimitive?.booleanOrNull ?: false,
+                obj["latest"]?.let { el ->
+                    runCatching { json.decodeFromJsonElement(Ec200uMetrics.serializer(), el) }.getOrNull()
+                })
+            "asr_update" -> WsEvent.AsrUpdate(obj["text"]?.jsonPrimitive?.contentOrNull ?: "")
+            else -> null
+        }
+    }.getOrNull()
+}
