@@ -117,3 +117,23 @@ data class RadarTarget(
     val velocity: Float,    // 速度 m/s(>0 靠近)
     val id: Int,
 )
+
+/** LiDAR 检测框(云端 /frame.json 的 obj 项):类别 + BEV 坐标(米)。 */
+@Serializable
+data class LidarObj(
+    val c: String = "car",   // car | ebike | ped | truck
+    val x: Float = 0f,       // BEV x(米,右为正)
+    val y: Float = 0f,       // BEV y(米,前为正)
+)
+
+/** LiDAR 一帧原始数据(云端 cloud_server.py 的 /frame.json)。app 拉这个本地渲染。 */
+@Serializable
+data class LidarFrame(
+    val fid: Int = 0,
+    val live: Boolean = false,       // age<2s 为 LIVE,否则 STALE
+    val age: Float = 0f,
+    val srcfps: Float = 0f,
+    val npts: Int = 0,               // 原始总点数
+    val pts: List<List<Float>> = emptyList(),  // 降采样点云 [[x,y,z],...] 米
+    val obj: List<LidarObj> = emptyList(),
+)

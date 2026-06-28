@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -248,61 +249,95 @@ private fun Metric(icon: ImageVector, label: String, value: String?, modifier: M
     }
 }
 
-/* ============================ 雷达 PPI ============================ */
+/* ============================ 雷达 / LiDAR 点云(拉原始数据本地渲染) ============================ */
 
-private const val MAX_RANGE_M = 12f
+private val CLASS_COLOR = mapOf(
+    "car" to Color(0xFF3CA0FF), "ebike" to Color(0xFFFFD246),
+    "ped" to Color(0xFFFF4646), "truck" to Color(0xFFFF963C),
+)
+private const val LIDAR_R = 35f   // BEV 半径(米),与云端 render 一致
 
 @Composable
 fun RadarScreen(ui: UiState) {
-    val r = ui.radar
+    val f = ui.lidar
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(r.connected)
+            Dot(f?.live == true)
             Spacer(Modifier.width(8.dp))
-            Text("雷达:${r.status} · ${r.targets.size} 个目标", fontWeight = FontWeight.Medium)
+            val st = when { f == null -> "等待数据" ; f.live -> "LIVE" ; else -> "STALE(无实时上传)" }
+            Text("LiDAR 点云 · $st", fontWeight = FontWeight.Medium)
+            Spacer(Modifier.weight(1f))
+            if (f != null) Text("帧${f.fid} · ${f.npts}点 · ${f.srcfps.f1()}fps",
+                style = MaterialTheme.typography.bodySmall, color = Color.Gray)
         }
         Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF0C140C), RoundedCornerShape(16.dp))) {
-            Canvas(Modifier.fillMaxSize().padding(12.dp)) {
-                val cx = size.width / 2f; val cy = size.height * 0.94f
-                val radius = min(size.width / 2f, size.height * 0.9f)
-                for (i in 1..3) drawCircle(Color(0xFF244024), radius * i / 3f, Offset(cx, cy),
-                    style = Stroke(1.5f))
-                listOf(-40f, -20f, 0f, 20f, 40f).forEach { deg ->
-                    val a = Math.toRadians(deg.toDouble())
-                    drawLine(Color(0xFF1C301C), Offset(cx, cy),
-                        Offset(cx + (radius * sin(a)).toFloat(), cy - (radius * cos(a)).toFloat()), 1f)
-                }
-                r.targets.forEach { t ->
-                    val rr = (t.rangeM / MAX_RANGE_M).coerceIn(0f, 1f) * radius
-                    val a = Math.toRadians(t.angleDeg.toDouble())
-                    val x = cx + (rr * sin(a)).toFloat(); val y = cy - (rr * cos(a)).toFloat()
-                    val col = when {
-                        t.velocity > 0.3f -> Color(0xFFEF5350)
-                        t.velocity < -0.3f -> Color(0xFF66BB6A)
-                        else -> Color(0xFFFFCA28)
+        Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF06100A), RoundedCornerShape(16.dp))) {
+            Canvas(Modifier.fillMaxSize().padding(10.dp)) {
+                val s = min(size.width, size.height); val half = s / 2f
+                val cx = size.width / 2f; val cy = size.height / 2f
+                fun sx(x: Float) = cx + x / LIDAR_R * half
+                fun sy(y: Float) = cy - y / LIDAR_R * half
+                for (m in intArrayOf(10, 20, 30))
+                    drawCircle(Color(0xFF1E3A24), m / LIDAR_R * half, Offset(cx, cy), style = Stroke(1.2f))
+                drawLine(Color(0xFF14241A), Offset(cx, cy - half), Offset(cx, cy + half), 1f)
+                drawLine(Color(0xFF14241A), Offset(cx - half, cy), Offset(cx + half, cy), 1f)
+                // 点云:按高度分 8 段批量上色(本地渲染)
+                val pts = f?.pts ?: emptyList()
+                if (pts.isNotEmpty()) {
+                    val bands = Array(8) { ArrayList<Offset>() }
+                    pts.forEach { p ->
+                        if (p.size >= 3 && (p[0] * p[0] + p[1] * p[1]) < LIDAR_R * LIDAR_R) {
+                            val t = (((p[2] + 2f) / 6f).coerceIn(0f, 1f) * 7).toInt().coerceIn(0, 7)
+                            bands[t].add(Offset(sx(p[0]), sy(p[1])))
+                        }
                     }
-                    drawCircle(col.copy(alpha = 0.25f), 18f, Offset(x, y))
-                    drawCircle(col, 9f, Offset(x, y))
+                    bands.forEachIndexed { i, list ->
+                        if (list.isNotEmpty()) drawPoints(list, PointMode.Points, heightColor(i / 7f), 3f)
+                    }
+                }
+                // 传感器(中心红三角)
+                drawPath(Path().apply { moveTo(cx, cy - 8); lineTo(cx - 7, cy + 6); lineTo(cx + 7, cy + 6); close() },
+                    Color(0xFFFF4040))
+                // 检测框
+                f?.obj?.forEach { o ->
+                    val col = CLASS_COLOR[o.c] ?: Color.LightGray
+                    val w = if (o.c == "car" || o.c == "truck") 0.045f * s else 0.028f * s
+                    val h = if (o.c == "car" || o.c == "truck") 0.065f * s else 0.044f * s
+                    drawRect(col, topLeft = Offset(sx(o.x) - w / 2, sy(o.y) - h / 2),
+                        size = androidx.compose.ui.geometry.Size(w, h), style = Stroke(2.5f))
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
+        val counts = (f?.obj ?: emptyList()).groupingBy { it.c }.eachCount()
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Legend(Color(0xFFEF5350), "靠近"); Legend(Color(0xFF66BB6A), "远离"); Legend(Color(0xFFFFCA28), "静止")
+            Legend(CLASS_COLOR["car"]!!, "车 ${counts["car"] ?: 0}")
+            Legend(CLASS_COLOR["ebike"]!!, "电动车 ${counts["ebike"] ?: 0}")
+            Legend(CLASS_COLOR["ped"]!!, "行人 ${counts["ped"] ?: 0}")
+            Legend(CLASS_COLOR["truck"]!!, "卡车 ${counts["truck"] ?: 0}")
         }
         Spacer(Modifier.height(8.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(r.targets) { t ->
+            items(f?.obj ?: emptyList()) { o ->
                 Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text("#${t.id}", fontWeight = FontWeight.Bold, color = Accent)
-                        Text("${t.rangeM.f1()}m"); Text("${t.angleDeg.f0()}°"); Text("${t.velocity.f1()}m/s")
+                        Box(Modifier.size(10.dp).background(CLASS_COLOR[o.c] ?: Color.Gray, CircleShape))
+                        Text(o.c, fontWeight = FontWeight.Bold, color = CLASS_COLOR[o.c] ?: Color.White)
+                        Text("x ${o.x.f1()}m"); Text("y ${o.y.f1()}m")
+                        Text("距 ${kotlin.math.sqrt(o.x * o.x + o.y * o.y).f1()}m")
                     }
                 }
             }
         }
     }
+}
+
+// 高度→颜色(复刻云端 hcol 的 jet 风格)
+private fun heightColor(t: Float): Color {
+    val r = (1.5f - kotlin.math.abs(4 * t - 3)).coerceIn(0f, 1f)
+    val g = (1.5f - kotlin.math.abs(4 * t - 2)).coerceIn(0f, 1f)
+    val b = (1.5f - kotlin.math.abs(4 * t - 1)).coerceIn(0f, 1f)
+    return Color(r, g, b)
 }
 
 @Composable private fun Legend(c: Color, t: String) = Row(verticalAlignment = Alignment.CenterVertically) {

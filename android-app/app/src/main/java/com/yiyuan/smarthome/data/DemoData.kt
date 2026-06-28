@@ -1,6 +1,8 @@
 package com.yiyuan.smarthome.data
 
 import com.yiyuan.smarthome.UiState
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** 演示数据:云端预览/无板子时填满界面用,也方便看 UI 效果。 */
 object DemoData {
@@ -63,8 +65,28 @@ object DemoData {
                     RadarTarget(8.0f, 3f, 0f, 3),
                 )
             ),
+            lidar = lidarFrame(0.0),
             powerHistory = List(40) { 600.0 + 400 * kotlin.math.sin(it / 5.0) + (it % 7) * 30 },
             heartHistory = List(40) { 72.0 + 6 * kotlin.math.sin(it / 4.0) },
+        )
+    }
+
+    /** 演示用假 LiDAR 帧:地面散点 + 两团"车"点 + 检测框,随 t 动。 */
+    fun lidarFrame(t: Double): LidarFrame {
+        val rng = kotlin.random.Random((t * 10).toInt() + 1)
+        val pts = ArrayList<List<Float>>(620)
+        for (i in 0 until 480) {                     // 地面/环境散点
+            val ang = rng.nextFloat() * 6.2832
+            val r = rng.nextFloat() * 30f
+            pts.add(listOf((r * sin(ang)).toFloat(), (r * cos(ang)).toFloat(), rng.nextFloat() * 4f - 2f))
+        }
+        val c1x = (6 * sin(t * 0.3)).toFloat();  val c1y = (13 + 3 * cos(t * 0.4)).toFloat()
+        val c2x = (-8 + 2 * cos(t * 0.5)).toFloat(); val c2y = (8 + 2 * sin(t * 0.3)).toFloat()
+        repeat(70) { pts.add(listOf(c1x + rng.nextFloat() * 2 - 1, c1y + rng.nextFloat() * 3 - 1.5f, rng.nextFloat() * 1.5f)) }
+        repeat(50) { pts.add(listOf(c2x + rng.nextFloat() * 1.5f - 0.75f, c2y + rng.nextFloat() * 2 - 1, rng.nextFloat())) }
+        return LidarFrame(
+            fid = (t * 6).toInt(), live = true, srcfps = 10f, npts = pts.size,
+            pts = pts, obj = listOf(LidarObj("car", c1x, c1y), LidarObj("ebike", c2x, c2y))
         )
     }
 }

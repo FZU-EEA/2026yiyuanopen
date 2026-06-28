@@ -27,6 +27,7 @@ data class UiState(
     val ec200uHasData: Boolean = false,
     val asr: String = "",
     val radar: RadarState = RadarState(),
+    val lidar: LidarFrame? = null,                   // 云端 LiDAR 点云检测(本地渲染)
     val powerHistory: List<Double> = emptyList(),   // 总功率滚动(给曲线)
     val heartHistory: List<Double> = emptyList(),    // 心率滚动
 )
@@ -36,13 +37,13 @@ private const val HIST = 60
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val client = SmartHomeClient()
-    private val radarClient = RadarBleClient(app)
+    val lidarClient = LidarClient()
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private var wsJob: Job? = null
-    private var radarJob: Job? = null
+    private var lidarJob: Job? = null
     private var demoJob: Job? = null
 
     init { connect() }
@@ -55,25 +56,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- 演示模式 ----------------
     fun toggleDemo() {
         if (_ui.value.demoMode) { _ui.update { UiState() }; connect(); return }
-        wsJob?.cancel(); radarJob?.cancel()
+        wsJob?.cancel(); lidarJob?.cancel()
         _ui.value = DemoData.state().copy(demoMode = true)
         demoJob?.cancel()
-        demoJob = viewModelScope.launch {                 // 让雷达目标动起来 + 曲线滚动
+        demoJob = viewModelScope.launch {                 // 假 LiDAR 点云动起来 + 曲线滚动
             var t = 0.0
             while (true) {
                 t += 0.15
-                _ui.update { s ->
-                    val tg = listOf(
-                        RadarTarget((3 + 1.5f * sin(t)).toFloat(), (15 * cos(t * 0.7)).toFloat(), sin(t).toFloat(), 1),
-                        RadarTarget((6 + 2f * cos(t * 0.5)).toFloat(), (-20 * sin(t * 0.4)).toFloat(), (-cos(t)).toFloat(), 2),
-                        RadarTarget(9f, (5 * sin(t * 0.9)).toFloat(), 0f, 3),
-                    )
-                    s.copy(
-                        radar = s.radar.copy(targets = tg, connected = true, status = "演示"),
-                        powerHistory = (s.powerHistory + (900 + 350 * sin(t))).takeLast(HIST),
-                        heartHistory = (s.heartHistory + (74 + 6 * sin(t * 0.8))).takeLast(HIST),
-                    )
-                }
+                _ui.update { s -> s.copy(
+                    lidar = DemoData.lidarFrame(t),
+                    powerHistory = (s.powerHistory + (900 + 350 * sin(t))).takeLast(HIST),
+                    heartHistory = (s.heartHistory + (74 + 6 * sin(t * 0.8))).takeLast(HIST),
+                ) }
                 delay(150)
             }
         }
@@ -92,11 +86,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun startRadar() {
-        if (_ui.value.demoMode || radarJob?.isActive == true) return
-        radarJob = viewModelScope.launch {
-            radarClient.connect().collect { st -> _ui.update { it.copy(radar = st) } }
+    fun startLidar() {
+        if (_ui.value.demoMode || lidarJob?.isActive == true) return
+        lidarJob = viewModelScope.launch {
+            lidarClient.connect().collect { f -> _ui.update { it.copy(lidar = f) } }
         }
+    }
+
+    fun setLidarServer(host: String, port: Int) {
+        lidarClient.host = host.trim(); lidarClient.port = port
+        lidarJob?.cancel(); lidarJob = null
+        if (!_ui.value.demoMode) startLidar()
     }
 
     // ---------------- 控制(演示时本地改,联机时走 REST,WS 回推真值) ----------------

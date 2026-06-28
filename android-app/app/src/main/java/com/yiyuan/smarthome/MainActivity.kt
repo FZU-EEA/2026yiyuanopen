@@ -44,14 +44,6 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
     LaunchedEffect(Unit) { if (startDemo && !ui.demoMode) vm.toggleDemo() }
     var tab by remember { mutableStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
-    var radarPermGranted by remember { mutableStateOf(false) }
-
-    val permLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        radarPermGranted = result.values.all { it }
-        if (radarPermGranted) vm.startRadar()
-    }
 
     Scaffold(
         topBar = {
@@ -76,9 +68,7 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
                     icon = { Icon(Icons.Default.Sensors, null) }, label = { Text("传感器") })
                 NavigationBarItem(tab == 2, {
                     tab = 2
-                    if (!ui.demoMode) {                       // 演示用假数据,不必申请蓝牙/定位
-                        if (!radarPermGranted) permLauncher.launch(blePerms()) else vm.startRadar()
-                    }
+                    if (!ui.demoMode) vm.startLidar()        // LiDAR 走 HTTP,无需蓝牙
                 }, icon = { Icon(Icons.Default.Radar, null) }, label = { Text("雷达") })
             }
         }
@@ -112,21 +102,28 @@ private fun ServerSettingsDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     var host by remember { mutableStateOf(vm.client.host) }
     var port by remember { mutableStateOf(vm.client.port.toString()) }
     var token by remember { mutableStateOf(vm.client.token) }
+    var lidarHost by remember { mutableStateOf(vm.lidarClient.host) }
+    var lidarPort by remember { mutableStateOf(vm.lidarClient.port.toString()) }
+    val numKb = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("后端服务器") },
+        title = { Text("服务器设置") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(host, { host = it }, label = { Text("板子 IP") }, singleLine = true)
                 OutlinedTextField(port, { port = it }, label = { Text("端口(部署 8765)") },
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true)
+                    keyboardOptions = numKb, singleLine = true)
                 OutlinedTextField(token, { token = it }, label = { Text("Token(同局域网可留空)") }, singleLine = true)
+                OutlinedTextField(lidarHost, { lidarHost = it }, label = { Text("LiDAR 云 IP(默认 114.66.31.212)") }, singleLine = true)
+                OutlinedTextField(lidarPort, { lidarPort = it }, label = { Text("LiDAR 端口(默认 8095)") },
+                    keyboardOptions = numKb, singleLine = true)
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                vm.setServer(host, port.toIntOrNull() ?: 8765, token); onDismiss()
+                vm.setServer(host, port.toIntOrNull() ?: 8765, token)
+                vm.setLidarServer(lidarHost, lidarPort.toIntOrNull() ?: 8095)
+                onDismiss()
             }) { Text("连接") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
