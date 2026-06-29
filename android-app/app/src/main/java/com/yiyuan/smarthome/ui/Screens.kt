@@ -32,8 +32,10 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-private val Accent = Color(0xFF7C9CFF)
-private val CardBg = Color(0xFF1B1D22)
+private val Accent = Color(0xFF0A84FF)        // iOS 系统蓝
+private val CardBg = Color(0xFFFFFFFF)        // 白卡
+private val SubText = Color(0xFF8A8D94)        // 次要文字灰
+private val CardShape = RoundedCornerShape(20.dp)
 
 /* ============================ 设备控制 ============================ */
 
@@ -109,13 +111,13 @@ private fun deviceIcon(type: String): ImageVector = when (type) {
 
 @Composable
 private fun DeviceCard(d: DeviceState, vm: AppViewModel) {
-    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth()) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg), elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp), shape = CardShape, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(40.dp).background(
-                    if (d.on) Accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f), CircleShape),
+                    if (d.on) Accent.copy(alpha = 0.15f) else Color(0xFFEFF1F4), CircleShape),
                     contentAlignment = Alignment.Center) {
-                    Icon(deviceIcon(d.type), null, tint = if (d.on) Accent else Color.Gray)
+                    Icon(deviceIcon(d.type), null, tint = if (d.on) Accent else SubText)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -138,7 +140,7 @@ private fun DeviceCard(d: DeviceState, vm: AppViewModel) {
 @Composable
 private fun PowerCard(ui: UiState) {
     val total = ui.telemetry.values.sumOf { it.powerW }
-    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth()) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg), elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp), shape = CardShape, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Bolt, null, tint = Accent)
@@ -181,7 +183,7 @@ fun SensorScreen(ui: UiState) {
         }
         if (m != null) {
             if (ui.heartHistory.size > 1) item {
-                Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth()) {
+                Card(colors = CardDefaults.cardColors(containerColor = CardBg), elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp), shape = CardShape, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Favorite, null, tint = Color(0xFFEF5350))
@@ -210,7 +212,7 @@ fun SensorScreen(ui: UiState) {
 
 @Composable
 private fun GpsCard(lat: Double?, lon: Double?, alt: Double?, sats: Int?, fix: String?) {
-    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth()) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg), elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp), shape = CardShape, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.LocationOn, null, tint = Accent)
@@ -236,7 +238,7 @@ private fun GpsCard(lat: Double?, lon: Double?, alt: Double?, sats: Int?, fix: S
 
 @Composable
 private fun Metric(icon: ImageVector, label: String, value: String?, modifier: Modifier = Modifier) {
-    Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = modifier) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardBg), elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp), shape = CardShape, modifier = modifier) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, null, tint = Accent, modifier = Modifier.size(18.dp))
@@ -319,7 +321,7 @@ fun RadarScreen(ui: UiState) {
         Spacer(Modifier.height(8.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(f?.obj ?: emptyList()) { o ->
-                Card(colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth()) {
+                Card(colors = CardDefaults.cardColors(containerColor = CardBg), elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp), shape = CardShape, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Box(Modifier.size(10.dp).background(CLASS_COLOR[o.c] ?: Color.Gray, CircleShape))
                         Text(o.c, fontWeight = FontWeight.Bold, color = CLASS_COLOR[o.c] ?: Color.White)

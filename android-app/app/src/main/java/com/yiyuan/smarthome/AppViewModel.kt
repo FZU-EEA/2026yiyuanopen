@@ -1,6 +1,7 @@
 package com.yiyuan.smarthome
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yiyuan.smarthome.data.*
@@ -46,10 +47,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var lidarJob: Job? = null
     private var demoJob: Job? = null
 
-    init { connect() }
+    private val prefs = app.getSharedPreferences("yiyuan_cfg", Context.MODE_PRIVATE)
+
+    init {
+        // 读回上次保存的配置(IP/端口/令牌只填一次)
+        client.host = prefs.getString("host", client.host) ?: client.host
+        client.port = prefs.getInt("port", client.port)
+        client.token = prefs.getString("token", client.token) ?: client.token
+        lidarClient.host = prefs.getString("lhost", lidarClient.host) ?: lidarClient.host
+        lidarClient.port = prefs.getInt("lport", lidarClient.port)
+        connect()
+    }
 
     fun setServer(host: String, port: Int, token: String) {
         client.host = host.trim(); client.port = port; client.token = token.trim()
+        prefs.edit().putString("host", client.host).putInt("port", client.port)
+            .putString("token", client.token).apply()
         connect()
     }
 
@@ -95,6 +108,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setLidarServer(host: String, port: Int) {
         lidarClient.host = host.trim(); lidarClient.port = port
+        prefs.edit().putString("lhost", lidarClient.host).putInt("lport", lidarClient.port).apply()
         lidarJob?.cancel(); lidarJob = null
         if (!_ui.value.demoMode) startLidar()
     }

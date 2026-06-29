@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val startDemo = intent.getBooleanExtra("demo", false)  // CI 预览:--ez demo true
-        setContent { MaterialTheme(colorScheme = darkColorScheme()) { AppRoot(startDemo = startDemo) } }
+        setContent { com.yiyuan.smarthome.ui.AppTheme { AppRoot(startDemo = startDemo) } }
     }
 }
 

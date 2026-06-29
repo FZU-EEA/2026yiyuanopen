@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 纯 Compose app:窗口主题只在 Compose 接管前一瞬生效,用平台 Material 主题即可,
-         不引入 com.google.android.material 依赖。 -->
-    <style name="Theme.App" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/background_dark</item>
-        <item name="android:statusBarColor">@android:color/background_dark</item>
+    <!-- 亮色:窗口背景浅灰,状态栏浅色(深色图标),Compose 接管后用 AppTheme 的 Material3 亮色方案。 -->
+    <style name="Theme.App" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F2F3F7</item>
+        <item name="android:statusBarColor">#F2F3F7</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>
