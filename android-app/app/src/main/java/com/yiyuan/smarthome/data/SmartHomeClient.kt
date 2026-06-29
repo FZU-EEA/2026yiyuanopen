@@ -61,37 +61,38 @@ class SmartHomeClient(
     private fun Request.Builder.auth(): Request.Builder =
         if (token.isNotBlank()) header("Authorization", "Bearer $token") else this
 
-    // ---------------- 控制(REST) ----------------
+    // ---------------- 控制(REST,返回 HTTP 状态码;-1=网络错误) ----------------
 
-    suspend fun toggleDevice(deviceId: String) = post("/api/devices/$deviceId/toggle")
+    suspend fun toggleDevice(deviceId: String): Int =
+        execCode(post("/api/devices/$deviceId/toggle"))
 
-    suspend fun setDeviceValue(deviceId: String, value: Double, turnOnIfNeeded: Boolean = true) =
-        put("/api/devices/$deviceId/value",
-            """{"value":$value,"turn_on_if_needed":$turnOnIfNeeded}""")
+    suspend fun setDeviceValue(deviceId: String, value: Double, turnOnIfNeeded: Boolean = true): Int =
+        execCode(put("/api/devices/$deviceId/value", """{"value":$value,"turn_on_if_needed":$turnOnIfNeeded}"""))
 
-    suspend fun activateScene(sceneId: String) = post("/api/scenes/$sceneId/activate")
+    suspend fun activateScene(sceneId: String): Int =
+        execCode(post("/api/scenes/$sceneId/activate"))
 
-    suspend fun setSecurityMode(mode: String) =
-        put("/api/security/mode", """{"mode":"$mode"}""")
+    suspend fun setSecurityMode(mode: String): Int =
+        execCode(put("/api/security/mode", """{"mode":"$mode"}"""))
 
-    suspend fun setFamilyPresence(memberId: String, present: Boolean) =
-        put("/api/family/$memberId/presence", """{"present":$present}""")
+    suspend fun setFamilyPresence(memberId: String, present: Boolean): Int =
+        execCode(put("/api/family/$memberId/presence", """{"present":$present}"""))
 
-    suspend fun fetchSnapshot(): Snapshot? = get("/api/state")?.let {
-        runCatching { json.decodeFromString<Snapshot>(it) }.getOrNull()
+    suspend fun fetchSnapshot(): Snapshot? = withContext(Dispatchers.IO) {
+        runCatching {
+            http.newCall(Request.Builder().url(base() + "/api/state").get().auth().build())
+                .execute().use { it.body?.string() }
+        }.getOrNull()?.let { runCatching { json.decodeFromString<Snapshot>(it) }.getOrNull() }
     }
 
-    private suspend fun get(path: String): String? = exec(
-        Request.Builder().url(base() + path).get().auth().build())
+    private fun post(path: String): Request =
+        Request.Builder().url(base() + path).post(ByteArray(0).toRequestBody()).auth().build()
 
-    private suspend fun post(path: String): String? = exec(
-        Request.Builder().url(base() + path).post(ByteArray(0).toRequestBody()).auth().build())
+    private fun put(path: String, body: String): Request =
+        Request.Builder().url(base() + path).put(body.toRequestBody(jsonMedia)).auth().build()
 
-    private suspend fun put(path: String, body: String): String? = exec(
-        Request.Builder().url(base() + path).put(body.toRequestBody(jsonMedia)).auth().build())
-
-    private suspend fun exec(req: Request): String? = withContext(Dispatchers.IO) {
-        runCatching { http.newCall(req).execute().use { it.body?.string() } }.getOrNull()
+    private suspend fun execCode(req: Request): Int = withContext(Dispatchers.IO) {
+        runCatching { http.newCall(req).execute().use { it.code } }.getOrDefault(-1)
     }
 
     // ---------------- 实时(WebSocket) ----------------

@@ -7,8 +7,10 @@ import androidx.lifecycle.viewModelScope
 import com.yiyuan.smarthome.data.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -42,6 +44,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
+
+    // 一次性提示(控制结果),UI 用 Snackbar 显示
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val events = _events.asSharedFlow()
+    private fun report(code: Int) {
+        val msg = when (code) {
+            200, 201, 204 -> return                 // 成功:WS 会回推真实状态,不打扰
+            401, 403 -> "未授权:请在设置里填写 Token"
+            -1 -> "连接失败:检查板子 IP/端口,且手机与板子同一 WiFi"
+            else -> "控制失败:HTTP $code"
+        }
+        _events.tryEmit(msg)
+    }
 
     private var wsJob: Job? = null
     private var lidarJob: Job? = null
@@ -116,20 +131,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- 控制(演示时本地改,联机时走 REST,WS 回推真值) ----------------
     fun toggleDevice(id: String) {
         if (_ui.value.demoMode) { mutateDevice(id) { it.copy(on = !it.on) }; return }
-        viewModelScope.launch { client.toggleDevice(id) }
+        viewModelScope.launch { report(client.toggleDevice(id)) }
     }
     fun setDeviceValue(id: String, v: Double) {
         if (_ui.value.demoMode) { mutateDevice(id) { it.copy(value = v, on = true) }; return }
-        viewModelScope.launch { client.setDeviceValue(id, v) }
+        viewModelScope.launch { report(client.setDeviceValue(id, v)) }
     }
-    fun activateScene(id: String) { if (!_ui.value.demoMode) viewModelScope.launch { client.activateScene(id) } }
+    fun activateScene(id: String) { if (!_ui.value.demoMode) viewModelScope.launch { report(client.activateScene(id)) } }
     fun setSecurityMode(m: String) {
         if (_ui.value.demoMode) { _ui.update { it.copy(securityMode = m) }; return }
-        viewModelScope.launch { client.setSecurityMode(m) }
+        viewModelScope.launch { report(client.setSecurityMode(m)) }
     }
     fun setPresence(id: String, present: Boolean) {
         if (_ui.value.demoMode) { _ui.update { s -> s.copy(family = s.family.map { if (it.id == id) it.copy(present = present) else it }) }; return }
-        viewModelScope.launch { client.setFamilyPresence(id, present) }
+        viewModelScope.launch { report(client.setFamilyPresence(id, present)) }
     }
 
     private fun mutateDevice(id: String, f: (DeviceState) -> DeviceState) = _ui.update { s ->

@@ -44,8 +44,11 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
     LaunchedEffect(Unit) { if (startDemo && !ui.demoMode) vm.toggleDemo() }
     var tab by remember { mutableStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) { vm.events.collect { snackbar.showSnackbar(it) } }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(listOf("设备控制", "传感器 EC200U", "雷达")[tab]) },
