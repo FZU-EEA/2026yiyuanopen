@@ -45,7 +45,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val client = SmartHomeClient()
     val lidarClient = LidarClient()
     private val monitorClient = MjpegClient()
-    @Volatile var monitorPort = 8090     // 板子 MJPEG 端口(8090物体检测 / 8093人脸)
+    @Volatile var monitorPort = 8093     // 板子 MJPEG 端口(8093人脸摄像头实时 / 8090物体检测)
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
