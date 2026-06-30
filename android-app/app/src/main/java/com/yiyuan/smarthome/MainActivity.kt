@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -20,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yiyuan.smarthome.ui.DevicesScreen
+import com.yiyuan.smarthome.ui.MonitorScreen
 import com.yiyuan.smarthome.ui.RadarScreen
 import com.yiyuan.smarthome.ui.SensorScreen
 
@@ -46,12 +49,15 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
     var showSettings by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.events.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(tab, ui.demoMode) {        // 只在监控页拉视频流,离开即停省流量
+        if (tab == 3 && !ui.demoMode) vm.startMonitor() else vm.stopMonitor()
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text(listOf("设备控制", "传感器 EC200U", "雷达")[tab]) },
+                title = { Text(listOf("设备控制", "传感器 EC200U", "雷达", "监控")[tab]) },
                 actions = {
                     StatusDot(ui.connected || ui.demoMode)
                     TextButton(onClick = { vm.toggleDemo() }) {
@@ -73,6 +79,8 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
                     tab = 2
                     if (!ui.demoMode) vm.startLidar()        // LiDAR 走 HTTP,无需蓝牙
                 }, icon = { Icon(Icons.Default.Radar, null) }, label = { Text("雷达") })
+                NavigationBarItem(tab == 3, { tab = 3 },
+                    icon = { Icon(Icons.Default.Videocam, null) }, label = { Text("监控") })
             }
         }
     ) { pad ->
@@ -81,6 +89,7 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
                 0 -> DevicesScreen(ui, vm)
                 1 -> SensorScreen(ui)
                 2 -> RadarScreen(ui)
+                3 -> MonitorScreen(ui)
             }
         }
     }
@@ -107,16 +116,22 @@ private fun ServerSettingsDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     var token by remember { mutableStateOf(vm.client.token) }
     var lidarHost by remember { mutableStateOf(vm.lidarClient.host) }
     var lidarPort by remember { mutableStateOf(vm.lidarClient.port.toString()) }
+    var monPort by remember { mutableStateOf(vm.monitorPort.toString()) }
     val numKb = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("服务器设置") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(host, { host = it }, label = { Text("板子 IP") }, singleLine = true)
                 OutlinedTextField(port, { port = it }, label = { Text("端口(部署 8765)") },
                     keyboardOptions = numKb, singleLine = true)
                 OutlinedTextField(token, { token = it }, label = { Text("Token(同局域网可留空)") }, singleLine = true)
+                OutlinedTextField(monPort, { monPort = it }, label = { Text("监控视频端口(8090物体/8093人脸)") },
+                    keyboardOptions = numKb, singleLine = true)
                 OutlinedTextField(lidarHost, { lidarHost = it }, label = { Text("LiDAR 云 IP(默认 114.66.31.212)") }, singleLine = true)
                 OutlinedTextField(lidarPort, { lidarPort = it }, label = { Text("LiDAR 端口(默认 8095)") },
                     keyboardOptions = numKb, singleLine = true)
@@ -126,6 +141,7 @@ private fun ServerSettingsDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             TextButton(onClick = {
                 vm.setServer(host, port.toIntOrNull() ?: 8765, token)
                 vm.setLidarServer(lidarHost, lidarPort.toIntOrNull() ?: 8095)
+                vm.setMonitorPort(monPort.toIntOrNull() ?: 8090)
                 onDismiss()
             }) { Text("连接") }
         },

@@ -2,6 +2,7 @@ package com.yiyuan.smarthome
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yiyuan.smarthome.data.*
@@ -31,6 +32,8 @@ data class UiState(
     val asr: String = "",
     val radar: RadarState = RadarState(),
     val lidar: LidarFrame? = null,                   // 云端 LiDAR 点云检测(本地渲染)
+    val monitor: ImageBitmap? = null,                // RK3568 视频流当前帧
+    val monitorStatus: String = "未连接",
     val powerHistory: List<Double> = emptyList(),   // 总功率滚动(给曲线)
     val heartHistory: List<Double> = emptyList(),    // 心率滚动
 )
@@ -41,6 +44,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val client = SmartHomeClient()
     val lidarClient = LidarClient()
+    private val monitorClient = MjpegClient()
+    @Volatile var monitorPort = 8090     // 板子 MJPEG 端口(8090物体检测 / 8093人脸)
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
@@ -60,6 +65,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var wsJob: Job? = null
     private var lidarJob: Job? = null
+    private var monitorJob: Job? = null
     private var demoJob: Job? = null
 
     private val prefs = app.getSharedPreferences("yiyuan_cfg", Context.MODE_PRIVATE)
@@ -71,6 +77,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         client.token = prefs.getString("token", client.token) ?: client.token
         lidarClient.host = prefs.getString("lhost", lidarClient.host) ?: lidarClient.host
         lidarClient.port = prefs.getInt("lport", lidarClient.port)
+        monitorPort = prefs.getInt("mport", monitorPort)
         connect()
     }
 
@@ -126,6 +133,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("lhost", lidarClient.host).putInt("lport", lidarClient.port).apply()
         lidarJob?.cancel(); lidarJob = null
         if (!_ui.value.demoMode) startLidar()
+    }
+
+    // ---------------- 监控(板子 MJPEG 视频流) ----------------
+    fun startMonitor() {
+        if (_ui.value.demoMode || monitorJob?.isActive == true) return
+        monitorJob = viewModelScope.launch {
+            while (true) {
+                _ui.update { it.copy(monitorStatus = "连接 ${client.host}:$monitorPort …") }
+                try {
+                    monitorClient.stream("http://${client.host}:$monitorPort/stream")
+                        .collect { bmp -> _ui.update { it.copy(monitor = bmp, monitorStatus = "直播中") } }
+                } catch (_: Throwable) {}
+                _ui.update { it.copy(monitorStatus = "断开,3s 重连…") }
+                delay(3000)
+            }
+        }
+    }
+
+    fun stopMonitor() { monitorJob?.cancel(); monitorJob = null }
+
+    fun setMonitorPort(p: Int) {
+        monitorPort = p
+        prefs.edit().putInt("mport", p).apply()
+        monitorJob?.cancel(); monitorJob = null
+        _ui.update { it.copy(monitor = null) }
+        if (!_ui.value.demoMode) startMonitor()
     }
 
     // ---------------- 控制(演示时本地改,联机时走 REST,WS 回推真值) ----------------

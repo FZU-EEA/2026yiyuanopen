@@ -1,6 +1,7 @@
 package com.yiyuan.smarthome.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yiyuan.smarthome.AppViewModel
@@ -345,6 +347,37 @@ private fun heightColor(t: Float): Color {
 @Composable private fun Legend(c: Color, t: String) = Row(verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.size(10.dp).background(c, CircleShape)); Spacer(Modifier.width(4.dp))
     Text(t, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+}
+
+/* ============================ 监控(板子 MJPEG 视频流) ============================ */
+
+@Composable
+fun MonitorScreen(ui: UiState) {
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(ui.monitor != null)
+            Spacer(Modifier.width(8.dp))
+            Text("RK3568 视频流 · ${ui.monitorStatus}", fontWeight = FontWeight.Medium)
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black, CardShape),
+            contentAlignment = Alignment.Center) {
+            val bmp = ui.monitor
+            if (bmp != null) {
+                Image(bmp, contentDescription = "视频流", modifier = Modifier.fillMaxWidth(),
+                    contentScale = ContentScale.Fit)
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Accent)
+                    Spacer(Modifier.height(12.dp))
+                    Text(ui.monitorStatus, color = Color.White)
+                    Spacer(Modifier.height(4.dp))
+                    Text("设置里可改监控端口(8090 物体检测 / 8093 人脸)",
+                        style = MaterialTheme.typography.bodySmall, color = Color(0xFFAAAAAA))
+                }
+            }
+        }
+    }
 }
 
 /* ============================ 通用组件 ============================ */
