@@ -153,7 +153,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopMonitor() { monitorJob?.cancel(); monitorJob = null }
 
-    fun setMonitorPort(p: Int) {
+    fun changeMonitorPort(p: Int) {
         monitorPort = p
         prefs.edit().putInt("mport", p).apply()
         monitorJob?.cancel(); monitorJob = null

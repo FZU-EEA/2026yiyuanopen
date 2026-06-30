@@ -141,7 +141,7 @@ private fun ServerSettingsDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             TextButton(onClick = {
                 vm.setServer(host, port.toIntOrNull() ?: 8765, token)
                 vm.setLidarServer(lidarHost, lidarPort.toIntOrNull() ?: 8095)
-                vm.setMonitorPort(monPort.toIntOrNull() ?: 8090)
+                vm.changeMonitorPort(monPort.toIntOrNull() ?: 8090)
                 onDismiss()
             }) { Text("连接") }
         },
