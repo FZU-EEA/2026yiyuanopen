@@ -1,0 +1,217 @@
+package com.yiyuan.smarthome
+
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.yiyuan.smarthome.data.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.sin
+
+data class UiState(
+    val connected: Boolean = false,
+    val demoMode: Boolean = false,
+    val statusLine: String = "未连接",
+    val rooms: List<Room> = emptyList(),
+    val scenes: List<Scene> = emptyList(),
+    val telemetry: Map<String, RoomTelemetry> = emptyMap(),
+    val securityMode: String = "disarm",
+    val family: List<FamilyMember> = emptyList(),
+    val ec200u: Ec200uMetrics? = null,
+    val ec200uHasData: Boolean = false,
+    val asr: String = "",
+    val radar: RadarState = RadarState(),
+    val lidar: LidarFrame? = null,                   // 云端 LiDAR 点云检测(本地渲染)
+    val monitor: ImageBitmap? = null,                // RK3568 视频流当前帧
+    val monitorStatus: String = "未连接",
+    val powerHistory: List<Double> = emptyList(),   // 总功率滚动(给曲线)
+    val heartHistory: List<Double> = emptyList(),    // 心率滚动
+)
+
+private const val HIST = 60
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+
+    val client = SmartHomeClient()
+    val lidarClient = LidarClient()
+    private val monitorClient = MjpegClient()
+    @Volatile var monitorPort = 8093     // 板子 MJPEG 端口(8093人脸摄像头实时 / 8090物体检测)
+
+    private val _ui = MutableStateFlow(UiState())
+    val ui: StateFlow<UiState> = _ui.asStateFlow()
+
+    // 一次性提示(控制结果),UI 用 Snackbar 显示
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val events = _events.asSharedFlow()
+    private fun report(code: Int) {
+        val msg = when (code) {
+            200, 201, 204 -> return                 // 成功:WS 会回推真实状态,不打扰
+            401, 403 -> "未授权:请在设置里填写 Token"
+            -1 -> "连接失败:检查板子 IP/端口,且手机与板子同一 WiFi"
+            else -> "控制失败:HTTP $code"
+        }
+        _events.tryEmit(msg)
+    }
+
+    private var wsJob: Job? = null
+    private var lidarJob: Job? = null
+    private var monitorJob: Job? = null
+    private var demoJob: Job? = null
+
+    private val prefs = app.getSharedPreferences("yiyuan_cfg", Context.MODE_PRIVATE)
+
+    init {
+        // 读回上次保存的配置(IP/端口/令牌只填一次)
+        client.host = prefs.getString("host", client.host) ?: client.host
+        client.port = prefs.getInt("port", client.port)
+        client.token = prefs.getString("token", client.token) ?: client.token
+        lidarClient.host = prefs.getString("lhost", lidarClient.host) ?: lidarClient.host
+        lidarClient.port = prefs.getInt("lport", lidarClient.port)
+        monitorPort = prefs.getInt("mport", monitorPort)
+        connect()
+    }
+
+    fun setServer(host: String, port: Int, token: String) {
+        client.host = host.trim(); client.port = port; client.token = token.trim()
+        prefs.edit().putString("host", client.host).putInt("port", client.port)
+            .putString("token", client.token).apply()
+        connect()
+    }
+
+    // ---------------- 演示模式 ----------------
+    fun toggleDemo() {
+        if (_ui.value.demoMode) { _ui.update { UiState() }; connect(); return }
+        wsJob?.cancel(); lidarJob?.cancel()
+        _ui.value = DemoData.state().copy(demoMode = true)
+        demoJob?.cancel()
+        demoJob = viewModelScope.launch {                 // 假 LiDAR 点云动起来 + 曲线滚动
+            var t = 0.0
+            while (true) {
+                t += 0.15
+                _ui.update { s -> s.copy(
+                    lidar = DemoData.lidarFrame(t),
+                    powerHistory = (s.powerHistory + (900 + 350 * sin(t))).takeLast(HIST),
+                    heartHistory = (s.heartHistory + (74 + 6 * sin(t * 0.8))).takeLast(HIST),
+                ) }
+                delay(150)
+            }
+        }
+    }
+
+    fun connect() {
+        if (_ui.value.demoMode) return
+        wsJob?.cancel()
+        wsJob = viewModelScope.launch {
+            while (true) {
+                _ui.update { it.copy(statusLine = "连接 ${client.host}:${client.port} …") }
+                try { client.connect().collect { applyEvent(it) } } catch (_: Throwable) {}
+                _ui.update { it.copy(connected = false, statusLine = "断开,5s 后重连…") }
+                delay(5000)
+            }
+        }
+    }
+
+    fun startLidar() {
+        if (_ui.value.demoMode || lidarJob?.isActive == true) return
+        lidarJob = viewModelScope.launch {
+            lidarClient.connect().collect { f -> _ui.update { it.copy(lidar = f) } }
+        }
+    }
+
+    fun setLidarServer(host: String, port: Int) {
+        lidarClient.host = host.trim(); lidarClient.port = port
+        prefs.edit().putString("lhost", lidarClient.host).putInt("lport", lidarClient.port).apply()
+        lidarJob?.cancel(); lidarJob = null
+        if (!_ui.value.demoMode) startLidar()
+    }
+
+    // ---------------- 监控(板子 MJPEG 视频流) ----------------
+    fun startMonitor() {
+        if (_ui.value.demoMode || monitorJob?.isActive == true) return
+        monitorJob = viewModelScope.launch {
+            while (true) {
+                _ui.update { it.copy(monitorStatus = "连接 ${client.host}:$monitorPort …") }
+                try {
+                    monitorClient.stream("http://${client.host}:$monitorPort/stream")
+                        .collect { bmp -> _ui.update { it.copy(monitor = bmp, monitorStatus = "直播中") } }
+                } catch (_: Throwable) {}
+                _ui.update { it.copy(monitorStatus = "断开,3s 重连…") }
+                delay(3000)
+            }
+        }
+    }
+
+    fun stopMonitor() { monitorJob?.cancel(); monitorJob = null }
+
+    fun changeMonitorPort(p: Int) {
+        monitorPort = p
+        prefs.edit().putInt("mport", p).apply()
+        monitorJob?.cancel(); monitorJob = null
+        _ui.update { it.copy(monitor = null) }
+        if (!_ui.value.demoMode) startMonitor()
+    }
+
+    // ---------------- 控制(演示时本地改,联机时走 REST,WS 回推真值) ----------------
+    fun toggleDevice(id: String) {
+        if (_ui.value.demoMode) { mutateDevice(id) { it.copy(on = !it.on) }; return }
+        viewModelScope.launch { report(client.toggleDevice(id)) }
+    }
+    fun setDeviceValue(id: String, v: Double) {
+        if (_ui.value.demoMode) { mutateDevice(id) { it.copy(value = v, on = true) }; return }
+        viewModelScope.launch { report(client.setDeviceValue(id, v)) }
+    }
+    fun activateScene(id: String) { if (!_ui.value.demoMode) viewModelScope.launch { report(client.activateScene(id)) } }
+    fun setSecurityMode(m: String) {
+        if (_ui.value.demoMode) { _ui.update { it.copy(securityMode = m) }; return }
+        viewModelScope.launch { report(client.setSecurityMode(m)) }
+    }
+    fun setPresence(id: String, present: Boolean) {
+        if (_ui.value.demoMode) { _ui.update { s -> s.copy(family = s.family.map { if (it.id == id) it.copy(present = present) else it }) }; return }
+        viewModelScope.launch { report(client.setFamilyPresence(id, present)) }
+    }
+
+    private fun mutateDevice(id: String, f: (DeviceState) -> DeviceState) = _ui.update { s ->
+        s.copy(rooms = s.rooms.map { r -> r.copy(devices = r.devices.map { if (it.id == id) f(it) else it }) })
+    }
+
+    // ---------------- WS 事件并入状态 ----------------
+    private fun applyEvent(ev: WsEvent) = _ui.update { s ->
+        when (ev) {
+            is WsEvent.Connected -> s.copy(connected = true, statusLine = "已连接")
+            is WsEvent.Disconnected -> s.copy(connected = false, statusLine = "断开:${ev.reason}")
+            is WsEvent.Hello -> ev.snapshot.let { snap ->
+                s.copy(rooms = snap.rooms, scenes = snap.scenes,
+                    telemetry = snap.telemetry.rooms.associateBy { it.roomId },
+                    securityMode = snap.securityMode, family = snap.family,
+                    statusLine = "已连接 · ${snap.rooms.size} 房间")
+            }
+            is WsEvent.DeviceUpdate -> s.copy(rooms = s.rooms.map { r ->
+                r.copy(devices = r.devices.map { if (it.id == ev.device.id) ev.device else it }) })
+            is WsEvent.SceneActivated -> s
+            is WsEvent.TelemetryUpdate -> {
+                val tele = ev.telemetry.rooms.associateBy { it.roomId }
+                val totalW = ev.telemetry.rooms.sumOf { it.powerW }
+                s.copy(telemetry = tele, powerHistory = (s.powerHistory + totalW).takeLast(HIST))
+            }
+            is WsEvent.SecurityModeChanged -> s.copy(securityMode = ev.mode)
+            is WsEvent.FamilyUpdate -> s.copy(family = ev.family)
+            is WsEvent.Ec200uUpdate -> {
+                val hb = ev.latest?.heartBpm?.toDouble()
+                s.copy(ec200u = ev.latest ?: s.ec200u, ec200uHasData = ev.hasData,
+                    heartHistory = if (hb != null) (s.heartHistory + hb).takeLast(HIST) else s.heartHistory)
+            }
+            is WsEvent.AsrUpdate -> s.copy(asr = ev.text)
+            is WsEvent.RadarUpdate -> s.copy(radar = RadarState(ev.connected, ev.targets, "WS"))
+        }
+    }
+}

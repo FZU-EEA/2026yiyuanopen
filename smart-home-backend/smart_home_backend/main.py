@@ -170,6 +170,17 @@ def _is_loopback(host: str | None) -> bool:
     return bool(host) and host in LOOPBACK_HOSTS
 
 
+import ipaddress as _ipaddr
+def _is_trusted(host: str | None) -> bool:
+    """Loopback 或 RFC1918 私网(同一家庭局域网)客户端 — 免 token。"""
+    if _is_loopback(host):
+        return True
+    try:
+        return _ipaddr.ip_address(host).is_private
+    except Exception:
+        return False
+
+
 @app.middleware("http")
 async def ar_token_gate(request: Request, call_next):
     """Bearer-token gate for non-loopback HTTP callers."""
@@ -177,7 +188,7 @@ async def ar_token_gate(request: Request, call_next):
         return await call_next(request)
     client = request.client
     host = client.host if client is not None else None
-    if _is_loopback(host):
+    if _is_trusted(host):
         return await call_next(request)
     auth = request.headers.get("authorization", "")
     if auth != f"Bearer {AR_TOKEN}":
@@ -790,7 +801,7 @@ async def ar_ws(ws: WebSocket, token: str = ""):
     parity with the HTTP gate."""
     client = ws.client
     host = client.host if client is not None else None
-    if AR_TOKEN and not _is_loopback(host) and token != AR_TOKEN:
+    if AR_TOKEN and not _is_trusted(host) and token != AR_TOKEN:
         await ws.close(code=1008)
         return
 

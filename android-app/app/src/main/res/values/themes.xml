@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 亮色:窗口背景浅灰,状态栏浅色(深色图标),Compose 接管后用 AppTheme 的 Material3 亮色方案。 -->
+    <style name="Theme.App" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F2F3F7</item>
+        <item name="android:statusBarColor">#F2F3F7</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
