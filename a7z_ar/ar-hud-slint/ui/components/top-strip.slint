@@ -5,10 +5,14 @@
 import { Theme } from "../theme.slint";
 
 // Single connectivity pill — dot + 2-letter label. Dims to 30 % when offline.
+// Optional `suffix` renders right-aligned inside the brackets (e.g. the GPS
+// pill's satellite count), so related data stays inside one visual unit
+// instead of crowding the strip.
 component StatusPill inherits Rectangle {
     in property <string> label;
     in property <bool> online;
     in property <color> tint: Theme.primary;
+    in property <string> suffix: "";
 
     width: 116px;
     height: 38px;
@@ -52,6 +56,19 @@ component StatusPill inherits Rectangle {
         font-weight: 600;
         letter-spacing: 2px;
         color: parent.tint;
+    }
+    // Suffix — right-aligned, dimmer than the label
+    Text {
+        x: parent.width - 66px; y: 0;
+        width: 50px; height: parent.height;
+        vertical-alignment: center; horizontal-alignment: right;
+        visible: parent.suffix != "";
+        text: parent.suffix;
+        font-family: Theme.font;
+        font-size: 20px;
+        font-weight: 600;
+        color: parent.tint;
+        opacity: 0.70;
     }
 }
 
@@ -186,28 +203,25 @@ export component TopStripV2 inherits Rectangle {
     background: transparent;
 
     // ─── Left: 2 status pills + beating heart (was ANT pill) ─────
+    // Even 32 px gaps: BT 0-116 · GPS(+sats) 148-298 · heart 330-480 ·
+    // battery 512-664. Satellite count lives INSIDE the GPS pill brackets.
     StatusPill { x: 0px;   y: 21px; label: "BT";  online: root.bt-online;  tint: root.accent; }
-    StatusPill { x: 148px; y: 21px; label: "GPS"; online: root.gps-online; tint: root.accent; width: 96px; }
-
-    // Satellite count tucked right of GPS pill (relocated from on top of ANT).
-    Text {
-        x: 248px; y: 21px; width: 36px; height: 38px;
-        vertical-alignment: center; horizontal-alignment: left;
-        text: root.satellites + "S";
-        font-family: Theme.font; font-size: 20px; font-weight: 600;
-        color: root.accent; opacity: 0.70;
+    StatusPill {
+        x: 148px; y: 21px; width: 150px;
+        label: "GPS"; online: root.gps-online; tint: root.accent;
+        suffix: root.satellites + "S";
     }
 
     // Beating heart + HR — drop-in replacement for the ANT pill block.
     BeatingHeart {
-        x: 296px; y: 18px;
+        x: 330px; y: 18px;
         bpm: root.hr-bpm;
         tint: Theme.danger;
     }
 
     // ─── Battery ─────────────────────────────────────────────────
     Rectangle {
-        x: 480px; y: (parent.height - 26px) / 2;
+        x: 512px; y: (parent.height - 26px) / 2;
         width: 70px; height: 26px;
         background: transparent;
         border-width: 1px; border-color: root.bat-tint;
@@ -219,12 +233,12 @@ export component TopStripV2 inherits Rectangle {
         }
     }
     Rectangle {
-        x: 550px; y: (parent.height - 10px) / 2;
+        x: 582px; y: (parent.height - 10px) / 2;
         width: 4px; height: 10px;
         background: root.bat-tint;
     }
     Text {
-        x: 560px; y: 0; width: 72px; height: parent.height;
+        x: 592px; y: 0; width: 72px; height: parent.height;
         vertical-alignment: center;
         text: root.battery-pct + "%";
         font-family: Theme.font; font-size: 26px; font-weight: 600;
