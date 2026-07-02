@@ -1,101 +1,178 @@
 package com.yiyuan.smarthome.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.yiyuan.smarthome.AppViewModel
 import com.yiyuan.smarthome.UiState
 import com.yiyuan.smarthome.data.DeviceState
-import com.yiyuan.smarthome.data.RadarTarget
-import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.sin
 
-private val Accent = Color(0xFF0A84FF)        // iOS 系统蓝
-private val CardBg = Color(0xFFFFFFFF)        // 白卡
-private val SubText = Color(0xFF8A8D94)        // 次要文字灰
-private val CardShape = RoundedCornerShape(20.dp)
+private val Tile = RoundedCornerShape(20.dp)
+private val Tnum = TextStyle(fontFeatureSettings = "tnum")   // 表格数字,实时数值防跳动
 
-/* ============================ 设备控制 ============================ */
+/* ═══════════════════ 设备(Apple Home 式瓷砖网格) ═══════════════════ */
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DevicesScreen(ui: UiState, vm: AppViewModel) {
-    if (ui.rooms.isEmpty() && !ui.connected) { Loading(ui.statusLine); return }
-    LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 12.dp),
-        contentPadding = PaddingValues(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    var sheetId by remember { mutableStateOf<String?>(null) }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { PowerCard(ui) }
+        if (ui.rooms.isEmpty() && !ui.connected) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.fillMaxWidth().height(420.dp)) { Loading(ui.statusLine) }
+            }
+            return@LazyVerticalGrid
+        }
 
-        if (ui.scenes.isNotEmpty()) item {
-            SectionTitle("场景")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ui.scenes) { sc ->
-                    val c = if (sc.color != 0L) Color(sc.color or 0xFF000000) else Accent
-                    SuggestionChip(onClick = { vm.activateScene(sc.id) },
-                        label = { Text(sc.name) },
-                        icon = { Icon(Icons.Default.AutoAwesome, null, tint = c, modifier = Modifier.size(18.dp)) })
+        item(span = { GridItemSpan(maxLineSpan) }) { PowerHero(ui) }
+
+        if (ui.scenes.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                SectionTitle("场景")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(ui.scenes) { sc ->
+                        val c = if (sc.color != 0L) Color(sc.color or 0xFF000000) else Tok.Blue
+                        Surface(onClick = { vm.activateScene(sc.id) },
+                            shape = RoundedCornerShape(20.dp), color = Tok.Card) {
+                            Row(Modifier.padding(start = 10.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(30.dp).background(c.copy(alpha = 0.15f), CircleShape),
+                                    contentAlignment = Alignment.Center) {
+                                    Icon(sceneIcon(sc.id, sc.name), null, Modifier.size(17.dp), tint = c)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(sc.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Tok.Text1)
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        item {
-            SectionTitle("安防模式")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("disarm" to "撤防", "home" to "在家", "away" to "离家", "sleep" to "睡眠").forEach { (id, lab) ->
-                    FilterChip(ui.securityMode == id, { vm.setSecurityMode(id) }, { Text(lab) })
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                SectionTitle("安防")
+                val modes = listOf("disarm" to "撤防", "home" to "在家", "away" to "离家", "sleep" to "睡眠")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    modes.forEachIndexed { i, (id, lab) ->
+                        SegmentedButton(
+                            selected = ui.securityMode == id,
+                            onClick = { vm.setSecurityMode(id) },
+                            shape = SegmentedButtonDefaults.itemShape(index = i, count = modes.size),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = Tok.BlueTint,
+                                activeContentColor = Color(0xFF0A5FCC),
+                                inactiveContainerColor = Tok.Card,
+                                inactiveContentColor = Tok.Text2),
+                            icon = {},
+                            label = { Text(lab, fontSize = 13.sp) },
+                        )
+                    }
                 }
             }
         }
 
-        if (ui.family.isNotEmpty()) item {
-            SectionTitle("家人在场")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ui.family) { m ->
-                    FilterChip(m.present, { vm.setPresence(m.id, !m.present) },
-                        { Text(m.name) },
-                        leadingIcon = { Icon(if (m.present) Icons.Default.Person else Icons.Outlined.PersonOff, null, Modifier.size(18.dp)) })
+        if (ui.family.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                SectionTitle("家人")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp)) {
+                    items(ui.family) { m ->
+                        val tint = if (m.avatarColor != 0L) Color(m.avatarColor or 0xFF000000) else Tok.Blue
+                        Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clickable { vm.setPresence(m.id, !m.present) }.padding(4.dp)) {
+                            Box(contentAlignment = Alignment.BottomEnd) {
+                                Box(Modifier.size(48.dp)
+                                    .background(if (m.present) tint.copy(alpha = 0.18f) else Tok.IconOffBg, CircleShape),
+                                    contentAlignment = Alignment.Center) {
+                                    Text(m.name.take(1), fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                                        color = if (m.present) tint else Tok.Text3)
+                                }
+                                if (m.present) Box(Modifier.size(13.dp)
+                                    .background(Color.White, CircleShape).padding(2.dp)
+                                    .background(Tok.Green, CircleShape))
+                            }
+                            Spacer(Modifier.height(5.dp))
+                            Text(m.name, fontSize = 12.sp,
+                                color = if (m.present) Tok.Text1 else Tok.Text2)
+                        }
+                    }
                 }
             }
         }
 
         ui.rooms.forEach { room ->
-            val t = ui.telemetry[room.id]
-            item {
-                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(room.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                val t = ui.telemetry[room.id]
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+                    Text(room.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Tok.Text1)
                     Spacer(Modifier.weight(1f))
-                    if (t != null) Text("${t.temperature.f1()}°C · ${t.humidity.f0()}% · ${t.powerW.f0()}W",
-                        style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    if (t != null) Text("${t.temperature.f1()}° · ${t.humidity.f0()}%",
+                        fontSize = 13.sp, color = Tok.Text2, style = Tnum)
                 }
             }
-            items(room.devices) { d -> DeviceCard(d, vm) }
+            gridItems(room.devices, key = { it.id }) { d ->
+                DeviceTile(d, onToggle = { vm.toggleDevice(d.id) }, onDetail = { sheetId = d.id })
+            }
         }
-        item { Spacer(Modifier.height(8.dp)) }
+    }
+
+    val sheetDev = sheetId?.let { id -> ui.rooms.flatMap { it.devices }.find { it.id == id } }
+    if (sheetDev != null) {
+        ModalBottomSheet(onDismissRequest = { sheetId = null }, containerColor = Tok.Card) {
+            DeviceDetail(sheetDev, vm)
+        }
     }
 }
 
@@ -111,224 +188,405 @@ private fun deviceIcon(type: String): ImageVector = when (type) {
     else -> Icons.Default.Power
 }
 
+// 每类设备一个语义强调色(Apple Home 风格),开启态图标/状态文字着色
+private fun deviceAccent(type: String): Color = when (type) {
+    "light" -> Color(0xFFFF9F0A)
+    "ac" -> Tok.Cyan
+    "tv", "speaker" -> Tok.Purple
+    "fan" -> Color(0xFF30B0C7)
+    "curtain" -> Color(0xFFAF52DE)
+    "humi", "water" -> Tok.Blue
+    "robot" -> Tok.Green
+    else -> Tok.Blue
+}
+
+private fun sceneIcon(id: String, name: String): ImageVector {
+    val k = id + name
+    return when {
+        k.contains("home") || k.contains("回家") -> Icons.Default.Home
+        k.contains("away") || k.contains("离家") -> Icons.AutoMirrored.Filled.Logout
+        k.contains("sleep") || k.contains("睡") -> Icons.Default.Bedtime
+        k.contains("movie") || k.contains("影") -> Icons.Default.Movie
+        else -> Icons.Default.AutoAwesome
+    }
+}
+
 @Composable
-private fun DeviceCard(d: DeviceState, vm: AppViewModel) {
-    Card(colors = CardDefaults.cardColors(containerColor = CardBg), elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp), shape = CardShape, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).background(
-                    if (d.on) Accent.copy(alpha = 0.15f) else Color(0xFFEFF1F4), CircleShape),
+private fun DeviceTile(d: DeviceState, onToggle: () -> Unit, onDetail: () -> Unit) {
+    val accent = deviceAccent(d.type)
+    Surface(
+        onClick = onToggle,
+        shape = Tile,
+        color = if (d.on) Tok.Card else Tok.CardDim,
+        border = if (d.on) null else BorderStroke(1.dp, Tok.TileBorder),
+        modifier = Modifier.height(104.dp),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(Modifier.size(34.dp)
+                    .background(if (d.on) accent.copy(alpha = 0.15f) else Tok.IconOffBg, CircleShape),
                     contentAlignment = Alignment.Center) {
-                    Icon(deviceIcon(d.type), null, tint = if (d.on) Accent else SubText)
+                    Icon(deviceIcon(d.type), null, Modifier.size(18.dp),
+                        tint = if (d.on) accent else Tok.Text3)
                 }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(d.name, fontWeight = FontWeight.Medium)
-                    Text(if (d.valueLabel.isNotBlank()) d.valueLabel else if (d.on) "已开启" else "已关闭",
-                        style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Spacer(Modifier.weight(1f))
+                if (d.max > d.min) {
+                    Icon(Icons.Default.Tune, "调节", Modifier.size(28.dp)
+                        .background(Tok.IconOffBg, CircleShape)
+                        .clickable(onClick = onDetail).padding(6.dp),
+                        tint = Tok.Text2)
                 }
-                Switch(d.on, { vm.toggleDevice(d.id) })
             }
-            if (d.max > d.min) {
-                var v by remember(d.id, d.value) { mutableStateOf(d.value.toFloat()) }
-                Slider(v.coerceIn(d.min.toFloat(), d.max.toFloat()), { v = it },
-                    onValueChangeFinished = { vm.setDeviceValue(d.id, v.toDouble()) },
-                    valueRange = d.min.toFloat()..d.max.toFloat(), enabled = d.on)
+            Spacer(Modifier.weight(1f))
+            Text(d.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                color = if (d.on) Tok.Text1 else Tok.Text2,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (d.on) (d.valueLabel.ifBlank { "开启" }) else "关闭",
+                fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                color = if (d.on) accent else Tok.Text3,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun DeviceDetail(d: DeviceState, vm: AppViewModel) {
+    val accent = deviceAccent(d.type)
+    Column(Modifier.padding(24.dp, 0.dp, 24.dp, 36.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp)
+                .background(if (d.on) accent.copy(alpha = 0.15f) else Tok.IconOffBg, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(deviceIcon(d.type), null, Modifier.size(22.dp),
+                    tint = if (d.on) accent else Tok.Text3)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(d.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                Text(if (d.on) (d.valueLabel.ifBlank { "开启" }) else "关闭",
+                    fontSize = 13.sp, color = Tok.Text2)
+            }
+            Switch(d.on, { vm.toggleDevice(d.id) })
+        }
+        if (d.max > d.min) {
+            Spacer(Modifier.height(18.dp))
+            var v by remember(d.id, d.value) { mutableStateOf(d.value.toFloat()) }
+            Text("${v.toInt()}${d.unit}", fontSize = 32.sp, fontWeight = FontWeight.Bold,
+                color = Tok.Text1, style = Tnum,
+                modifier = Modifier.align(Alignment.CenterHorizontally))
+            Slider(
+                value = v.coerceIn(d.min.toFloat(), d.max.toFloat()),
+                onValueChange = { v = it },
+                onValueChangeFinished = { vm.setDeviceValue(d.id, v.toDouble()) },
+                valueRange = d.min.toFloat()..d.max.toFloat(),
+                enabled = d.on,
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Text("${d.min.f0()}${d.unit}", fontSize = 12.sp, color = Tok.Text3)
+                Spacer(Modifier.weight(1f))
+                Text("${d.max.f0()}${d.unit}", fontSize = 12.sp, color = Tok.Text3)
             }
         }
     }
 }
 
 @Composable
-private fun PowerCard(ui: UiState) {
+private fun PowerHero(ui: UiState) {
     val total = ui.telemetry.values.sumOf { it.powerW }
-    Card(colors = CardDefaults.cardColors(containerColor = CardBg), elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp), shape = CardShape, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Bolt, null, tint = Accent)
-                Spacer(Modifier.width(8.dp))
-                Text("总功率", color = Color.Gray)
+    Surface(shape = RoundedCornerShape(24.dp), color = Tok.Card, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp)) {
+            Text("总功率", fontSize = 13.sp, color = Tok.Text2)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(total.f0(), fontSize = 36.sp, fontWeight = FontWeight.Bold,
+                    color = Tok.Text1, style = Tnum)
+                Text(" W", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text2,
+                    modifier = Modifier.padding(bottom = 4.dp))
                 Spacer(Modifier.weight(1f))
-                Text("${total.f0()} W", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                val temps = ui.telemetry.values
+                if (temps.isNotEmpty()) Text(
+                    "室内 ${(temps.sumOf { it.temperature } / temps.size).f1()}°C · " +
+                        "湿度 ${(temps.sumOf { it.humidity } / temps.size).f0()}%",
+                    fontSize = 12.sp, color = Tok.Text2, style = Tnum,
+                    modifier = Modifier.padding(bottom = 6.dp))
             }
             if (ui.powerHistory.size > 1) {
-                Spacer(Modifier.height(8.dp))
-                Sparkline(ui.powerHistory, Accent, Modifier.fillMaxWidth().height(56.dp))
+                Spacer(Modifier.height(10.dp))
+                Sparkline(ui.powerHistory, Tok.Blue, Modifier.fillMaxWidth().height(44.dp))
             }
         }
     }
 }
 
-/* ============================ EC200U 传感器 ============================ */
+/* ═══════════════════ 传感器 EC200U ═══════════════════ */
 
 @Composable
 fun SensorScreen(ui: UiState) {
     val m = ui.ec200u
     if (m == null && !ui.connected) { Loading(ui.statusLine); return }
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Dot(ui.ec200uHasData)
-                Spacer(Modifier.width(6.dp))
-                Text(if (ui.ec200uHasData) "EC200U 在线" else "暂无 EC200U 数据", color = Color.Gray)
-            }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row { StatusChip(ui.ec200uHasData, "EC200U · 在线", "EC200U · 暂无数据") }
         }
-        if (ui.asr.isNotBlank()) item {
-            Card(colors = CardDefaults.cardColors(containerColor = Accent.copy(alpha = 0.14f)), modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Mic, null, tint = Accent)
-                    Spacer(Modifier.width(10.dp))
-                    Column { Text("语音识别", style = MaterialTheme.typography.labelMedium, color = Color.Gray)
-                        Text(ui.asr, style = MaterialTheme.typography.titleMedium) }
+        if (ui.asr.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Surface(shape = Tile, color = Tok.Card) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(40.dp).background(Tok.BlueTint, CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Mic, null, Modifier.size(20.dp), tint = Tok.Blue)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("语音识别", fontSize = 12.sp, color = Tok.Text2)
+                            Spacer(Modifier.width(6.dp))
+                            Box(Modifier.size(6.dp).background(Tok.Green, CircleShape))
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text("“${ui.asr}”", fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                            color = Tok.Text1, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
         if (m != null) {
-            if (ui.heartHistory.size > 1) item {
-                Card(colors = CardDefaults.cardColors(containerColor = CardBg), elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp), shape = CardShape, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp)) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Surface(shape = Tile, color = Tok.Card) {
+                    Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Favorite, null, tint = Color(0xFFEF5350))
-                            Spacer(Modifier.width(8.dp)); Text("心率", color = Color.Gray)
+                            Box(Modifier.size(32.dp)
+                                .background(Color(0xFFFFE9E7), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Favorite, null, Modifier.size(17.dp), tint = Tok.Red)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text("心率", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Tok.Text1)
                             Spacer(Modifier.weight(1f))
-                            Text("${m.heartBpm ?: "—"} bpm", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("过去 60 秒", fontSize = 11.sp, color = Tok.Text3)
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Sparkline(ui.heartHistory, Color(0xFFEF5350), Modifier.fillMaxWidth().height(48.dp))
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text("${m.heartBpm ?: "—"}", fontSize = 36.sp,
+                                fontWeight = FontWeight.Bold, color = Tok.Text1, style = Tnum)
+                            Text(" bpm", fontSize = 14.sp, color = Tok.Text2,
+                                modifier = Modifier.padding(bottom = 5.dp))
+                        }
+                        if (ui.heartHistory.size > 1) {
+                            Spacer(Modifier.height(6.dp))
+                            Sparkline(ui.heartHistory, Tok.Red, Modifier.fillMaxWidth().height(40.dp))
+                        }
                     }
                 }
             }
-            item { GpsCard(m.lat, m.lon, m.alt, m.sats, m.fix) }
-            item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Metric(Icons.Default.Thermostat, "温度", m.temp?.let { "${it.f1()}°C" }, Modifier.weight(1f))
-                Metric(Icons.Default.WaterDrop, "湿度", m.humi?.let { "${it.f0()}%" }, Modifier.weight(1f)) } }
-            item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Metric(Icons.Default.LightMode, "光照", m.ldr?.toString(), Modifier.weight(1f))
-                Metric(Icons.Default.Speed, "速度", m.spd?.let { "${it.f1()}km/h" }, Modifier.weight(1f)) } }
-            item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Metric(Icons.Default.Vibration, "加速度", m.aMs2?.let { "${it.f2()}m/s²" }, Modifier.weight(1f))
-                Metric(Icons.Default.Schedule, "UTC", m.utc, Modifier.weight(1f)) } }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                GpsCard(m.lat, m.lon, m.alt, m.sats, m.fix, m.spd, m.utc)
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("环境数据") }
+            item { MetricTile(Icons.Default.Thermostat, Tok.Orange, "温度", m.temp?.f1(), "°C") }
+            item { MetricTile(Icons.Default.WaterDrop, Tok.Blue, "湿度", m.humi?.f0(), "%") }
+            item { MetricTile(Icons.Default.LightMode, Tok.Yellow, "光照", m.ldr?.toString(), "") }
+            item { MetricTile(Icons.Default.Vibration, Tok.Green, "加速度", m.aMs2?.f2(), "m/s²") }
         }
     }
 }
 
 @Composable
-private fun GpsCard(lat: Double?, lon: Double?, alt: Double?, sats: Int?, fix: String?) {
-    Card(colors = CardDefaults.cardColors(containerColor = CardBg), elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp), shape = CardShape, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
+private fun GpsCard(lat: Double?, lon: Double?, alt: Double?, sats: Int?, fix: String?,
+                    spd: Double?, utc: String?) {
+    Surface(shape = Tile, color = Tok.Card) {
+        Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.LocationOn, null, tint = Accent)
-                Spacer(Modifier.width(8.dp)); Text("GPS 定位", fontWeight = FontWeight.Medium)
+                Box(Modifier.size(32.dp).background(Tok.BlueTint, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.LocationOn, null, Modifier.size(17.dp), tint = Tok.Blue)
+                }
+                Spacer(Modifier.width(10.dp))
+                Text("GPS 定位", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Tok.Text1)
                 Spacer(Modifier.weight(1f))
-                Text(fix ?: "无信号", color = if (fix == "3D" || fix == "2D") Color(0xFF4CAF50) else Color.Gray)
+                val ok = fix == "3D" || fix == "2D"
+                Surface(shape = RoundedCornerShape(50),
+                    color = if (ok) Tok.GreenBg else Tok.IconOffBg) {
+                    Text(fix ?: "无信号", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (ok) Tok.GreenText else Tok.Text2,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(14.dp))
             Row {
-                Column(Modifier.weight(1f)) {
-                    Text("纬度", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                    Text(lat?.let { "%.5f".format(it) } ?: "—") }
-                Column(Modifier.weight(1f)) {
-                    Text("经度", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                    Text(lon?.let { "%.5f".format(it) } ?: "—") }
-                Column(Modifier.weight(1f)) {
-                    Text("海拔/卫星", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                    Text("${alt?.f0() ?: "—"}m · ${sats ?: 0}") }
+                GpsField("纬度", lat?.let { "%.5f".format(it) }, Modifier.weight(1f))
+                GpsField("经度", lon?.let { "%.5f".format(it) }, Modifier.weight(1f))
+                GpsField("海拔 / 卫星", "${alt?.f0() ?: "—"} m · ${sats ?: 0}", Modifier.weight(1f))
             }
+            Spacer(Modifier.height(10.dp))
+            Text("速度 ${spd?.f1() ?: "—"} km/h · UTC ${utc ?: "—"}",
+                fontSize = 12.sp, color = Tok.Text3, style = Tnum)
         }
     }
 }
 
 @Composable
-private fun Metric(icon: ImageVector, label: String, value: String?, modifier: Modifier = Modifier) {
-    Card(colors = CardDefaults.cardColors(containerColor = CardBg), elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp), shape = CardShape, modifier = modifier) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, tint = Accent, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(label, style = MaterialTheme.typography.labelMedium, color = Color.Gray)
+private fun GpsField(label: String, value: String?, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(label, fontSize = 11.sp, color = Tok.Text3)
+        Spacer(Modifier.height(2.dp))
+        Text(value ?: "—", fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            color = Tok.Text1, style = Tnum)
+    }
+}
+
+@Composable
+private fun MetricTile(icon: ImageVector, tint: Color, label: String, num: String?, unit: String) {
+    Surface(shape = Tile, color = Tok.Card) {
+        Column(Modifier.padding(14.dp).fillMaxWidth()) {
+            Box(Modifier.size(32.dp).background(tint.copy(alpha = 0.13f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(17.dp), tint = tint)
             }
-            Spacer(Modifier.height(4.dp))
-            Text(value ?: "—", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(12.dp))
+            Text(label, fontSize = 12.sp, color = Tok.Text2)
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(num ?: "—", fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
+                    color = Tok.Text1, style = Tnum, maxLines = 1)
+                if (unit.isNotBlank()) Text(" $unit", fontSize = 12.sp, color = Tok.Text2,
+                    modifier = Modifier.padding(bottom = 2.dp))
+            }
         }
     }
 }
 
-/* ============================ 雷达 / LiDAR 点云(拉原始数据本地渲染) ============================ */
+/* ═══════════════════ 雷达 LiDAR(本地渲染) ═══════════════════ */
 
-private val CLASS_COLOR = mapOf(
-    "car" to Color(0xFF3CA0FF), "ebike" to Color(0xFFFFD246),
-    "ped" to Color(0xFFFF4646), "truck" to Color(0xFFFF963C),
+private data class Cls(val cname: String, val color: Color, val icon: ImageVector)
+private val CLASSES = linkedMapOf(
+    "car" to Cls("汽车", Color(0xFF0A84FF), Icons.Default.DirectionsCar),
+    "ebike" to Cls("电动车", Color(0xFFFFB300), Icons.Default.ElectricBike),
+    "ped" to Cls("行人", Color(0xFFFF3B30), Icons.Default.DirectionsWalk),
+    "truck" to Cls("卡车", Color(0xFFFF9500), Icons.Default.LocalShipping),
 )
-private const val LIDAR_R = 35f   // BEV 半径(米),与云端 render 一致
+private const val LIDAR_R = 35f
 
 @Composable
 fun RadarScreen(ui: UiState) {
     val f = ui.lidar
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
+    val tm = rememberTextMeasurer()
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(f?.live == true)
-            Spacer(Modifier.width(8.dp))
-            val st = when { f == null -> "等待数据" ; f.live -> "LIVE" ; else -> "STALE(无实时上传)" }
-            Text("LiDAR 点云 · $st", fontWeight = FontWeight.Medium)
+            StatusChip(f?.live == true, "LIVE", if (f == null) "等待数据" else "离线")
             Spacer(Modifier.weight(1f))
-            if (f != null) Text("帧${f.fid} · ${f.npts}点 · ${f.srcfps.f1()}fps",
-                style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            if (f != null) Text("帧 ${f.fid} · ${f.npts} 点 · ${f.srcfps.f1()} fps",
+                fontSize = 12.sp, color = Tok.Text2, style = Tnum)
         }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF06100A), RoundedCornerShape(16.dp))) {
-            Canvas(Modifier.fillMaxSize().padding(10.dp)) {
-                val s = min(size.width, size.height); val half = s / 2f
-                val cx = size.width / 2f; val cy = size.height / 2f
-                fun sx(x: Float) = cx + x / LIDAR_R * half
-                fun sy(y: Float) = cy - y / LIDAR_R * half
-                for (m in intArrayOf(10, 20, 30))
-                    drawCircle(Color(0xFF1E3A24), m / LIDAR_R * half, Offset(cx, cy), style = Stroke(1.2f))
-                drawLine(Color(0xFF14241A), Offset(cx, cy - half), Offset(cx, cy + half), 1f)
-                drawLine(Color(0xFF14241A), Offset(cx - half, cy), Offset(cx + half, cy), 1f)
-                // 点云:按高度分 8 段批量上色(本地渲染)
-                val pts = f?.pts ?: emptyList()
-                if (pts.isNotEmpty()) {
-                    val bands = Array(8) { ArrayList<Offset>() }
-                    pts.forEach { p ->
-                        if (p.size >= 3 && (p[0] * p[0] + p[1] * p[1]) < LIDAR_R * LIDAR_R) {
-                            val t = (((p[2] + 2f) / 6f).coerceIn(0f, 1f) * 7).toInt().coerceIn(0, 7)
-                            bands[t].add(Offset(sx(p[0]), sy(p[1])))
+        Spacer(Modifier.height(12.dp))
+        Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFF0D1117),
+            modifier = Modifier.fillMaxWidth()) {
+            Column {
+                Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                    Canvas(Modifier.fillMaxSize().padding(14.dp)) {
+                        val s = min(size.width, size.height); val half = s / 2f
+                        val cx = size.width / 2f; val cy = size.height / 2f
+                        fun sx(x: Float) = cx + x / LIDAR_R * half
+                        fun sy(y: Float) = cy - y / LIDAR_R * half
+                        for (mtr in intArrayOf(10, 20, 30)) {
+                            val rr = mtr / LIDAR_R * half
+                            drawCircle(Color(0xFF263143), rr, Offset(cx, cy), style = Stroke(1.dp.toPx()))
+                            drawText(tm, "${mtr}m", topLeft = Offset(cx + 5.dp.toPx(), cy - rr + 3.dp.toPx()),
+                                style = TextStyle(color = Color(0x59FFFFFF), fontSize = 9.sp))
                         }
+                        drawLine(Color(0xFF1A2230), Offset(cx, cy - half), Offset(cx, cy + half), 1.dp.toPx())
+                        drawLine(Color(0xFF1A2230), Offset(cx - half, cy), Offset(cx + half, cy), 1.dp.toPx())
+                        val pts = f?.pts ?: emptyList()
+                        if (pts.isNotEmpty()) {
+                            val bands = Array(8) { ArrayList<Offset>() }
+                            pts.forEach { p ->
+                                if (p.size >= 3 && (p[0] * p[0] + p[1] * p[1]) < LIDAR_R * LIDAR_R) {
+                                    val t = (((p[2] + 2f) / 6f).coerceIn(0f, 1f) * 7).toInt().coerceIn(0, 7)
+                                    bands[t].add(Offset(sx(p[0]), sy(p[1])))
+                                }
+                            }
+                            bands.forEachIndexed { i, list ->
+                                if (list.isNotEmpty())
+                                    drawPoints(list, PointMode.Points, heightColor(i / 7f), 2.dp.toPx())
+                            }
+                        }
+                        // 检测框: 圆角描边 + 12% 填充
+                        f?.obj?.forEach { o ->
+                            val col = CLASSES[o.c]?.color ?: Color.LightGray
+                            val w = if (o.c == "car" || o.c == "truck") 0.045f * s else 0.028f * s
+                            val h = if (o.c == "car" || o.c == "truck") 0.065f * s else 0.044f * s
+                            val tl = Offset(sx(o.x) - w / 2, sy(o.y) - h / 2)
+                            drawRoundRect(col.copy(alpha = 0.12f), topLeft = tl, size = Size(w, h),
+                                cornerRadius = CornerRadius(3.dp.toPx()))
+                            drawRoundRect(col, topLeft = tl, size = Size(w, h),
+                                cornerRadius = CornerRadius(3.dp.toPx()), style = Stroke(2.dp.toPx()))
+                        }
+                        // 传感器 = 地图定位点(蓝晕 + 白圈 + 蓝心)
+                        drawCircle(Color(0x330A84FF), 10.dp.toPx(), Offset(cx, cy))
+                        drawCircle(Color.White, 5.dp.toPx(), Offset(cx, cy))
+                        drawCircle(Tok.Blue, 3.5.dp.toPx(), Offset(cx, cy))
                     }
-                    bands.forEachIndexed { i, list ->
-                        if (list.isNotEmpty()) drawPoints(list, PointMode.Points, heightColor(i / 7f), 3f)
+                    Surface(shape = RoundedCornerShape(6.dp), color = Color(0x66000000),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+                        Text("R 35 m", fontSize = 10.sp, color = Color(0x99FFFFFF),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
                     }
                 }
-                // 传感器(中心红三角)
-                drawPath(Path().apply { moveTo(cx, cy - 8); lineTo(cx - 7, cy + 6); lineTo(cx + 7, cy + 6); close() },
-                    Color(0xFFFF4040))
-                // 检测框
-                f?.obj?.forEach { o ->
-                    val col = CLASS_COLOR[o.c] ?: Color.LightGray
-                    val w = if (o.c == "car" || o.c == "truck") 0.045f * s else 0.028f * s
-                    val h = if (o.c == "car" || o.c == "truck") 0.065f * s else 0.044f * s
-                    drawRect(col, topLeft = Offset(sx(o.x) - w / 2, sy(o.y) - h / 2),
-                        size = androidx.compose.ui.geometry.Size(w, h), style = Stroke(2.5f))
+                HorizontalDivider(color = Color(0x14FFFFFF), thickness = 1.dp)
+                val counts = (f?.obj ?: emptyList()).groupingBy { it.c }.eachCount()
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    CLASSES.forEach { (k, c) ->
+                        val n = counts[k] ?: 0
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.alpha(if (n == 0) 0.35f else 1f)) {
+                            Box(Modifier.size(8.dp).background(c.color, CircleShape))
+                            Spacer(Modifier.width(6.dp))
+                            Text(c.cname, fontSize = 12.sp, color = Color(0xB3FFFFFF))
+                            Spacer(Modifier.width(4.dp))
+                            Text("$n", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                color = Color.White, style = Tnum)
+                        }
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        val counts = (f?.obj ?: emptyList()).groupingBy { it.c }.eachCount()
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Legend(CLASS_COLOR["car"]!!, "车 ${counts["car"] ?: 0}")
-            Legend(CLASS_COLOR["ebike"]!!, "电动车 ${counts["ebike"] ?: 0}")
-            Legend(CLASS_COLOR["ped"]!!, "行人 ${counts["ped"] ?: 0}")
-            Legend(CLASS_COLOR["truck"]!!, "卡车 ${counts["truck"] ?: 0}")
+        Spacer(Modifier.height(14.dp))
+        val objs = f?.obj ?: emptyList()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("检测目标", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+            Spacer(Modifier.weight(1f))
+            Text("${objs.size} 个", fontSize = 12.sp, color = Tok.Text2, style = Tnum)
         }
         Spacer(Modifier.height(8.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(f?.obj ?: emptyList()) { o ->
-                Card(colors = CardDefaults.cardColors(containerColor = CardBg), elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp), shape = CardShape, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Box(Modifier.size(10.dp).background(CLASS_COLOR[o.c] ?: Color.Gray, CircleShape))
-                        Text(o.c, fontWeight = FontWeight.Bold, color = CLASS_COLOR[o.c] ?: Color.White)
-                        Text("x ${o.x.f1()}m"); Text("y ${o.y.f1()}m")
-                        Text("距 ${kotlin.math.sqrt(o.x * o.x + o.y * o.y).f1()}m")
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 12.dp)) {
+            items(objs) { o ->
+                val c = CLASSES[o.c] ?: Cls(o.c, Tok.Text3, Icons.Default.Radar)
+                Surface(shape = RoundedCornerShape(16.dp), color = Tok.Card,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(36.dp)
+                            .background(c.color.copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center) {
+                            Icon(c.icon, null, Modifier.size(20.dp), tint = c.color)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(c.cname, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                            Text("x ${o.x.f1()} m · y ${o.y.f1()} m",
+                                fontSize = 11.sp, color = Tok.Text3, style = Tnum)
+                        }
+                        Text("${kotlin.math.sqrt(o.x * o.x + o.y * o.y).f1()} m",
+                            fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            color = Tok.Text1, style = Tnum)
                     }
                 }
             }
@@ -336,7 +594,6 @@ fun RadarScreen(ui: UiState) {
     }
 }
 
-// 高度→颜色(复刻云端 hcol 的 jet 风格)
 private fun heightColor(t: Float): Color {
     val r = (1.5f - kotlin.math.abs(4 * t - 3)).coerceIn(0f, 1f)
     val g = (1.5f - kotlin.math.abs(4 * t - 2)).coerceIn(0f, 1f)
@@ -344,43 +601,101 @@ private fun heightColor(t: Float): Color {
     return Color(r, g, b)
 }
 
-@Composable private fun Legend(c: Color, t: String) = Row(verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.size(10.dp).background(c, CircleShape)); Spacer(Modifier.width(4.dp))
-    Text(t, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-}
+/* ═══════════════════ 监控(板子 MJPEG) ═══════════════════ */
 
-/* ============================ 监控(板子 MJPEG 视频流) ============================ */
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MonitorScreen(ui: UiState) {
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
+fun MonitorScreen(ui: UiState, vm: AppViewModel) {
+    var port by remember { mutableStateOf(vm.monitorPort) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(ui.monitor != null)
-            Spacer(Modifier.width(8.dp))
-            Text("RK3568 视频流 · ${ui.monitorStatus}", fontWeight = FontWeight.Medium)
+            StatusChip(ui.monitor != null, "直播中", "连接中")
+            Spacer(Modifier.weight(1f))
+            Text(ui.monitorStatus, fontSize = 12.sp, color = Tok.Text2)
         }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black, CardShape),
-            contentAlignment = Alignment.Center) {
-            val bmp = ui.monitor
-            if (bmp != null) {
-                Image(bmp, contentDescription = "视频流", modifier = Modifier.fillMaxWidth(),
-                    contentScale = ContentScale.Fit)
-            } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = Accent)
-                    Spacer(Modifier.height(12.dp))
-                    Text(ui.monitorStatus, color = Color.White)
-                    Spacer(Modifier.height(4.dp))
-                    Text("设置里可改监控端口(8090 物体检测 / 8093 人脸)",
-                        style = MaterialTheme.typography.bodySmall, color = Color(0xFFAAAAAA))
+        Spacer(Modifier.height(12.dp))
+        val srcs = listOf(8093 to "人脸门禁", 8090 to "物体检测")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            srcs.forEachIndexed { i, (p, lab) ->
+                SegmentedButton(
+                    selected = port == p,
+                    onClick = { port = p; vm.changeMonitorPort(p) },
+                    shape = SegmentedButtonDefaults.itemShape(index = i, count = srcs.size),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = Tok.BlueTint,
+                        activeContentColor = Color(0xFF0A5FCC),
+                        inactiveContainerColor = Tok.Card,
+                        inactiveContentColor = Tok.Text2),
+                    icon = {},
+                    label = { Text(lab, fontSize = 13.sp) },
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFF0D1117),
+            modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
+            Box(contentAlignment = Alignment.Center) {
+                val bmp = ui.monitor
+                if (bmp != null) {
+                    Image(bmp, "视频流", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    Surface(shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.55f),
+                        modifier = Modifier.align(Alignment.TopStart).padding(12.dp)) {
+                        Row(Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            PulseDot(Tok.Red)
+                            Spacer(Modifier.width(5.dp))
+                            Text("LIVE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = Tok.Blue)
+                        Spacer(Modifier.height(12.dp))
+                        Text(ui.monitorStatus, fontSize = 14.sp, color = Color(0xB3FFFFFF))
+                    }
                 }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Surface(shape = Tile, color = Tok.Card, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                InfoRow("视频源", "http://${vm.client.host}:$port/stream")
+                Spacer(Modifier.height(8.dp))
+                InfoRow("说明", if (port == 8093) "人脸门禁流:带识别框与绊线" else "物体检测流:需板子端服务开启")
             }
         }
     }
 }
 
-/* ============================ 通用组件 ============================ */
+@Composable
+private fun InfoRow(label: String, value: String) = Row {
+    Text(label, fontSize = 12.sp, color = Tok.Text3, modifier = Modifier.width(52.dp))
+    Text(value, fontSize = 12.sp, color = Tok.Text2)
+}
+
+/* ═══════════════════ 通用组件 ═══════════════════ */
+
+@Composable
+fun StatusChip(live: Boolean, liveText: String, staleText: String) {
+    Surface(shape = RoundedCornerShape(50), color = if (live) Tok.GreenBg else Tok.OrangeBg) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            PulseDot(if (live) Tok.Green else Tok.Orange)
+            Spacer(Modifier.width(6.dp))
+            Text(if (live) liveText else staleText, fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (live) Tok.GreenText else Tok.OrangeText)
+        }
+    }
+}
+
+@Composable
+fun PulseDot(color: Color) {
+    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
+        0.45f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "alpha")
+    Box(Modifier.size(7.dp).graphicsLayer { alpha = pulse }.background(color, CircleShape))
+}
 
 @Composable
 fun Sparkline(data: List<Double>, color: Color, modifier: Modifier) {
@@ -394,33 +709,30 @@ fun Sparkline(data: List<Double>, color: Color, modifier: Modifier) {
             val y = size.height - ((v - mn) / span).toFloat() * size.height
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        // 渐变填充
-        val fill = Path().apply {
-            addPath(path); lineTo(size.width, size.height); lineTo(0f, size.height); close()
-        }
-        drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = 0.30f), color.copy(alpha = 0f))))
-        drawPath(path, color, style = Stroke(3f))
+        val fill = Path().apply { addPath(path); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
+        drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = 0.20f), color.copy(alpha = 0f))))
+        drawPath(path, color, style = Stroke(2.dp.toPx()))
     }
 }
 
-@Composable private fun Loading(status: String) =
+@Composable
+fun Loading(status: String) =
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = Accent)
-            Spacer(Modifier.height(12.dp)); Text(status, color = Color.Gray)
+            CircularProgressIndicator(color = Tok.Blue)
+            Spacer(Modifier.height(12.dp))
+            Text(status, fontSize = 14.sp, color = Tok.Text2)
             Spacer(Modifier.height(4.dp))
-            Text("右上角设置里填板子 IP / 端口", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            Text("右上角设置里填板子 IP / 端口", fontSize = 12.sp, color = Tok.Text3)
         }
     }
 
-@Composable private fun Dot(ok: Boolean) =
-    Box(Modifier.size(10.dp).background(if (ok) Color(0xFF4CAF50) else Color(0xFFFF7043), CircleShape))
-
-@Composable private fun SectionTitle(t: String) =
-    Text(t, style = MaterialTheme.typography.titleSmall, color = Color.Gray)
+@Composable
+private fun SectionTitle(t: String) =
+    Text(t, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text2,
+        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
 
 private fun Double.f0() = "%.0f".format(this)
 private fun Double.f1() = "%.1f".format(this)
 private fun Double.f2() = "%.2f".format(this)
-private fun Float.f0() = "%.0f".format(this)
 private fun Float.f1() = "%.1f".format(this)
