@@ -22,6 +22,7 @@ mod keymap;
 mod keysink;
 mod l2cap;
 mod mode;
+mod press;
 mod registry;
 mod roll;
 mod sim;
@@ -41,6 +42,7 @@ use gesture::GestureSolver;
 use keymap::{Action, KeyMap};
 use keysink::KeySink;
 use mode::ModeArbiter;
+use press::{PressPatternSolver, SignalState};
 use registry::SourceKind;
 use roll::RollSolver;
 
@@ -110,9 +112,13 @@ async fn main() -> Result<()> {
     std::thread::spawn(move || l2cap::run_glove_reader(tx_glove, slot_glove, radar_glove, rescan_glove));
     // Helmet telemetry: hold the helmet via a 2nd raw L2CAP central and relay its
     // frames to ar-hud over the unix socket. Gated by AR_HELMET=1 / AR_HELMET_ADDR.
+    // `light_sync` carries the latched turn-signal state to the helmet pump,
+    // which mirrors it onto the 200helmet's 0xFFE2 light char (WS2812 strips).
+    let light_sync: l2cap::LightSync = Default::default();
     let tx_helmet = tx.clone();
     let rescan_helmet = rescan_req.clone();
-    std::thread::spawn(move || l2cap::run_helmet_reader(tx_helmet, helmet_slot, rescan_helmet));
+    let light_helmet = light_sync.clone();
+    std::thread::spawn(move || l2cap::run_helmet_reader(tx_helmet, helmet_slot, rescan_helmet, light_helmet));
     // Radar threat ring: hold ar_radar via a 3rd raw L2CAP central and relay its
     // RADAR:/RADAR_OK: lines to the SAME socket as the helmet. Gated by AR_RADAR=1 /
     // AR_RADAR_ADDR; additive (no-op when unset). Does NOT affect mode arbitration.
@@ -129,6 +135,10 @@ async fn main() -> Result<()> {
         let mut calib_mtime = file_mtime(calib_path);
         let mut gestures = GestureSolver::new();
         let mut rolls = RollSolver::new();
+        // Right pressure glove (hand_bit==1) plane: press-pattern vocabulary +
+        // turn-signal latch. Entirely separate state from the flex-pose solvers.
+        let mut press = PressPatternSolver::new();
+        let mut signals = SignalState::new();
         info!(?calib, "loaded glove calibration");
 
         let mut keysink = match KeySink::new() {
@@ -150,13 +160,20 @@ async fn main() -> Result<()> {
             select! {
                 ev = rx.recv() => match ev {
                     Some(ev) => handle_event(
-                        &calib, &mut gestures, &mut rolls, &mut keysink, &mut arbiter,
-                        &helmet_tx, ev,
+                        &calib, &mut gestures, &mut rolls, &mut press, &mut signals,
+                        &light_sync, &mut keysink, &mut arbiter, &helmet_tx, ev,
                     ).await,
                     None => break, // engine dropped the sender
                 },
                 _ = tick.tick() => {
                     arbiter.tick().await;
+                    // Auto-expire a forgotten turn signal (90 s) — a stale
+                    // blinker misleads traffic behind, worse than none.
+                    for line in signals.tick(std::time::Instant::now()) {
+                        info!(line = %String::from_utf8_lossy(&line).trim_end(), "turn signal expired");
+                        let _ = helmet_tx.send(line);
+                    }
+                    sync_light(&light_sync, &signals);
                     let m = file_mtime(calib_path);
                     if m != calib_mtime {
                         calib_mtime = m;
@@ -228,6 +245,19 @@ fn file_mtime(p: &str) -> Option<std::time::SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
+/// Mirror the latched turn-signal state into the cell the helmet pump watches;
+/// it writes 0xFFE2 (200helmet light strips) whenever `seq` advances. Bumping
+/// `seq` only on change keeps the pump's BLE writes change-triggered.
+fn sync_light(light: &l2cap::LightSync, signals: &SignalState) {
+    let (left, right) = signals.state();
+    let mut g = light.lock().unwrap();
+    if g.left != left || g.right != right {
+        g.left = left;
+        g.right = right;
+        g.seq = g.seq.wrapping_add(1);
+    }
+}
+
 /// `AR_GLOVE_TRACE=1` → log normalised bend + raw flex every frame (gesture
 /// tuning / pinch diagnosis). Off by default to keep the steady-state log quiet.
 fn glove_trace() -> bool {
@@ -239,6 +269,9 @@ async fn handle_event(
     calib: &Calib,
     gestures: &mut GestureSolver,
     rolls: &mut RollSolver,
+    press: &mut PressPatternSolver,
+    signals: &mut SignalState,
+    light: &l2cap::LightSync,
     keysink: &mut Option<KeySink>,
     arbiter: &mut ModeArbiter,
     helmet_tx: &broadcast::Sender<Vec<u8>>,
@@ -265,6 +298,32 @@ async fn handle_event(
             data,
         } => match glove::Frame::parse(&data) {
             Some(frame) => {
+                // RIGHT pressure glove (frame hand_bit==1, riding mode): route to
+                // the press-pattern plane and STOP. Fail-closed — these frames
+                // must never reach the flex-pose solvers below: with pressure
+                // booleans, ring+pinky pressed classifies as Victory (= mode
+                // toggle mid-ride) and a road-shock clench as Fist (= ESC).
+                // Hand identity comes ONLY from the frame's hand_bit; the
+                // l2cap/registry `Hand::Left` labels are transport cosmetics.
+                if frame.hand_bit == 1 {
+                    // Press-tuning trace (AR_GLOVE_TRACE=1): log judged bends
+                    // whenever any finger is down, so a live press session shows
+                    // exactly which fingers register and with what timing.
+                    if glove_trace() && frame.bend.iter().any(|&v| v > 500) {
+                        info!(t = frame.bend[0], i = frame.bend[1], m = frame.bend[2],
+                              r = frame.bend[3], p = frame.bend[4], "press bend (judged)");
+                    }
+                    let now = std::time::Instant::now();
+                    for ev in press.feed(&frame.bend, now) {
+                        info!(?ev, "press pattern fired");
+                        for line in signals.apply(ev, now) {
+                            info!(line = %String::from_utf8_lossy(&line).trim_end(), "turn signal → hud");
+                            let _ = helmet_tx.send(line);
+                        }
+                        sync_light(light, signals);
+                    }
+                    return;
+                }
                 // 解算 on the A7Z. Two glove generations feed this path:
                 //
                 //  * FLAG_CALIBRATED set — the FCM360 glove already judged each

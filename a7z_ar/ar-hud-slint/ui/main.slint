@@ -20,6 +20,7 @@ import { HeadingUpMap }          from "components/heading-up-map.slint";
 import { TurnCueV2 }             from "components/turn-cue.slint";
 import { OmniThreatRingV2 } from "components/omni-threat-ring.slint";
 import { ThreatBannerV2 }        from "components/threat-banner.slint";
+import { TurnSignalV2 }          from "components/turn-signal.slint";
 // Smart-home gateway surfaces (GatewayRemotePanel / AlertToast / AsrOverlay)
 // belong to HOME mode and are no longer rendered in the riding/bike HUD.
 
@@ -149,6 +150,23 @@ export component MainWindow inherits Window {
         width: 1920px; height: 1080px;
         glow: root.glow;
         radar-ok: root.radar-ok;
+    }
+
+    // ─── 2a. Turn-signal indicators (glove press pattern → hub LS:/RS:) ──
+    // On the WINGS of the threat-banner slot: banner pill spans x 700–1220,
+    // these sit outside it and outside the central 640×360 FOV zone. Declared
+    // BEFORE ThreatBannerV2 so a CRITICAL banner always paints on top.
+    TurnSignalV2 {
+        x: 530px; y: 164px;
+        is-left: true;
+        anim-t: root.anim-t;
+        visible: root.left-signal;
+    }
+    TurnSignalV2 {
+        x: 1240px; y: 164px;
+        is-left: false;
+        anim-t: root.anim-t;
+        visible: root.right-signal;
     }
 
     // ─── 2. Threat banner (top-centre, y=170) — solo, no SpeedHR placeholder ──

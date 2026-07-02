@@ -93,6 +93,22 @@ const HELMET_CHAR_UUID_LE: [u8; 16] = [
 /// telemetry on the generic BLE-UART char 0xFFE1 (Notify+Read), NOT the 128-bit
 /// spec UUID. We match either; 0xFFE1 wins on the actual hardware.
 const FFE1_UUID_LE: [u8; 2] = [0xe1, 0xff];
+/// 0xFFE2 in ATT wire order — the 200helmet's light-control char (Read+Write).
+/// Payload is the ASCII frame `210,HEAD,LEFT,RIGHT,211` (helmet_ble.py); PC→200U
+/// writes to it were verified 100% reliable in the 2026-06-13 bring-up.
+const FFE2_UUID_LE: [u8; 2] = [0xe2, 0xff];
+
+/// Latest turn-signal state for the 200helmet light strips, produced by the
+/// press-pattern plane (main.rs) and consumed by the helmet pump, which writes
+/// it to 0xFFE2 whenever `seq` advances (and once per (re)connect, so a
+/// rebooted 200U re-syncs).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct LightCmd {
+    pub seq: u32,
+    pub left: bool,
+    pub right: bool,
+}
+pub type LightSync = std::sync::Arc<std::sync::Mutex<LightCmd>>;
 
 #[repr(C)]
 struct SockAddrL2 {
@@ -194,7 +210,12 @@ pub fn run_glove_reader(
 /// the single-initiator AIC8800 can carry both. Enabled only when `AR_HELMET_ADDR`
 /// is set. The glove reader owns controller setup; this staggers behind it.
 /// Helmet advertises a LE *Random* address (vs the glove's Public).
-pub fn run_helmet_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot, rescan_req: RescanReq) {
+pub fn run_helmet_reader(
+    tx: UnboundedSender<HubEvent>,
+    helmet_slot: HelmetSlot,
+    rescan_req: RescanReq,
+    light: LightSync,
+) {
     // AR_HELMET_ADDR=AA:BB:.. is a manual override (testing). Otherwise AR_HELMET=1
     // enables scan-by-name: the helmet's BLE address is a *random static* address
     // regenerated on every BLE start (helmet reboot), so it is discovered by GAP
@@ -221,7 +242,7 @@ pub fn run_helmet_reader(tx: UnboundedSender<HubEvent>, helmet_slot: HelmetSlot,
             None => *helmet_slot.lock().unwrap(), // filled by the glove reader's (re)scan
         };
         match target {
-            Some((dst, addr_type)) => match connect_and_pump_helmet(dst, addr_type, &tx) {
+            Some((dst, addr_type)) => match connect_and_pump_helmet(dst, addr_type, &tx, &light) {
                 Ok(()) => {
                     // Connected and streamed, then the link ended cleanly. The
                     // address is good — retry it cheaply (no scan) and reset backoff.
@@ -348,7 +369,7 @@ fn connect_and_pump_radar(
     let fd = open_att(dst, addr_type)?;
     let _guard = FdGuard(fd);
     info!("radar L2CAP ATT connected");
-    let (val_handle, cccd) = discover_char(fd, &RADAR_CHAR_UUID_LE)?;
+    let (val_handle, cccd, _light) = discover_char(fd, &RADAR_CHAR_UUID_LE)?;
     info!(
         vh = format!("0x{val_handle:04x}"),
         cccd = cccd.map(|c| format!("0x{c:04x}")),
@@ -570,6 +591,7 @@ fn connect_and_pump_helmet(
     dst: [u8; 6],
     addr_type: u8,
     tx: &UnboundedSender<HubEvent>,
+    light: &LightSync,
 ) -> std::io::Result<()> {
     let fd = open_att(dst, addr_type)?;
     let _guard = FdGuard(fd);
@@ -577,10 +599,11 @@ fn connect_and_pump_helmet(
     // Locate the telemetry characteristic by its UUID (not the cccd-1 heuristic),
     // then enable Notify on its CCCD if present. Telemetry char is Notify + READ
     // (helmet protocol §2.1); ar-hud also polls Read @500ms.
-    let (val_handle, cccd) = discover_char(fd, &HELMET_CHAR_UUID_LE)?;
+    let (val_handle, cccd, light_handle) = discover_char(fd, &HELMET_CHAR_UUID_LE)?;
     info!(
         vh = format!("0x{val_handle:04x}"),
         cccd = cccd.map(|c| format!("0x{c:04x}")),
+        light = light_handle.map(|h| format!("0x{h:04x}")),
         "helmet telemetry char located (UUID-matched)"
     );
     if let Some(c) = cccd {
@@ -594,6 +617,9 @@ fn connect_and_pump_helmet(
     let mut buf = [0u8; 256];
     let mut frames: u64 = 0;
     let mut empty_polls: u32 = 0;
+    // Turn-signal downlink: force a sync on every (re)connect (None ≠ any seq) —
+    // the 200U may have rebooted and lost its latched LEFT/RIGHT state.
+    let mut light_seq_written: Option<u32> = None;
     loop {
         // 1) drain a pushed notification if one is waiting (short poll).
         match att_read(fd, &mut buf, 150) {
@@ -636,17 +662,48 @@ fn connect_and_pump_helmet(
         } else {
             empty_polls = 0;
         }
+        // 3) turn-signal downlink: when the press plane advanced the seq, write
+        //    the light frame `210,HEAD,LEFT,RIGHT,211` to 0xFFE2 (ATT Write
+        //    Request; snapshot_lights_20260702 BLE_API.md). The frame is
+        //    all-or-nothing, so every write must assert a HEAD state too — the
+        //    200helmet's PF6 head light defaults ON at boot, and riding wants it
+        //    on, so we assert 1 (override: AR_HELMET_HEADLIGHT=0). A failed
+        //    write means the link died → reconnect.
+        if let Some(lh) = light_handle {
+            let cmd = *light.lock().unwrap();
+            if light_seq_written != Some(cmd.seq) {
+                let head = match std::env::var("AR_HELMET_HEADLIGHT").as_deref() {
+                    Ok("0") => 0,
+                    _ => 1,
+                };
+                let frame = format!("210,{},{},{},211", head, cmd.left as u8, cmd.right as u8);
+                let mut pdu = vec![0x12, (lh & 0xff) as u8, (lh >> 8) as u8];
+                pdu.extend_from_slice(frame.as_bytes());
+                if att_write(fd, &pdu).is_err() {
+                    warn!("helmet light write failed — reconnecting");
+                    return Ok(());
+                }
+                let _ = att_read_until(fd, &[0x13], 3);
+                info!(%frame, seq = cmd.seq, "helmet light cmd → 0xFFE2");
+                light_seq_written = Some(cmd.seq);
+            }
+        }
         thread::sleep(Duration::from_millis(500));
     }
 }
 
 /// Find Information sweep locating the value handle of the characteristic matching
-/// `uuid_le`, plus the first CCCD (0x2902) after it (None if the char has no CCCD).
-fn discover_char(fd: c_int, uuid_le: &[u8; 16]) -> std::io::Result<(u16, Option<u16>)> {
+/// `uuid_le`, plus the first CCCD (0x2902) after it (None if the char has no CCCD),
+/// plus the light-control char 0xFFE2 (None on helmets without one).
+fn discover_char(
+    fd: c_int,
+    uuid_le: &[u8; 16],
+) -> std::io::Result<(u16, Option<u16>, Option<u16>)> {
     att_write(fd, &[0x02, 0xf7, 0x00])?; // request ATT_MTU = 247
     let _ = att_read_until(fd, &[0x03], 10);
     let mut value_handle: Option<u16> = None;
     let mut cccd: Option<u16> = None;
+    let mut light_handle: Option<u16> = None;
     let mut start: u16 = 0x0001;
     loop {
         att_write(fd, &[0x04, (start & 0xff) as u8, (start >> 8) as u8, 0xff, 0xff])?;
@@ -667,6 +724,8 @@ fn discover_char(fd: c_int, uuid_le: &[u8; 16]) -> std::io::Result<(u16, Option<
             // Telemetry char = 16-bit 0xFFE1 (real helmet) or the 128-bit spec UUID.
             if (step == 18 && uuid == uuid_le) || (step == 4 && uuid == FFE1_UUID_LE) {
                 value_handle = Some(handle);
+            } else if step == 4 && uuid == FFE2_UUID_LE {
+                light_handle = Some(handle); // turn-signal downlink char
             } else if step == 4 && uuid == CCCD_UUID_LE {
                 if let (Some(vh), None) = (value_handle, cccd) {
                     if handle > vh {
@@ -683,7 +742,7 @@ fn discover_char(fd: c_int, uuid_le: &[u8; 16]) -> std::io::Result<(u16, Option<
         start = last + 1;
     }
     match value_handle {
-        Some(vh) => Ok((vh, cccd)),
+        Some(vh) => Ok((vh, cccd, light_handle)),
         None => Err(std::io::Error::new(
             std::io::ErrorKind::NotFound,
             "helmet telemetry char UUID not found",

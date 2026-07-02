@@ -1,0 +1,50 @@
+// TurnSignalV2 — rider-initiated turn-intent indicator (glove press pattern
+// → hub LS:/RS: socket lines → left-signal/right-signal properties).
+//
+// Placement contract (spec §Safety): lives on the WINGS of the threat-banner
+// slot at y≈170, outside the central 640×360 FOV zone, and is declared BEFORE
+// ThreatBannerV2 so a CRITICAL banner always paints above it. Gentle ≤1 Hz
+// two-step breathing (same idiom as ThreatBannerV2), never a hard blink —
+// motion in the periphery is reserved for threats.
+
+import { Theme } from "../theme.slint";
+
+export component TurnSignalV2 inherits Rectangle {
+    in property <bool>  is-left: true;
+    in property <float> anim-t: 0.0;
+
+    width: 150px;
+    height: 56px;
+    // Faint amber pill, visually one family with the threat banner's pill.
+    background: rgba(255, 176, 32, 0.08);
+    border-width: 1px;
+    border-color: rgba(255, 176, 32, 0.55);
+    border-radius: 6px;
+    // 1 Hz two-step breathing; low amplitude so the eye is not dragged here.
+    opacity: mod(root.anim-t, 1.0) < 0.5 ? 0.95 : 0.55;
+
+    HorizontalLayout {
+        x: 0; y: 0;
+        width: parent.width;
+        height: parent.height;
+        alignment: center;
+        spacing: 10px;
+        Text {
+            vertical-alignment: center;
+            text: root.is-left ? "←" : "→";
+            font-family: Theme.font;
+            font-size: 34px;
+            font-weight: 700;
+            color: Theme.warn;
+        }
+        Text {
+            vertical-alignment: center;
+            text: root.is-left ? "TURN L" : "TURN R";
+            font-family: Theme.font;
+            font-size: 18px;
+            font-weight: 600;
+            letter-spacing: 2px;
+            color: Theme.warn;
+        }
+    }
+}

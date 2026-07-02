@@ -237,10 +237,18 @@ static void put_i16(uint8_t *p, int32_t v)
 static const int32_t s_open[5] = {24, 55, 27, 23, 33};
 static const int32_t s_fist[5] = {8354, 18122, 16415, 16353, 2046};
 static const uint8_t s_slot[5] = {3, 4, 0, 1, 2};   /* map ring,pinky,thumb,index,middle */
+/* Per-channel Schmitt thresholds: ring (ch0) + pinky (ch1) get a LOWER bar --
+ * 57.5% of the calibrated hard squeeze proved unreachable for the weak fingers
+ * in the 2026-07-02 live turn-signal session. Thumb keeps the strict bar (it
+ * was comfortable); index/middle stay strict (they are the brake fingers). */
+static const int32_t s_hi[5] = {300, 300, JUDGE_HI, JUDGE_HI, JUDGE_HI};
+static const int32_t s_lo[5] = {200, 200, JUDGE_LO, JUDGE_LO, JUDGE_LO};
 #else               /* glove_L (flex) - calib_L.json */
 static const int32_t s_open[5] = {232, 499, 451, 404, 873};
 static const int32_t s_fist[5] = {1, 59, 38, 37, 123};
 static const uint8_t s_slot[5] = {0, 1, 4, 3, 2};   /* map thumb,index,pinky,ring,middle */
+static const int32_t s_hi[5] = {JUDGE_HI, JUDGE_HI, JUDGE_HI, JUDGE_HI, JUDGE_HI};
+static const int32_t s_lo[5] = {JUDGE_LO, JUDGE_LO, JUDGE_LO, JUDGE_LO, JUDGE_LO};
 #endif
 static bool s_active[5];        /* per-channel Schmitt state */
 
@@ -674,9 +682,9 @@ static void glove_task(void *arg)
         for (i = 0; i < 5; i++) {
             int32_t n = judge_norm(s_open[i], s_fist[i], bend_raw[i]);
             if (s_active[i]) {
-                if (n < JUDGE_LO)
+                if (n < s_lo[i])
                     s_active[i] = false;
-            } else if (n > JUDGE_HI) {
+            } else if (n > s_hi[i]) {
                 s_active[i] = true;
             }
             bend[s_slot[i]] = s_active[i] ? 1000 : 0;
