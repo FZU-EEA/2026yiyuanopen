@@ -3,8 +3,10 @@ package com.yiyuan.smarthome
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +44,7 @@ import com.yiyuan.smarthome.ui.MonitorScreen
 import com.yiyuan.smarthome.ui.RadarScreen
 import com.yiyuan.smarthome.ui.SensorScreen
 import com.yiyuan.smarthome.ui.Tok
+import com.yiyuan.smarthome.ui.pressScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
@@ -118,22 +121,24 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
                                 verticalAlignment = Alignment.CenterVertically) {
                                 tabs.forEachIndexed { i, t ->
                                     val sel = tab == i
+                                    val bg by animateColorAsState(
+                                        if (sel) Tok.Blue.copy(alpha = 0.13f) else Color.Transparent,
+                                        tween(250), label = "navBg")
+                                    val tint by animateColorAsState(
+                                        if (sel) Tok.Blue else Tok.Text2, tween(250), label = "navTint")
                                     Column(
                                         Modifier.weight(1f)
-                                            .clip(RoundedCornerShape(22.dp))
-                                            .clickable { tab = i }
-                                            .background(if (sel) Tok.Blue.copy(alpha = 0.13f) else Color.Transparent,
-                                                RoundedCornerShape(22.dp))
+                                            .then(pressScale(RoundedCornerShape(22.dp)) { tab = i })
+                                            .background(bg, RoundedCornerShape(22.dp))
                                             .padding(vertical = 7.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
                                         Icon(if (sel) t.filled else t.outlined, null,
-                                            Modifier.size(24.dp),
-                                            tint = if (sel) Tok.Blue else Tok.Text2)
+                                            Modifier.size(24.dp), tint = tint)
                                         Spacer(Modifier.height(2.dp))
                                         Text(t.label, fontSize = 11.sp,
                                             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (sel) Tok.Blue else Tok.Text2)
+                                            color = tint)
                                     }
                                 }
                             }
@@ -142,11 +147,13 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
                 },
             ) { pad ->
                 Box(Modifier.padding(pad)) {
-                    when (tab) {
-                        0 -> DevicesScreen(ui, vm)
-                        1 -> SensorScreen(ui)
-                        2 -> RadarScreen(ui)
-                        3 -> MonitorScreen(ui, vm)
+                    Crossfade(targetState = tab, animationSpec = tween(220), label = "tab") { t ->
+                        when (t) {
+                            0 -> DevicesScreen(ui, vm)
+                            1 -> SensorScreen(ui)
+                            2 -> RadarScreen(ui)
+                            3 -> MonitorScreen(ui, vm)
+                        }
                     }
                 }
             }

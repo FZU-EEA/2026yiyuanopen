@@ -1,7 +1,9 @@
 package com.yiyuan.smarthome.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -131,7 +133,9 @@ fun DevicesScreen(ui: UiState, vm: AppViewModel) {
                     items(ui.family) { m ->
                         val tint = if (m.avatarColor != 0L) Color(m.avatarColor or 0xFF000000) else Tok.Blue
                         Column(horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { vm.setPresence(m.id, !m.present) }.padding(4.dp)) {
+                            modifier = Modifier
+                                .then(pressScale(RoundedCornerShape(14.dp)) { vm.setPresence(m.id, !m.present) })
+                                .padding(4.dp)) {
                             Box(contentAlignment = Alignment.BottomEnd) {
                                 Box(Modifier.size(48.dp)
                                     .background(if (m.present) tint.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.5f), CircleShape),
@@ -214,19 +218,24 @@ private fun sceneIcon(id: String, name: String): ImageVector {
 @Composable
 private fun DeviceTile(d: DeviceState, onToggle: () -> Unit, onDetail: () -> Unit) {
     val accent = deviceAccent(d.type)
+    // 开关状态全部走渐变动画,避免瞬间跳色
+    val bubble by animateColorAsState(if (d.on) accent else Color.White.copy(alpha = 0.45f), tween(260), label = "bub")
+    val iconTint by animateColorAsState(if (d.on) Color.White else Tok.Text2, tween(260), label = "ict")
+    val nameColor by animateColorAsState(if (d.on) Tok.Text1 else Tok.Text2, tween(260), label = "nmc")
+    val statusColor by animateColorAsState(if (d.on) accent else Tok.Text3, tween(260), label = "stc")
+    val dim by animateFloatAsState(if (d.on) 0f else 0.30f, tween(260), label = "dim")
     GlassSurface(
         onClick = onToggle,
         shape = Tile,
-        level = if (d.on) GlassLevel.Bright else GlassLevel.Dim,
+        level = GlassLevel.Bright,
         modifier = Modifier.height(104.dp),
     ) {
+        Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = dim)))   // 关闭态整体提亮变"雾"
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(34.dp)
-                    .background(if (d.on) accent else Color.White.copy(alpha = 0.45f), CircleShape),
+                Box(Modifier.size(34.dp).background(bubble, CircleShape),
                     contentAlignment = Alignment.Center) {
-                    Icon(deviceIcon(d.type), null, Modifier.size(18.dp),
-                        tint = if (d.on) Color.White else Tok.Text2)
+                    Icon(deviceIcon(d.type), null, Modifier.size(18.dp), tint = iconTint)
                 }
                 Spacer(Modifier.weight(1f))
                 if (d.max > d.min) {
@@ -238,12 +247,12 @@ private fun DeviceTile(d: DeviceState, onToggle: () -> Unit, onDetail: () -> Uni
             }
             Spacer(Modifier.weight(1f))
             Text(d.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                color = if (d.on) Tok.Text1 else Tok.Text2,
+                color = nameColor,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 if (d.on) (d.valueLabel.ifBlank { "开启" }) else "关闭",
                 fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                color = if (d.on) accent else Tok.Text3,
+                color = statusColor,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
