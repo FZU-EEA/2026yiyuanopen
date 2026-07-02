@@ -202,7 +202,11 @@ export component MainWindow inherits Window {
             spacing: 12px;
             Text {
                 vertical-alignment: center;
-                text: floor(root.speed-kmh) + "." + floor(mod(root.speed-kmh * 10.0, 10.0));
+                // Behavior.md §GPS loss: speed reads "—" without a GNSS fix
+                // (SPD is GPS-derived, so a number here would be a lie).
+                text: root.gps-ok
+                    ? floor(root.speed-kmh) + "." + floor(mod(root.speed-kmh * 10.0, 10.0))
+                    : "—";
                 font-family: Theme.font;
                 font-size: Theme.fs-display-sm;
                 font-weight: 400;
@@ -232,6 +236,7 @@ export component MainWindow inherits Window {
         accent: Theme.primary;
         nav: Theme.nav;
         heading-deg: root.heading-deg;
+        gps-ok: root.gps-ok;
         roads-d: root.map-roads-d;
         route-d: root.map-route-d;
     }

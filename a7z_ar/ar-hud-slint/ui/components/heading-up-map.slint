@@ -15,6 +15,9 @@ export component HeadingUpMap inherits Rectangle {
     in property <color>  accent:  Theme.primary;
     in property <color>  nav:     Theme.nav;
     in property <float>  heading-deg: 0.0;
+    // GNSS lock (Behavior.md §1.1: ≥ 4 sats). false ⇒ the viewport dims and
+    // shows NO GNSS; the last good position stays visible underneath.
+    in property <bool>   gps-ok:  true;
 
     // Slint Path command strings — pre-rotated by Rust so the rider's
     // direction-of-travel is always UP (heading-up). Single tactical-green
@@ -137,6 +140,24 @@ export component HeadingUpMap inherits Rectangle {
             horizontal-alignment: center; vertical-alignment: center;
             text: "N"; font-family: Theme.font;
             font-size: 20px; font-weight: 700; color: root.accent;
+        }
+
+        // ─── NO GNSS veil — GPS invalid or telemetry stale ─────────
+        Rectangle {
+            x: 0; y: 0; width: parent.width; height: parent.height;
+            background: rgba(0, 0, 0, 0.55);
+            visible: !root.gps-ok;
+        }
+        Text {
+            x: 0; y: 0; width: parent.width; height: parent.height;
+            horizontal-alignment: center; vertical-alignment: center;
+            text: "NO GNSS";
+            visible: !root.gps-ok;
+            font-family: Theme.font;
+            font-size: 32px;
+            font-weight: 700;
+            letter-spacing: 6px;
+            color: Theme.warn;
         }
     }
 

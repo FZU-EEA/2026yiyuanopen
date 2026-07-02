@@ -58,6 +58,11 @@ pub fn run_socket(tx: Sender<HudData>) {
     // self-detect — otherwise the ring + status strip would show a stale
     // "online" forever after the radar disconnects.
     const RADAR_FAIL_TIMEOUT: Duration = Duration::from_secs(3);
+    // No SAT: key for this long ⇒ the GNSS telemetry feed is stale (helmet link
+    // down, F413 rebooting, old firmware without GNSS keys). The 200U emits a
+    // telemetry frame every ~1-3 s, so 10 s of silence is unambiguous. gps_ok
+    // latches false (map shows NO GNSS) until SAT frames resume.
+    const GPS_FAIL_TIMEOUT: Duration = Duration::from_secs(10);
     std::thread::spawn(move || loop {
         match UnixStream::connect(PATH) {
             Ok(mut stream) => {
@@ -69,6 +74,8 @@ pub fn run_socket(tx: Sender<HudData>) {
                 let mut buf = [0u8; 256];
                 let mut last_radar = Instant::now();
                 let mut radar_offline = false;
+                let mut last_gps = Instant::now();
+                let mut gps_offline = false;
                 loop {
                     match stream.read(&mut buf) {
                         Ok(0) => {
@@ -80,6 +87,10 @@ pub fn run_socket(tx: Sender<HudData>) {
                             if contains_radar(&buf[..n]) {
                                 last_radar = Instant::now();
                                 radar_offline = false;
+                            }
+                            if contains_sat(&buf[..n]) {
+                                last_gps = Instant::now();
+                                gps_offline = false;
                             }
                             if let Some(snap) = state.feed(&buf[..n]) {
                                 if tx.send(snap).is_err() {
@@ -106,6 +117,14 @@ pub fn run_socket(tx: Sender<HudData>) {
                         }
                         radar_offline = true;
                     }
+                    // GNSS-feed liveness: same self-detect pattern as radar —
+                    // the producer goes silent rather than sending a sentinel.
+                    if !gps_offline && last_gps.elapsed() > GPS_FAIL_TIMEOUT {
+                        if tx.send(state.mark_gps_offline()).is_err() {
+                            return; // UI gone
+                        }
+                        gps_offline = true;
+                    }
                 }
                 // Socket gone entirely ⇒ radar is offline too; tell the UI before
                 // we sleep & reconnect so the strip never shows a stale "online".
@@ -123,6 +142,13 @@ pub fn run_socket(tx: Sender<HudData>) {
 /// or `RADAR_OK:` heartbeat) — used as the radar-liveness signal on the socket.
 fn contains_radar(bytes: &[u8]) -> bool {
     bytes.windows(5).any(|w| w == b"RADAR")
+}
+
+/// `SAT:` in the byte stream ⇒ this chunk carries a GNSS telemetry frame from
+/// the 200U (the key is emitted every frame, fix or not), so the GNSS feed is
+/// alive even if the fix itself is invalid.
+fn contains_sat(bytes: &[u8]) -> bool {
+    bytes.windows(4).any(|w| w == b"SAT:")
 }
 
 /// Spawn the BLE worker thread. Returns immediately; the thread loops forever.
@@ -404,6 +430,14 @@ impl ParseState {
         self.snap.clone()
     }
 
+    /// Force GNSS invalid (stale-telemetry watchdog in `run_socket`) and return
+    /// the snapshot. lat/lon keep their last good value — only the lock drops.
+    pub(crate) fn mark_gps_offline(&mut self) -> HudData {
+        self.snap.gps_ok = false;
+        self.snap.satellites = 0;
+        self.snap.clone()
+    }
+
     fn apply_line(&mut self, raw: &str) {
         // 1) Line-level `*HH` XOR checksum (40-§2 / 20-§2.2.5). A present-but-
         //    invalid checksum drops the WHOLE line — never mutates UI state.
@@ -427,7 +461,12 @@ impl ParseState {
             let v = v.trim();
             match k {
                 "HR"       => self.snap.heart_rate = v.parse().unwrap_or(0),
-                "SPD"      => self.snap.speed = v.parse().unwrap_or(0),
+                "SPD"      => {
+                    // Legacy int field + the V2 readout both come from the
+                    // 200U's GPS-derived speed (integer km/h on the wire).
+                    self.snap.speed = v.parse().unwrap_or(0);
+                    self.snap.speed_kmh = self.snap.speed as f32;
+                }
                 "DEST"     => self.snap.destination = v.to_string(),
                 "TIME"     => self.snap.remaining_time = v.to_string(),
                 "DIST"     => self.snap.remaining_distance = v.to_string(),
@@ -436,6 +475,27 @@ impl ParseState {
                 "TDIST"    => self.snap.next_turn_distance = v.to_string(),
                 "LS"       => self.snap.left_signal = v == "1",
                 "RS"       => self.snap.right_signal = v == "1",
+                // GNSS from the 200U. The EC200U's QBTGATSNOD AT notify caps
+                // the payload at ~12 bytes (11 confirmed OK, 13 rejected), so
+                // the firmware rotates single-key frames and uses one-letter
+                // keys for position: A=lat, O=lon ("A:24.90855\n" = 11 B).
+                // 0 = no fix — never recentre the map on the Gulf of Guinea,
+                // keep the last good position under the NO GNSS veil.
+                "LAT" | "A" => {
+                    if let Ok(x) = v.parse::<f64>() {
+                        if x != 0.0 { self.snap.lat = x; }
+                    }
+                }
+                "LON" | "O" => {
+                    if let Ok(x) = v.parse::<f64>() {
+                        if x != 0.0 { self.snap.lon = x; }
+                    }
+                }
+                // Behavior.md §1.1: ≥ 4 sats = ride-ready fix.
+                "SAT"      => {
+                    self.snap.satellites = v.parse().unwrap_or(0);
+                    self.snap.gps_ok = self.snap.satellites >= 4;
+                }
                 "RADAR_OK" => self.snap.radar_ok = v == "1",
                 _ => {}
             }
@@ -642,5 +702,61 @@ mod tests {
         st.apply_line("HR:120;RADAR_OK:0;SPD:20");
         assert!(!st.snap.radar_ok);
         assert_eq!(st.snap.heart_rate, 120);
+    }
+
+    // ---- (d) GNSS keys from the 200U telemetry (LAT/LON/SAT + short A/O)
+    #[test]
+    fn gps_fix_updates_position_and_lock() {
+        let mut st = ParseState::default();
+        st.apply_line("HR:0;SPD:0;LAT:24.90855;LON:118.58743;SAT:6");
+        assert_eq!(st.snap.lat, 24.90855);
+        assert_eq!(st.snap.lon, 118.58743);
+        assert_eq!(st.snap.satellites, 6);
+        assert!(st.snap.gps_ok);
+    }
+
+    #[test]
+    fn gps_rotating_single_key_frames_accumulate() {
+        // The 200U sends one short frame per tick (AT notify ~12-byte cap):
+        let mut st = ParseState::default();
+        st.apply_line("A:24.90855");
+        st.apply_line("O:118.58743");
+        st.apply_line("SAT:7");
+        st.apply_line("SPD:23");
+        assert_eq!(st.snap.lat, 24.90855);
+        assert_eq!(st.snap.lon, 118.58743);
+        assert!(st.snap.gps_ok);
+        assert_eq!(st.snap.speed_kmh, 23.0);
+    }
+
+    #[test]
+    fn gps_below_four_sats_is_not_ride_ready() {
+        let mut st = ParseState::default();
+        st.apply_line("LAT:24.90855;LON:118.58743;SAT:3");
+        assert!(!st.snap.gps_ok); // Behavior.md §1.1: ≥ 4 sats required
+        st.apply_line("SAT:4");
+        assert!(st.snap.gps_ok);
+    }
+
+    #[test]
+    fn gps_no_fix_keeps_last_position() {
+        let mut st = ParseState::default();
+        st.apply_line("LAT:24.90855;LON:118.58743;SAT:6");
+        // Fix lost: firmware sends zeros — position must NOT jump to 0,0.
+        st.apply_line("HR:0;SPD:0;LAT:0;LON:0;SAT:0");
+        assert_eq!(st.snap.lat, 24.90855);
+        assert_eq!(st.snap.lon, 118.58743);
+        assert_eq!(st.snap.satellites, 0);
+        assert!(!st.snap.gps_ok);
+    }
+
+    #[test]
+    fn mark_gps_offline_drops_lock_keeps_position() {
+        let mut st = ParseState::default();
+        st.apply_line("LAT:24.90855;LON:118.58743;SAT:6");
+        let snap = st.mark_gps_offline();
+        assert!(!snap.gps_ok);
+        assert_eq!(snap.satellites, 0);
+        assert_eq!(snap.lat, 24.90855);
     }
 }
