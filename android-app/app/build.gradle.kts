@@ -44,4 +44,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // 液态玻璃: backdrop blur(1.2.2 对口 Compose 1.7.x; Android 12+ 真模糊, 以下版本回退半透明)
+    implementation("dev.chrisbanes.haze:haze:1.2.2")
+    implementation("dev.chrisbanes.haze:haze-materials:1.2.2")
 }

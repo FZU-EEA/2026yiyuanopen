@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -23,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -31,12 +33,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.yiyuan.smarthome.ui.AmbientBackground
 import com.yiyuan.smarthome.ui.AppTheme
 import com.yiyuan.smarthome.ui.DevicesScreen
+import com.yiyuan.smarthome.ui.GlassSurface
+import com.yiyuan.smarthome.ui.LocalHazeState
 import com.yiyuan.smarthome.ui.MonitorScreen
 import com.yiyuan.smarthome.ui.RadarScreen
 import com.yiyuan.smarthome.ui.SensorScreen
 import com.yiyuan.smarthome.ui.Tok
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,56 +80,75 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
         TabSpec("监控", Icons.Filled.Videocam, Icons.Outlined.Videocam, "监控"),
     )
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val hazeState = remember { HazeState() }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        containerColor = Tok.Bg,
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            LargeTopAppBar(
-                title = { Text(tabs[tab].title, fontWeight = FontWeight.Bold, color = Tok.Text1) },
-                colors = TopAppBarDefaults.largeTopAppBarColors(
-                    containerColor = Tok.Bg,
-                    scrolledContainerColor = Color(0xFFF7F8FA),
-                    titleContentColor = Tok.Text1),
-                actions = {
-                    TopStatusPill(ui.demoMode, ui.connected)
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Filled.Settings, "设置", tint = Tok.Text2)
+    CompositionLocalProvider(LocalHazeState provides hazeState) {
+        Box(Modifier.fillMaxSize()) {
+            // 玻璃的"内容":彩色环境底,所有 GlassSurface 对它做背景模糊
+            AmbientBackground(Modifier.fillMaxSize().hazeSource(hazeState))
+
+            Scaffold(
+                modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+                containerColor = Color.Transparent,
+                snackbarHost = { SnackbarHost(snackbar) },
+                topBar = {
+                    LargeTopAppBar(
+                        title = { Text(tabs[tab].title, fontWeight = FontWeight.Bold, color = Tok.Text1) },
+                        colors = TopAppBarDefaults.largeTopAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = Color(0xCCF3F6FC),
+                            titleContentColor = Tok.Text1),
+                        actions = {
+                            TopStatusPill(ui.demoMode, ui.connected)
+                            Spacer(Modifier.width(8.dp))
+                            IconButton(onClick = { showSettings = true }) {
+                                Icon(Icons.Filled.Settings, "设置", tint = Tok.Text2)
+                            }
+                        },
+                        scrollBehavior = scroll,
+                    )
+                },
+                bottomBar = {
+                    // 悬浮玻璃胶囊导航(iOS 26 液态玻璃标志元素)
+                    Box(Modifier.fillMaxWidth().navigationBarsPadding()
+                        .padding(start = 20.dp, end = 20.dp, bottom = 14.dp, top = 6.dp)) {
+                        GlassSurface(shape = RoundedCornerShape(34.dp),
+                            modifier = Modifier.fillMaxWidth().height(66.dp)) {
+                            Row(Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                tabs.forEachIndexed { i, t ->
+                                    val sel = tab == i
+                                    Column(
+                                        Modifier.weight(1f)
+                                            .clip(RoundedCornerShape(22.dp))
+                                            .clickable { tab = i }
+                                            .background(if (sel) Tok.Blue.copy(alpha = 0.13f) else Color.Transparent,
+                                                RoundedCornerShape(22.dp))
+                                            .padding(vertical = 7.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Icon(if (sel) t.filled else t.outlined, null,
+                                            Modifier.size(24.dp),
+                                            tint = if (sel) Tok.Blue else Tok.Text2)
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(t.label, fontSize = 11.sp,
+                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (sel) Tok.Blue else Tok.Text2)
+                                    }
+                                }
+                            }
+                        }
                     }
                 },
-                scrollBehavior = scroll,
-            )
-        },
-        bottomBar = {
-            Column {
-                HorizontalDivider(thickness = 0.5.dp, color = Tok.Divider)
-                NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
-                    tabs.forEachIndexed { i, t ->
-                        NavigationBarItem(
-                            selected = tab == i,
-                            onClick = { tab = i },
-                            icon = { Icon(if (tab == i) t.filled else t.outlined, null) },
-                            label = { Text(t.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                indicatorColor = Tok.BlueTint,
-                                selectedIconColor = Tok.Blue,
-                                selectedTextColor = Tok.Blue,
-                                unselectedIconColor = Tok.Text2,
-                                unselectedTextColor = Tok.Text2),
-                        )
+            ) { pad ->
+                Box(Modifier.padding(pad)) {
+                    when (tab) {
+                        0 -> DevicesScreen(ui, vm)
+                        1 -> SensorScreen(ui)
+                        2 -> RadarScreen(ui)
+                        3 -> MonitorScreen(ui, vm)
                     }
                 }
-            }
-        },
-    ) { pad ->
-        Box(Modifier.padding(pad).background(Tok.Bg)) {
-            when (tab) {
-                0 -> DevicesScreen(ui, vm)
-                1 -> SensorScreen(ui)
-                2 -> RadarScreen(ui)
-                3 -> MonitorScreen(ui, vm)
             }
         }
     }
@@ -138,7 +164,7 @@ private fun TopStatusPill(demo: Boolean, connected: Boolean) {
         connected -> Triple(Tok.GreenBg, Tok.GreenText, "在线")
         else -> Triple(Tok.RedBg, Color(0xFFD93025), "离线")
     }
-    Surface(shape = RoundedCornerShape(50), color = bg) {
+    Surface(shape = RoundedCornerShape(50), color = bg.copy(alpha = 0.85f)) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(6.dp).background(fg, CircleShape))
