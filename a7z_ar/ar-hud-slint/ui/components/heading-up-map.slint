@@ -82,8 +82,15 @@ export component HeadingUpMap inherits Rectangle {
         // Tactical mono: just roads + route, both green. Rider arrow
         // stays fixed pointing UP; Rust rotates the path geometry by
         // -heading_deg so the direction of travel is always forward.
+        //
+        // viewbox MUST be pinned to the Rust projection space (406×174,
+        // main.rs MAP_VIEWPORT_W/H). Without an explicit viewbox Slint
+        // auto-fits the path's own bounding box into the element — any
+        // geometry, however far off-viewport, gets scaled into view and
+        // the map stops responding to rider position entirely.
         Path {
             x: 0; y: 0; width: parent.width; height: parent.height;
+            viewbox-width: 406; viewbox-height: 174;
             commands: root.roads-d;
             stroke: rgba(123, 255, 89, 0.65);
             stroke-width: 1.5px;
@@ -95,6 +102,7 @@ export component HeadingUpMap inherits Rectangle {
         // approximate the "引导式 leading-light" feel.
         Path {
             x: 0; y: 0; width: parent.width; height: parent.height;
+            viewbox-width: 406; viewbox-height: 174;
             commands: root.route-d;
             stroke: rgba(34, 211, 238, 0.18);   // #22D3EE wide halo
             stroke-width: 9px;
@@ -102,6 +110,7 @@ export component HeadingUpMap inherits Rectangle {
         }
         Path {
             x: 0; y: 0; width: parent.width; height: parent.height;
+            viewbox-width: 406; viewbox-height: 174;
             commands: root.route-d;
             stroke: rgba(34, 211, 238, 0.45);   // mid glow
             stroke-width: 5px;
@@ -109,6 +118,7 @@ export component HeadingUpMap inherits Rectangle {
         }
         Path {
             x: 0; y: 0; width: parent.width; height: parent.height;
+            viewbox-width: 406; viewbox-height: 174;
             commands: root.route-d;
             stroke: #7DE7FF;                    // bright core (slightly lifted cyan)
             stroke-width: 2px;
@@ -204,7 +214,7 @@ export component HeadingUpMap inherits Rectangle {
             width: 48px; height: parent.height;
             vertical-alignment: center;
             horizontal-alignment: right;
-            text: "200M";
+            text: "40M";   // 100 px bar × 0.4 m/px (mbtiles_map::M_PER_PX)
             font-family: Theme.font;
             font-size: 18px;
             font-weight: 600;

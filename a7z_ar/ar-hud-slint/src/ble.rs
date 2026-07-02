@@ -483,12 +483,18 @@ impl ParseState {
                 // keep the last good position under the NO GNSS veil.
                 "LAT" | "A" => {
                     if let Ok(x) = v.parse::<f64>() {
-                        if x != 0.0 { self.snap.lat = x; }
+                        if x != 0.0 {
+                            self.snap.lat = x;
+                            tracing::debug!(lat = x, "gnss lat update");
+                        }
                     }
                 }
                 "LON" | "O" => {
                     if let Ok(x) = v.parse::<f64>() {
-                        if x != 0.0 { self.snap.lon = x; }
+                        if x != 0.0 {
+                            self.snap.lon = x;
+                            tracing::debug!(lon = x, "gnss lon update");
+                        }
                     }
                 }
                 // Behavior.md §1.1: ≥ 4 sats = ride-ready fix.

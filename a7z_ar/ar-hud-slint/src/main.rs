@@ -192,6 +192,7 @@ fn main() -> anyhow::Result<()> {
     // Latest radar threats, cached so the border glow can be regenerated every
     // tick (keeps the CRITICAL blink animating between radar frames).
     let mut last_threats: Vec<data::RadarThreat> = Vec::new();
+    let mut last_pos = (f64::NAN, f64::NAN);
 
     // Vector mbtiles (single-colour tactical, heading-up rotation).
     let mbtiles = mbtiles_map::MbtilesMap::open(std::path::Path::new(MBTILES_PATH))
@@ -231,6 +232,10 @@ fn main() -> anyhow::Result<()> {
         ui.set_clock_time(SharedString::from(format!("{:02}:{:02}", hh, mm)));
 
         if let Some(d) = latest {
+            if (d.lat, d.lon) != last_pos {
+                last_pos = (d.lat, d.lon);
+                info!(lat = d.lat, lon = d.lon, "render pos changed");
+            }
             // ----- Vector map (mbtiles, single-colour, heading-up) -----
             if let Some(m) = &mbtiles {
                 let f = m.project_frame(
