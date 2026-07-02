@@ -1,16 +1,23 @@
 package com.yiyuan.smarthome.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,7 +63,17 @@ fun GlassSurface(
     else
         Brush.linearGradient(listOf(Color.White.copy(alpha = 0.80f), Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.50f)))
 
-    var m = modifier.clip(shape)
+    // iOS 式按压反馈: 缩放 + 弹簧回弹(玻璃上不用安卓涟漪)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && onClick != null) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
+        label = "glassPress")
+
+    var m = modifier
+    if (onClick != null) m = m.graphicsLayer { scaleX = scale; scaleY = scale }
+    m = m.clip(shape)
     m = if (haze != null) m.hazeEffect(haze, style)
     else m.background(   // 无 haze(理论不发生)/低版本兜底: 半透明
         when (level) {
@@ -65,8 +82,23 @@ fun GlassSurface(
             GlassLevel.Dark -> Color(0xE610151B)
         })
     m = m.border(1.dp, borderBrush, shape)
-    if (onClick != null) m = m.clickable(onClick = onClick)
+    if (onClick != null) m = m.clickable(interactionSource = interaction, indication = null, onClick = onClick)
     Box(m, propagateMinConstraints = true) { content() }
+}
+
+/** 非玻璃可点元素的按压缩放(导航项/头像等),替代涟漪。 */
+@Composable
+fun pressScale(shape: Shape, onClick: () -> Unit): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 900f),
+        label = "press")
+    return Modifier
+        .graphicsLayer { scaleX = scale; scaleY = scale }
+        .clip(shape)
+        .clickable(interactionSource = interaction, indication = null, onClick = onClick)
 }
 
 /** 彩色环境底:玻璃需要有颜色可折射。大半径柔和径向渐变色斑,静态零开销。 */

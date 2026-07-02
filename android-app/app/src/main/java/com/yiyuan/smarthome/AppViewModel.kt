@@ -162,21 +162,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------- 控制(演示时本地改,联机时走 REST,WS 回推真值) ----------------
+    // 全部乐观更新: 点击立即改本地状态(动画即时反馈), 真机模式下 WS 回推真值纠正
     fun toggleDevice(id: String) {
-        if (_ui.value.demoMode) { mutateDevice(id) { it.copy(on = !it.on) }; return }
+        mutateDevice(id) { it.copy(on = !it.on) }
+        if (_ui.value.demoMode) return
         viewModelScope.launch { report(client.toggleDevice(id)) }
     }
     fun setDeviceValue(id: String, v: Double) {
-        if (_ui.value.demoMode) { mutateDevice(id) { it.copy(value = v, on = true) }; return }
+        mutateDevice(id) { it.copy(value = v, on = true) }
+        if (_ui.value.demoMode) return
         viewModelScope.launch { report(client.setDeviceValue(id, v)) }
     }
     fun activateScene(id: String) { if (!_ui.value.demoMode) viewModelScope.launch { report(client.activateScene(id)) } }
     fun setSecurityMode(m: String) {
-        if (_ui.value.demoMode) { _ui.update { it.copy(securityMode = m) }; return }
+        _ui.update { it.copy(securityMode = m) }
+        if (_ui.value.demoMode) return
         viewModelScope.launch { report(client.setSecurityMode(m)) }
     }
     fun setPresence(id: String, present: Boolean) {
-        if (_ui.value.demoMode) { _ui.update { s -> s.copy(family = s.family.map { if (it.id == id) it.copy(present = present) else it }) }; return }
+        _ui.update { s -> s.copy(family = s.family.map { if (it.id == id) it.copy(present = present) else it }) }
+        if (_ui.value.demoMode) return
         viewModelScope.launch { report(client.setFamilyPresence(id, present)) }
     }
 
