@@ -71,22 +71,51 @@ object DemoData {
         )
     }
 
-    /** 演示用假 LiDAR 帧:地面散点 + 两团"车"点 + 检测框,随 t 动。 */
+    private const val GROUND = -1.7f     // 传感器架高 ~1.7m,地面在 z=-1.7
+
+    /**
+     * 演示用假 LiDAR 帧(3D):地面同心扫描环 + 一面墙 + 立体车辆/行人点簇 + 检测框,随 t 运动。
+     * 输出 cloud 为 xyz 三元组(米),与真实解码路径同格式,可直接被 3D 视图拖动查看。
+     */
     fun lidarFrame(t: Double): LidarFrame {
         val rng = kotlin.random.Random((t * 10).toInt() + 1)
-        val pts = ArrayList<List<Float>>(620)
-        for (i in 0 until 480) {                     // 地面/环境散点
-            val ang = rng.nextFloat() * 6.2832
-            val r = rng.nextFloat() * 30f
-            pts.add(listOf((r * sin(ang)).toFloat(), (r * cos(ang)).toFloat(), rng.nextFloat() * 4f - 2f))
+        val c = ArrayList<Float>(9000)
+        fun p(x: Float, y: Float, z: Float) { c.add(x); c.add(y); c.add(z) }
+        // 地面:同心扫描环(半径越大点越多),带轻微起伏
+        var ring = 3f
+        while (ring <= 32f) {
+            val cnt = (ring * 5).toInt()
+            for (k in 0 until cnt) {
+                val a = k.toFloat() / cnt * 6.2832f
+                val rr = ring + rng.nextFloat() * 0.35f
+                p(rr * sin(a).toFloat(), rr * cos(a).toFloat(), GROUND + rng.nextFloat() * 0.08f)
+            }
+            ring += 1.4f
         }
-        val c1x = (6 * sin(t * 0.3)).toFloat();  val c1y = (13 + 3 * cos(t * 0.4)).toFloat()
-        val c2x = (-8 + 2 * cos(t * 0.5)).toFloat(); val c2y = (8 + 2 * sin(t * 0.3)).toFloat()
-        repeat(70) { pts.add(listOf(c1x + rng.nextFloat() * 2 - 1, c1y + rng.nextFloat() * 3 - 1.5f, rng.nextFloat() * 1.5f)) }
-        repeat(50) { pts.add(listOf(c2x + rng.nextFloat() * 1.5f - 0.75f, c2y + rng.nextFloat() * 2 - 1, rng.nextFloat())) }
+        // 右侧一面"墙/建筑":竖直点面(给 3D 拖动一个明显的立体参照)
+        for (i in 0 until 900) {
+            val yy = 6f + rng.nextFloat() * 20f
+            val zz = GROUND + rng.nextFloat() * 6f
+            p(17f + rng.nextFloat() * 0.3f, yy, zz)
+        }
+        // 立体长方体点簇(车/卡车/行人),填充成盒子
+        fun box(cx: Float, cy: Float, hw: Float, hl: Float, ht: Float, num: Int) {
+            repeat(num) {
+                p(cx + (rng.nextFloat() * 2 - 1) * hw,
+                  cy + (rng.nextFloat() * 2 - 1) * hl,
+                  GROUND + rng.nextFloat() * ht)
+            }
+        }
+        val c1x = (6 * sin(t * 0.3)).toFloat();     val c1y = (14 + 3 * cos(t * 0.4)).toFloat()
+        val c2x = (-9 + 2 * cos(t * 0.5)).toFloat(); val c2y = (9 + 2 * sin(t * 0.3)).toFloat()
+        val c3x = (-4 + 3 * sin(t * 0.2)).toFloat(); val c3y = (22 + 2 * cos(t * 0.25)).toFloat()
+        box(c1x, c1y, 1.0f, 2.3f, 1.5f, 180)      // 汽车
+        box(c2x, c2y, 0.4f, 0.9f, 1.6f, 70)       // 电动车
+        box(c3x, c3y, 1.3f, 3.6f, 2.9f, 220)      // 卡车
         return LidarFrame(
-            fid = (t * 6).toInt(), live = true, srcfps = 10f, npts = pts.size,
-            pts = pts, obj = listOf(LidarObj("car", c1x, c1y), LidarObj("ebike", c2x, c2y))
+            fid = (t * 6).toInt(), live = true, srcfps = 10f, npts = c.size / 3,
+            cloud = c.toFloatArray(),
+            obj = listOf(LidarObj("car", c1x, c1y), LidarObj("ebike", c2x, c2y), LidarObj("truck", c3x, c3y))
         )
     }
 }

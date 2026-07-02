@@ -63,13 +63,19 @@ fun GlassSurface(
     else
         Brush.linearGradient(listOf(Color.White.copy(alpha = 0.80f), Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.50f)))
 
-    // iOS 式按压反馈: 缩放 + 弹簧回弹(玻璃上不用安卓涟漪)
+    // iOS 式按压反馈: 快速下沉 + 弹簧回弹带轻微过冲(玻璃上不用安卓涟漪)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val active = pressed && onClick != null
     val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 0.965f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
+        targetValue = if (active) 0.955f else 1f,
+        animationSpec = spring(dampingRatio = 0.48f, stiffness = 640f),
         label = "glassPress")
+    // 按压叠加的极淡触感层(亮面压暗、暗面提亮),让"按下去"看得见
+    val press by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 900f),
+        label = "glassPressScrim")
 
     var m = modifier
     if (onClick != null) m = m.graphicsLayer { scaleX = scale; scaleY = scale }
@@ -83,7 +89,14 @@ fun GlassSurface(
         })
     m = m.border(1.dp, borderBrush, shape)
     if (onClick != null) m = m.clickable(interactionSource = interaction, indication = null, onClick = onClick)
-    Box(m, propagateMinConstraints = true) { content() }
+    Box(m, propagateMinConstraints = true) {
+        content()
+        if (onClick != null && press > 0.001f) {
+            val scrim = if (level == GlassLevel.Dark) Color.White.copy(alpha = 0.06f * press)
+            else Color.Black.copy(alpha = 0.05f * press)
+            Box(Modifier.matchParentSize().clip(shape).background(scrim))
+        }
+    }
 }
 
 /** 非玻璃可点元素的按压缩放(导航项/头像等),替代涟漪。 */

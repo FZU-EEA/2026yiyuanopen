@@ -85,6 +85,12 @@ jobs:
             adb shell input tap 675 2080 || true
             sleep 3
             adb exec-out screencap -p > radar.png
+            adb shell input swipe 300 720 760 720 400 || true
+            sleep 1
+            adb exec-out screencap -p > radar-yaw.png
+            adb shell input swipe 540 900 540 480 400 || true
+            sleep 1
+            adb exec-out screencap -p > radar-tilt.png
             adb shell input tap 945 2080 || true
             sleep 3
             adb exec-out screencap -p > monitor.png
