@@ -65,6 +65,9 @@ jobs:
             adb shell am start -n com.yiyuan.smarthome/.MainActivity --ez demo true
             sleep 14
             adb exec-out screencap -p > devices.png
+            adb shell input swipe 540 1700 540 500 300 || true
+            sleep 2
+            adb exec-out screencap -p > devices-tiles.png
             adb shell input tap 405 2180 || true
             sleep 3
             adb exec-out screencap -p > sensors.png
