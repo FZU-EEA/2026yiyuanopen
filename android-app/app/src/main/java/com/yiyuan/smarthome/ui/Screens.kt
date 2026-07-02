@@ -6,12 +6,14 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -51,7 +54,9 @@ import androidx.compose.ui.unit.sp
 import com.yiyuan.smarthome.AppViewModel
 import com.yiyuan.smarthome.UiState
 import com.yiyuan.smarthome.data.DeviceState
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 
 private val Tile = RoundedCornerShape(20.dp)
 private val Tnum = TextStyle(fontFeatureSettings = "tnum")   // 表格数字,实时数值防跳动
@@ -224,6 +229,9 @@ private fun DeviceTile(d: DeviceState, onToggle: () -> Unit, onDetail: () -> Uni
     val nameColor by animateColorAsState(if (d.on) Tok.Text1 else Tok.Text2, tween(260), label = "nmc")
     val statusColor by animateColorAsState(if (d.on) accent else Tok.Text3, tween(260), label = "stc")
     val dim by animateFloatAsState(if (d.on) 0f else 0.30f, tween(260), label = "dim")
+    // 开/关时图标气泡弹性缩放:开→过冲回弹,关→缩小,点击有"活"的反馈
+    val bubbleScale by animateFloatAsState(
+        if (d.on) 1f else 0.86f, spring(dampingRatio = 0.42f, stiffness = 620f), label = "bubScale")
     GlassSurface(
         onClick = onToggle,
         shape = Tile,
@@ -233,7 +241,9 @@ private fun DeviceTile(d: DeviceState, onToggle: () -> Unit, onDetail: () -> Uni
         Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = dim)))   // 关闭态整体提亮变"雾"
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(34.dp).background(bubble, CircleShape),
+                Box(Modifier.size(34.dp)
+                    .graphicsLayer { scaleX = bubbleScale; scaleY = bubbleScale }
+                    .background(bubble, CircleShape),
                     contentAlignment = Alignment.Center) {
                     Icon(deviceIcon(d.type), null, Modifier.size(18.dp), tint = iconTint)
                 }
@@ -484,6 +494,18 @@ private const val LIDAR_R = 35f
 fun RadarScreen(ui: UiState) {
     val f = ui.lidar
     val tm = rememberTextMeasurer()
+    // ── 3D 视角:拖动旋转(yaw/pitch) + 双指缩放(zoom),空闲时缓慢自转 ──
+    var yaw by remember { mutableFloatStateOf(-0.6f) }
+    var pitch by remember { mutableFloatStateOf(0.98f) }   // 0≈正视, ~1.5≈俯视
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var idle by remember { mutableIntStateOf(999) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameNanos { }
+            idle++
+            if (idle > 80) yaw += 0.0045f          // 松手 ~1.3s 后自动巡航
+        }
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -496,55 +518,105 @@ fun RadarScreen(ui: UiState) {
         GlassSurface(shape = RoundedCornerShape(24.dp), level = GlassLevel.Dark,
             modifier = Modifier.fillMaxWidth()) {
             Column {
-                Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                    Canvas(Modifier.fillMaxSize().padding(14.dp)) {
-                        val s = min(size.width, size.height); val half = s / 2f
-                        val cx = size.width / 2f; val cy = size.height / 2f
-                        fun sx(x: Float) = cx + x / LIDAR_R * half
-                        fun sy(y: Float) = cy - y / LIDAR_R * half
+                Box(Modifier.fillMaxWidth().aspectRatio(1f)
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, gz, _ ->
+                            idle = 0
+                            yaw -= pan.x * 0.007f
+                            pitch = (pitch - pan.y * 0.007f).coerceIn(0.12f, 1.5f)
+                            zoom = (zoom * gz).coerceIn(0.5f, 3.2f)
+                        }
+                    }) {
+                    Canvas(Modifier.fillMaxSize().padding(10.dp)) {
+                        val cx = size.width / 2f
+                        val cy = size.height * 0.58f
+                        val ppm = (min(size.width, size.height) / 2f / LIDAR_R) * 0.78f * zoom
+                        val cosY = cos(yaw); val sinY = sin(yaw)
+                        val cosP = cos(pitch); val sinP = sin(pitch)
+                        // 绕竖直轴 yaw + 绕水平轴 pitch → 屏幕(x1 横向, z2 纵向)
+                        fun proj(x: Float, y: Float, z: Float): Offset {
+                            val x1 = x * cosY - y * sinY
+                            val y1 = x * sinY + y * cosY
+                            val z2 = y1 * sinP + z * cosP
+                            return Offset(cx + x1 * ppm, cy - z2 * ppm)
+                        }
+                        val zg = -1.7f     // 地面高度(传感器架高)
+                        // 地面径向辐条 + 同心测距环(在地面平面上,随视角一起转)
+                        for (deg in 0 until 360 step 30) {
+                            val a = deg * 0.017453f
+                            drawLine(Color(0xFF18212F), proj(0f, 0f, zg),
+                                proj(30f * sin(a), 30f * cos(a), zg), 0.8.dp.toPx())
+                        }
                         for (mtr in intArrayOf(10, 20, 30)) {
-                            val rr = mtr / LIDAR_R * half
-                            drawCircle(Color(0xFF263143), rr, Offset(cx, cy), style = Stroke(1.dp.toPx()))
-                            drawText(tm, "${mtr}m", topLeft = Offset(cx + 5.dp.toPx(), cy - rr + 3.dp.toPx()),
-                                style = TextStyle(color = Color(0x59FFFFFF), fontSize = 9.sp))
+                            val path = Path(); val steps = 64
+                            for (i in 0..steps) {
+                                val a = i / steps.toFloat() * 6.2832f
+                                val o = proj(mtr * sin(a), mtr * cos(a), zg)
+                                if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
+                            }
+                            drawPath(path, Color(0xFF2A3547), style = Stroke(1.dp.toPx()))
+                            val lbl = proj(0f, mtr.toFloat(), zg)
+                            drawText(tm, "${mtr}m",
+                                topLeft = Offset(lbl.x + 3.dp.toPx(), lbl.y - 12.dp.toPx()),
+                                style = TextStyle(color = Color(0x4DFFFFFF), fontSize = 9.sp))
                         }
-                        drawLine(Color(0xFF1A2230), Offset(cx, cy - half), Offset(cx, cy + half), 1.dp.toPx())
-                        drawLine(Color(0xFF1A2230), Offset(cx - half, cy), Offset(cx + half, cy), 1.dp.toPx())
-                        val pts = f?.pts ?: emptyList()
-                        if (pts.isNotEmpty()) {
+                        // 点云:客户端解出的 xyz,按高度分 8 层上色(必要时降采样保帧率)
+                        val cloud = f?.cloud
+                        if (cloud != null && cloud.size >= 3) {
+                            val np = cloud.size / 3
+                            val step = if (np > 6500) np / 6500 else 1
                             val bands = Array(8) { ArrayList<Offset>() }
-                            pts.forEach { p ->
-                                if (p.size >= 3 && (p[0] * p[0] + p[1] * p[1]) < LIDAR_R * LIDAR_R) {
-                                    val t = (((p[2] + 2f) / 6f).coerceIn(0f, 1f) * 7).toInt().coerceIn(0, 7)
-                                    bands[t].add(Offset(sx(p[0]), sy(p[1])))
-                                }
+                            var i = 0
+                            while (i < np) {
+                                val j = i * 3
+                                val z = cloud[j + 2]
+                                val ti = (((z + 2f) / 7f).coerceIn(0f, 1f) * 7).toInt().coerceIn(0, 7)
+                                bands[ti].add(proj(cloud[j], cloud[j + 1], z))
+                                i += step
                             }
-                            bands.forEachIndexed { i, list ->
+                            bands.forEachIndexed { b, list ->
                                 if (list.isNotEmpty())
-                                    drawPoints(list, PointMode.Points, heightColor(i / 7f), 2.dp.toPx())
+                                    drawPoints(list, PointMode.Points, heightColor(b / 7f), 2.4.dp.toPx())
                             }
                         }
-                        // 检测框: 圆角描边 + 12% 填充
+                        // 3D 检测框:线框长方体(底面在地面,高度按类别)
                         f?.obj?.forEach { o ->
                             val col = CLASSES[o.c]?.color ?: Color.LightGray
-                            val w = if (o.c == "car" || o.c == "truck") 0.045f * s else 0.028f * s
-                            val h = if (o.c == "car" || o.c == "truck") 0.065f * s else 0.044f * s
-                            val tl = Offset(sx(o.x) - w / 2, sy(o.y) - h / 2)
-                            drawRoundRect(col.copy(alpha = 0.12f), topLeft = tl, size = Size(w, h),
-                                cornerRadius = CornerRadius(3.dp.toPx()))
-                            drawRoundRect(col, topLeft = tl, size = Size(w, h),
-                                cornerRadius = CornerRadius(3.dp.toPx()), style = Stroke(2.dp.toPx()))
+                            val (hw, hl, ht) = boxDims(o.c)
+                            val z1 = zg + ht
+                            val cn = arrayOf(
+                                proj(o.x - hw, o.y - hl, zg), proj(o.x + hw, o.y - hl, zg),
+                                proj(o.x + hw, o.y + hl, zg), proj(o.x - hw, o.y + hl, zg),
+                                proj(o.x - hw, o.y - hl, z1), proj(o.x + hw, o.y - hl, z1),
+                                proj(o.x + hw, o.y + hl, z1), proj(o.x - hw, o.y + hl, z1),
+                            )
+                            val edges = intArrayOf(0,1, 1,2, 2,3, 3,0, 4,5, 5,6, 6,7, 7,4, 0,4, 1,5, 2,6, 3,7)
+                            var e = 0
+                            while (e < edges.size) {
+                                drawLine(col, cn[edges[e]], cn[edges[e + 1]], 1.6.dp.toPx())
+                                e += 2
+                            }
                         }
-                        // 传感器 = 地图定位点(蓝晕 + 白圈 + 蓝心)
-                        drawCircle(Color(0x330A84FF), 10.dp.toPx(), Offset(cx, cy))
-                        drawCircle(Color.White, 5.dp.toPx(), Offset(cx, cy))
-                        drawCircle(Tok.Blue, 3.5.dp.toPx(), Offset(cx, cy))
+                        // 传感器:地面→架高立杆 + 顶部定位标
+                        val gp = proj(0f, 0f, zg); val hp = proj(0f, 0f, 0f)
+                        drawLine(Color(0x552A6FDF), gp, hp, 1.5.dp.toPx())
+                        drawCircle(Color(0x330A84FF), 9.dp.toPx(), hp)
+                        drawCircle(Color.White, 4.5.dp.toPx(), hp)
+                        drawCircle(Tok.Blue, 3.dp.toPx(), hp)
                     }
                     Surface(shape = RoundedCornerShape(6.dp), color = Color(0x66000000),
-                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)) {
-                        Text("R 35 m", fontSize = 10.sp, color = Color(0x99FFFFFF),
+                        modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) {
+                        Text("拖动旋转 · 双指缩放", fontSize = 10.sp, color = Color(0x99FFFFFF),
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
                     }
+                    Surface(shape = RoundedCornerShape(6.dp), color = Color(0x660A84FF),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+                        Text("客户端解码", fontSize = 10.sp, color = Color.White,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+                    }
+                    if ((f?.cloud?.size ?: 0) < 3)
+                        Text("等待雷达原始数据…", color = Color(0x80FFFFFF), fontSize = 13.sp,
+                            modifier = Modifier.align(Alignment.Center))
                 }
                 HorizontalDivider(color = Color(0x14FFFFFF), thickness = 1.dp)
                 val counts = (f?.obj ?: emptyList()).groupingBy { it.c }.eachCount()
@@ -600,6 +672,15 @@ fun RadarScreen(ui: UiState) {
             }
         }
     }
+}
+
+/** 各类别检测框半尺寸(半宽 hw, 半长 hl, 高 ht),单位米。 */
+private fun boxDims(c: String): Triple<Float, Float, Float> = when (c) {
+    "truck" -> Triple(1.3f, 3.6f, 2.9f)
+    "car" -> Triple(1.0f, 2.3f, 1.5f)
+    "ebike" -> Triple(0.45f, 0.9f, 1.6f)
+    "ped" -> Triple(0.4f, 0.4f, 1.75f)
+    else -> Triple(0.7f, 0.7f, 1.5f)
 }
 
 private fun heightColor(t: Float): Color {

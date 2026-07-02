@@ -126,14 +126,29 @@ data class LidarObj(
     val y: Float = 0f,       // BEV y(米,前为正)
 )
 
-/** LiDAR 一帧原始数据(云端 cloud_server.py 的 /frame.json)。app 拉这个本地渲染。 */
+/** /frame.bin 里的 meta 段(JSON):帧号 + 状态 + 检测框。点云另走原始字节解码。 */
 @Serializable
+data class LidarMeta(
+    val fid: Int = 0,
+    val live: Boolean = false,       // age<2s 为 LIVE
+    val age: Float = 0f,
+    val srcfps: Float = 0f,
+    val obj: List<LidarObj> = emptyList(),
+)
+
+/**
+ * LiDAR 一帧:点云在客户端从原始 Velodyne 字节解出(见 [VelodyneDecoder]),不再依赖服务器渲染。
+ * [cloud] 为 xyz 三元组(米),供 3D 视图直接消费。
+ */
 data class LidarFrame(
     val fid: Int = 0,
     val live: Boolean = false,       // age<2s 为 LIVE,否则 STALE
     val age: Float = 0f,
     val srcfps: Float = 0f,
-    val npts: Int = 0,               // 原始总点数
-    val pts: List<List<Float>> = emptyList(),  // 降采样点云 [[x,y,z],...] 米
+    val npts: Int = 0,               // 本地解出的点数
     val obj: List<LidarObj> = emptyList(),
-)
+    val cloud: FloatArray = FloatArray(0),  // 点云 [x0,y0,z0, x1,y1,z1, ...] 米(本地解码)
+) {
+    override fun equals(other: Any?) = this === other      // 每帧都是新实例,按引用比即可(避免 FloatArray 深比)
+    override fun hashCode() = fid * 31 + npts
+}
