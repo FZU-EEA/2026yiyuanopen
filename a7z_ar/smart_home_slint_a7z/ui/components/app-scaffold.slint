@@ -15,8 +15,6 @@
 
 import { Theme } from "../theme.slint";
 import { AmbientCorners } from "ambient-corners.slint";
-import { TileGridPage } from "tile-grid-page.slint";
-import { DeviceDetailPage } from "device-detail-page.slint";
 import { FamilyMemberData } from "family-strip.slint";
 import { MotionEventData } from "security-page.slint";
 import { RoomBarData, DeviceUsageData } from "energy-page.slint";
@@ -192,79 +190,17 @@ export component AppScaffold inherits Rectangle {
         ambient-opacity: 1.0;
     }
 
-    // ============ Conjured — scrim + grid + hint bar ============
-    // All gated on `mode == 1 && nav-context == 0`. Detail page is its
-    // own slide-in (below) so it can overlay even from ambient mode.
-    // When `use-radial` is set, the legacy tile grid (+ scrim/hint/
-    // countdown) is suppressed and the RadialRing renders instead (A/B).
-    property <bool> grid-visible: mode == 1 && nav-context == 0 && !use-radial;
-
-    // Semi-transparent backdrop — dims the real world so dark-glass
-    // tiles remain legible. Per spec C.5: 55% black.
-    scrim := Rectangle {
-        x: 0; y: 0; width: 1920px; height: 1080px;
-        background: Theme.ar-scrim;
-        opacity: grid-visible ? 1.0 : 0.0;
-        animate opacity {
-            duration: 300ms;
-            easing: ease-in-out;
-        }
-    }
-
-    // Dark-glass tile grid. Slides in 24px from above on conjure
-    // (cubic-bezier(0.16,1,0.3,1) overshoot pop per spec C.5).
-    grid-page := TileGridPage {
-        x: 60px;
-        y: grid-visible ? 92px : 116px;
-        width: 1800px;
-        height: 880px;
-        opacity: grid-visible ? 1.0 : 0.0;
-        ar-mode: true;
-        tiles: root.tiles;
-        focused-index: root.focused-index;
-        current-page: root.current-page;
-        page-count: root.page-count;
-        tile-selected(idx) => { root.tile-selected(idx); }
-        tile-toggled(idx)  => { root.tile-toggled(idx);  }
-        animate opacity { duration: 300ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-        animate y       { duration: 300ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-    }
-
-    // ---- Inline hint bar — only visible while conjured ----
-    hint := Rectangle {
-        x: 0; y: 996px; width: 1920px; height: 32px;
-        background: Theme.ar-pill-bg;
-        opacity: grid-visible ? 0.85 : 0.0;
-        animate opacity { duration: 300ms; easing: ease-in-out; }
-        Text {
-            x: 60px; y: 0; height: 32px; width: 1800px;
-            text: "← → 翻页   ↑↓ 选择   Enter 进入   Esc 收起";
-            font-family: "JetBrains Mono";
-            font-size: 18px;
-            color: Theme.ar-text-dim;
-            vertical-alignment: center;
-        }
-    }
-
-    // ---- Auto-dismiss countdown bar — thin shrinking line at the
-    // very bottom of the screen. Width scales with `idle-progress`
-    // (1.0 = just summoned, 0.0 = about to fade). Visible in conjured. ----
-    countdown := Rectangle {
-        x: 0; y: 1076px;
-        width: 1920px * idle-progress;
-        height: 4px;
-        background: Theme.ar-green;
-        opacity: grid-visible ? 0.85 : 0.0;
-        animate opacity { duration: 300ms; easing: ease-in-out; }
-        animate width   { duration: 200ms; easing: linear; }
-    }
-
-    // ============ Radial ring — Conjured home mode (A/B vs grid) ============
-    // Holographic 6-segment wheel over pure pass-through (no scrim) per
+    // ============ Radial ring — the ONE conjured home mode ============
+    // Holographic segment wheel over pure pass-through (no scrim) per
     // design spec §6/§10. Mounted above the AmbientCorners so the four
-    // corner pills remain visible around it. Gated on nav-context == 0 so
-    // it hides behind the Detail page slide-in (matches the grid's gate).
-    if root.use-radial && root.mode == 1 && root.nav-context == 0 : RadialRing {
+    // corner pills remain visible around it.
+    //
+    // The legacy tile-grid system (scrim + TileGridPage + hint bar +
+    // countdown + DeviceDetailPage slide-in) was REMOVED 2026-07-03 —
+    // the ring's rooms→devices→adjust drill replaces all of it. The
+    // detail-*/tiles/use-radial properties above stay declared only so
+    // the Rust setters keep compiling; nothing consumes them.
+    if root.mode == 1 && root.nav-context == 0 : RadialRing {
         x: 0; y: 0;
         width: 1920px;
         height: 1080px;
@@ -280,78 +216,6 @@ export component AppScaffold inherits Rectangle {
         center2: root.ring-center2;
         status-text: root.ring-status-text;
         status-kind: root.ring-status-kind;
-    }
-
-    // ============ DeviceDetailPage — slide-in overlay ============
-    // Still slides from the right when `nav-context == 1`; pops back
-    // returns to whatever mode (ambient or conjured) was active.
-    detail-page := DeviceDetailPage {
-        x: nav-context == 1 ? 0px : 1920px;
-        y: 0;
-        width: 1920px;
-        height: 1080px;
-        animate x {
-            duration: 400ms;
-            easing: cubic-bezier(0.16, 1, 0.3, 1);
-        }
-
-        device-name: root.detail-device-name;
-        device-icon: root.detail-device-icon;
-        type-label:  root.detail-type-label;
-        room-name:   root.detail-room-name;
-        is-on:       root.detail-is-on;
-        device-value: root.detail-value;
-        value-label: root.detail-value-label;
-        value-unit:  root.detail-value-unit;
-        has-range:   root.detail-has-range;
-        tile-kind:   root.detail-tile-kind;
-        focused-control: root.detail-focused-control;
-        controls-focused: root.detail-controls-focused;
-
-        security-mode: root.security-mode;
-        motion-events: root.motion-events;
-        camera-frame: root.camera-frame;
-        camera-online: root.camera-online;
-        camera2-frame: root.camera2-frame;
-        camera2-online: root.camera2-online;
-        camera2-label: root.camera2-label;
-        energy-today-kwh: root.energy-today-kwh;
-        energy-today-yuan: root.energy-today-yuan;
-        energy-today-co2: root.energy-today-co2;
-        energy-total-power: root.energy-total-power;
-        power-curve-commands: root.power-curve-commands;
-        power-curve-max-label: root.power-curve-max-label;
-        power-curve-mid-label: root.power-curve-mid-label;
-        power-curve-low-label: root.power-curve-low-label;
-        power-curve-x-first: root.power-curve-x-first;
-        power-curve-x-mid: root.power-curve-x-mid;
-        power-curve-x-last: root.power-curve-x-last;
-        power-curve-has-data: root.power-curve-has-data;
-        room-bars: root.room-bars;
-        top-usage: root.top-usage;
-        scene-description: root.scene-description;
-        scene-actions: root.scene-actions;
-        automations: root.automations;
-        activities: root.activities;
-        ec-has-data: root.ec-has-data;
-        ec-metrics: root.ec-metrics;
-        asr-text: root.asr-text;
-        music-title: root.music-title;
-        music-artist: root.music-artist;
-        music-progress: root.music-progress;
-        music-playing: root.music-playing;
-        family: root.family;
-
-        control-activated(i) => { root.detail-control-activated(i); }
-        value-changed(i, v)  => { root.detail-value-changed(i, v); }
-        toggle-clicked => { root.detail-toggle(); }
-        advanced-clicked => { root.detail-advanced(); }
-        timer-clicked => { root.detail-timer(); }
-        scene-action(id) => { root.detail-scene-action(id); }
-        security-mode-set(m) => { root.detail-security-mode-set(m); }
-        automation-toggled(id) => { root.detail-automation-toggled(id); }
-        music-toggle => { root.detail-music-toggle(); }
-        family-toggle(id) => { root.detail-family-toggle(id); }
     }
 
     // ============ FocusScope — captures keyboard ============

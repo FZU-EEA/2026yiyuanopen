@@ -837,11 +837,13 @@ pub fn push_to_ui(ui: &AppWindow, state: &NavState) {
 /// conjured grid auto-fades back to ambient.
 pub const IDLE_THRESHOLD_SECS: u64 = 5;
 
-/// Whether the radial home wheel is active. Defaults ON to agree with the
-/// Slint `use-radial: true` default; set `AR_RADIAL=0` to fall back to the
-/// legacy tile grid for Left/Right navigation.
+/// The radial home wheel is the ONLY home-mode UI. The legacy tile-grid
+/// system (scrim + grid + hint bar + detail slide-in) was removed from the
+/// scaffold 2026-07-03; the old `AR_RADIAL=0` fallback is gone with it, so
+/// the TileGrid/Detail gesture arms below are unreachable and kept only
+/// until the next nav refactor sweeps them.
 pub fn radial_enabled() -> bool {
-    std::env::var("AR_RADIAL").as_deref() != Ok("0")
+    true
 }
 
 /// Push the current tile list into the Slint VecModel on `ui`.

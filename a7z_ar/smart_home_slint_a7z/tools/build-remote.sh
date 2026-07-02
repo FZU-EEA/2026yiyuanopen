@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 echo "[1/3] rsync to $BUILD_USER@$BUILD_HOST:$REMOTE_DIR"
 sshpass -p "$BUILD_PASS" rsync -az --delete \
   -e "ssh -p $BUILD_PORT -o StrictHostKeyChecking=no" \
-  --exclude='target/' --exclude='.git/' \
+  --exclude='target/' --exclude='.git/' --exclude='.cargo/' \
   ./ "$BUILD_USER@$BUILD_HOST:$REMOTE_DIR/"
 
 echo "[2/3] cargo $MODE on 40 cores"

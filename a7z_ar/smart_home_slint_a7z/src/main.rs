@@ -3,6 +3,13 @@
 //! Rust (tokio) <→ Slint UI bridge. WebSocket listens for backend
 //! pushes; REST POSTs drive state mutations from UI callbacks.
 
+// allow(dead_code), crate-wide: radial_enabled() is hard-true now (the
+// tile-grid system was removed 2026-07-03), which turns the TileGrid/Detail
+// gesture arms and their helpers across v2_nav/ring/models into dead code —
+// rustc 1.95's deathness pass ICEs on those modules without the allow
+// (same compiler bug ar-hud hit in gateway_data).
+#![allow(dead_code)]
+
 mod api;
 mod camera;
 mod gesture_source;

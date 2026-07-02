@@ -1,0 +1,55 @@
+import { Theme } from "../theme.slint";
+
+// Horizontal bar row used in the Energy tab room-breakdown card.
+// `ratio` is 0..1. Not cached per-row — the list re-renders only when
+// power telemetry updates (every few seconds), so the combined cost
+// is low enough. The parent container should wrap with cache.
+export component RoomBar inherits Rectangle {
+    in property <string> name;
+    in property <string> power-text;    // e.g. "320 W"
+    in property <float> ratio;          // 0..1
+    in property <color> accent: Theme.purple;
+
+    height: 42px;
+
+    VerticalLayout {
+        padding-left: 2px;
+        padding-right: 2px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 4px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                horizontal-stretch: 1;
+                text: name;
+                font-size: 12.5px;
+                font-weight: 600;
+                color: Theme.text1;
+                overflow: elide;
+            }
+            Text {
+                text: power-text;
+                font-size: 12px;
+                color: Theme.text3;
+                vertical-alignment: center;
+            }
+        }
+
+        // Bar track + fill. Fixed-height avoid vertical squash when
+        // row name wraps.
+        Rectangle {
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.glass-stroke;
+            Rectangle {
+                x: 0; y: 0;
+                width: parent.width * max(0.02, min(1.0, ratio));
+                height: parent.height;
+                border-radius: 4px;
+                background: accent;
+            }
+        }
+    }
+}
