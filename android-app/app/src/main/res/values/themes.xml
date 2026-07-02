@@ -2,8 +2,8 @@
 <resources>
     <!-- 亮色:窗口背景与 Compose 主题 Tok.Bg 一致(iOS 分组浅灰),状态栏浅色深图标。 -->
     <style name="Theme.App" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#F2F3F7</item>
-        <item name="android:statusBarColor">#F2F3F7</item>
+        <item name="android:windowBackground">#EFF3FB</item>
+        <item name="android:statusBarColor">#EFF3FB</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

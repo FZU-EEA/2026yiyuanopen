@@ -83,8 +83,8 @@ fun DevicesScreen(ui: UiState, vm: AppViewModel) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(ui.scenes) { sc ->
                         val c = if (sc.color != 0L) Color(sc.color or 0xFF000000) else Tok.Blue
-                        Surface(onClick = { vm.activateScene(sc.id) },
-                            shape = RoundedCornerShape(20.dp), color = Tok.Card) {
+                        GlassSurface(onClick = { vm.activateScene(sc.id) },
+                            shape = RoundedCornerShape(20.dp)) {
                             Row(Modifier.padding(start = 10.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(30.dp).background(c.copy(alpha = 0.15f), CircleShape),
@@ -113,7 +113,7 @@ fun DevicesScreen(ui: UiState, vm: AppViewModel) {
                             colors = SegmentedButtonDefaults.colors(
                                 activeContainerColor = Tok.BlueTint,
                                 activeContentColor = Color(0xFF0A5FCC),
-                                inactiveContainerColor = Tok.Card,
+                                inactiveContainerColor = Color.White.copy(alpha = 0.55f),
                                 inactiveContentColor = Tok.Text2),
                             icon = {},
                             label = { Text(lab, fontSize = 13.sp) },
@@ -134,7 +134,7 @@ fun DevicesScreen(ui: UiState, vm: AppViewModel) {
                             modifier = Modifier.clickable { vm.setPresence(m.id, !m.present) }.padding(4.dp)) {
                             Box(contentAlignment = Alignment.BottomEnd) {
                                 Box(Modifier.size(48.dp)
-                                    .background(if (m.present) tint.copy(alpha = 0.18f) else Tok.IconOffBg, CircleShape),
+                                    .background(if (m.present) tint.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.5f), CircleShape),
                                     contentAlignment = Alignment.Center) {
                                     Text(m.name.take(1), fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                                         color = if (m.present) tint else Tok.Text3)
@@ -214,25 +214,24 @@ private fun sceneIcon(id: String, name: String): ImageVector {
 @Composable
 private fun DeviceTile(d: DeviceState, onToggle: () -> Unit, onDetail: () -> Unit) {
     val accent = deviceAccent(d.type)
-    Surface(
+    GlassSurface(
         onClick = onToggle,
         shape = Tile,
-        color = if (d.on) Tok.Card else Tok.CardDim,
-        border = if (d.on) null else BorderStroke(1.dp, Tok.TileBorder),
+        level = if (d.on) GlassLevel.Bright else GlassLevel.Dim,
         modifier = Modifier.height(104.dp),
     ) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Box(Modifier.size(34.dp)
-                    .background(if (d.on) accent.copy(alpha = 0.15f) else Tok.IconOffBg, CircleShape),
+                    .background(if (d.on) accent else Color.White.copy(alpha = 0.45f), CircleShape),
                     contentAlignment = Alignment.Center) {
                     Icon(deviceIcon(d.type), null, Modifier.size(18.dp),
-                        tint = if (d.on) accent else Tok.Text3)
+                        tint = if (d.on) Color.White else Tok.Text2)
                 }
                 Spacer(Modifier.weight(1f))
                 if (d.max > d.min) {
                     Icon(Icons.Default.Tune, "调节", Modifier.size(28.dp)
-                        .background(Tok.IconOffBg, CircleShape)
+                        .background(Color.White.copy(alpha = 0.5f), CircleShape)
                         .clickable(onClick = onDetail).padding(6.dp),
                         tint = Tok.Text2)
                 }
@@ -294,7 +293,7 @@ private fun DeviceDetail(d: DeviceState, vm: AppViewModel) {
 @Composable
 private fun PowerHero(ui: UiState) {
     val total = ui.telemetry.values.sumOf { it.powerW }
-    Surface(shape = RoundedCornerShape(24.dp), color = Tok.Card, modifier = Modifier.fillMaxWidth()) {
+    GlassSurface(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             Text("总功率", fontSize = 13.sp, color = Tok.Text2)
             Row(verticalAlignment = Alignment.Bottom) {
@@ -335,7 +334,7 @@ fun SensorScreen(ui: UiState) {
             Row { StatusChip(ui.ec200uHasData, "EC200U · 在线", "EC200U · 暂无数据") }
         }
         if (ui.asr.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Surface(shape = Tile, color = Tok.Card) {
+            GlassSurface(shape = Tile) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(40.dp).background(Tok.BlueTint, CircleShape),
                         contentAlignment = Alignment.Center) {
@@ -357,7 +356,7 @@ fun SensorScreen(ui: UiState) {
         }
         if (m != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Surface(shape = Tile, color = Tok.Card) {
+                GlassSurface(shape = Tile) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(32.dp)
@@ -399,7 +398,7 @@ fun SensorScreen(ui: UiState) {
 @Composable
 private fun GpsCard(lat: Double?, lon: Double?, alt: Double?, sats: Int?, fix: String?,
                     spd: Double?, utc: String?) {
-    Surface(shape = Tile, color = Tok.Card) {
+    GlassSurface(shape = Tile) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(32.dp).background(Tok.BlueTint, RoundedCornerShape(10.dp)),
@@ -442,7 +441,7 @@ private fun GpsField(label: String, value: String?, modifier: Modifier = Modifie
 
 @Composable
 private fun MetricTile(icon: ImageVector, tint: Color, label: String, num: String?, unit: String) {
-    Surface(shape = Tile, color = Tok.Card) {
+    GlassSurface(shape = Tile) {
         Column(Modifier.padding(14.dp).fillMaxWidth()) {
             Box(Modifier.size(32.dp).background(tint.copy(alpha = 0.13f), RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center) {
@@ -485,7 +484,7 @@ fun RadarScreen(ui: UiState) {
                 fontSize = 12.sp, color = Tok.Text2, style = Tnum)
         }
         Spacer(Modifier.height(12.dp))
-        Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFF0D1117),
+        GlassSurface(shape = RoundedCornerShape(24.dp), level = GlassLevel.Dark,
             modifier = Modifier.fillMaxWidth()) {
             Column {
                 Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
@@ -569,7 +568,7 @@ fun RadarScreen(ui: UiState) {
             contentPadding = PaddingValues(bottom = 12.dp)) {
             items(objs) { o ->
                 val c = CLASSES[o.c] ?: Cls(o.c, Tok.Text3, Icons.Default.Radar)
-                Surface(shape = RoundedCornerShape(16.dp), color = Tok.Card,
+                GlassSurface(shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -625,7 +624,7 @@ fun MonitorScreen(ui: UiState, vm: AppViewModel) {
                     colors = SegmentedButtonDefaults.colors(
                         activeContainerColor = Tok.BlueTint,
                         activeContentColor = Color(0xFF0A5FCC),
-                        inactiveContainerColor = Tok.Card,
+                        inactiveContainerColor = Color.White.copy(alpha = 0.55f),
                         inactiveContentColor = Tok.Text2),
                     icon = {},
                     label = { Text(lab, fontSize = 13.sp) },
@@ -633,7 +632,7 @@ fun MonitorScreen(ui: UiState, vm: AppViewModel) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFF0D1117),
+        GlassSurface(shape = RoundedCornerShape(24.dp), level = GlassLevel.Dark,
             modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
             Box(contentAlignment = Alignment.Center) {
                 val bmp = ui.monitor
@@ -658,7 +657,7 @@ fun MonitorScreen(ui: UiState, vm: AppViewModel) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Surface(shape = Tile, color = Tok.Card, modifier = Modifier.fillMaxWidth()) {
+        GlassSurface(shape = Tile, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 InfoRow("视频源", "http://${vm.client.host}:$port/stream")
                 Spacer(Modifier.height(8.dp))
