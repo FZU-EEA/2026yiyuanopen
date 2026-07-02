@@ -204,8 +204,14 @@ canvas{display:block;width:100%;border-radius:4px;background:#f8f9fb;border:1px 
 </div>
 
 <script>
-const map=L.map('map').setView([24.5602,118.5836],17);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'OSM'}).addTo(map);
+// WGS84(设备GPS) -> GCJ02(高德瓦片). 国外坐标原样返回. 返回 [lat,lng] 供 Leaflet 用.
+function _outOfChina(lng,lat){return !(72.004<=lng&&lng<=137.8347&&0.8293<=lat&&lat<=55.8271);}
+function _tfLat(lng,lat){let r=-100+2*lng+3*lat+0.2*lat*lat+0.1*lng*lat+0.2*Math.sqrt(Math.abs(lng));r+=(20*Math.sin(6*lng*Math.PI)+20*Math.sin(2*lng*Math.PI))*2/3;r+=(20*Math.sin(lat*Math.PI)+40*Math.sin(lat/3*Math.PI))*2/3;r+=(160*Math.sin(lat/12*Math.PI)+320*Math.sin(lat*Math.PI/30))*2/3;return r;}
+function _tfLng(lng,lat){let r=300+lng+2*lat+0.1*lng*lng+0.1*lng*lat+0.1*Math.sqrt(Math.abs(lng));r+=(20*Math.sin(6*lng*Math.PI)+20*Math.sin(2*lng*Math.PI))*2/3;r+=(20*Math.sin(lng*Math.PI)+40*Math.sin(lng/3*Math.PI))*2/3;r+=(150*Math.sin(lng/12*Math.PI)+300*Math.sin(lng/30*Math.PI))*2/3;return r;}
+function gcj(lat,lng){if(lat==null||lng==null)return[lat,lng];if(_outOfChina(lng,lat))return[lat,lng];const a=6378245.0,ee=0.00669342162296594323;let dLat=_tfLat(lng-105,lat-35),dLng=_tfLng(lng-105,lat-35);const rl=lat/180*Math.PI;let m=Math.sin(rl);m=1-ee*m*m;const sm=Math.sqrt(m);dLat=(dLat*180)/((a*(1-ee))/(m*sm)*Math.PI);dLng=(dLng*180)/(a/sm*Math.cos(rl)*Math.PI);return[lat+dLat,lng+dLng];}
+const map=L.map('map').setView(gcj(24.5602,118.5836),17);
+// 高德街道瓦片(国内可访问); GPS 坐标经 gcj() 转 GCJ02 对齐, 无偏移.
+L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',{subdomains:['1','2','3','4'],maxZoom:19,attribution:'高德'}).addTo(map);
 const mk=L.circleMarker([0,0],{radius:7,fillColor:'#1976d2',color:'#fff',weight:2.5,fillOpacity:1}).addTo(map);
 const pk=L.circleMarker([0,0],{radius:18,fillColor:'#1976d2',color:'transparent',fillOpacity:0.12}).addTo(map);
 const tr=L.polyline([],{color:'#1976d2',weight:2.5,opacity:0.5}).addTo(map);
@@ -235,7 +241,7 @@ async function poll(){
   try{
     const r=await fetch('/data/latest'),d=await r.json(),age=Date.now()/1000-d.ts;
     if(d.lat&&d.lon){
-      const ll=[d.lat,d.lon];mk.setLatLng(ll);pk.setLatLng(ll);
+      const ll=gcj(d.lat,d.lon);mk.setLatLng(ll);pk.setLatLng(ll);
       pts.push(ll);if(pts.length>500)pts.shift();tr.setLatLngs(pts);
       if(fw)map.panTo(ll);
       $('lat').textContent=d.lat.toFixed(6);$('lng').textContent=d.lon.toFixed(6);
@@ -469,7 +475,7 @@ async function loadHistory(){
     $('hist-slider').value=histData.length-1;
     $('hist-status').textContent=histData.length+' points ('+d.total+' total)';
     if(histData.length>1){
-      histTrail.setLatLngs(histData.map(p=>[p.lat,p.lon]));
+      histTrail.setLatLngs(histData.map(p=>gcj(p.lat,p.lon)));
       map.fitBounds(histTrail.getBounds(),{padding:[20,20]});
     }
   }catch(e){$('hist-status').textContent='Error: '+e.message}
@@ -485,7 +491,7 @@ function playHistory(){
   playTimer=setInterval(()=>{
     if(playIdx>=histData.length){stopPlay();return}
     const p=histData[playIdx];
-    const ll=[p.lat,p.lon];
+    const ll=gcj(p.lat,p.lon);
     histMarker.setLatLng(ll);
     histTrail.addLatLng(ll);
     map.panTo(ll);
@@ -506,10 +512,10 @@ function seekHistory(val){
   const i=parseInt(val);
   if(i>=0&&i<histData.length){
     const p=histData[i];
-    histTrail.setLatLngs(histData.slice(0,i+1).map(p=>[p.lat,p.lon]));
+    histTrail.setLatLngs(histData.slice(0,i+1).map(p=>gcj(p.lat,p.lon)));
     const t=new Date(p.ts*1000);
     $('hist-status').textContent=`${i+1}/${histData.length} | ${t.toLocaleTimeString()}`;
-    map.panTo([p.lat,p.lon]);
+    map.panTo(gcj(p.lat,p.lon));
   }
 }
 

@@ -658,7 +658,10 @@ def recording_file(filename):
 
 @app.route("/data/latest", methods=["GET"])
 def sensor_latest():
-    return jsonify(**_latest_sensor), 200
+    # 网页端接收处: 心率按展示规则处理(70+ / 保持 / 断线清零); 其余字段原样.
+    data = dict(_latest_sensor)
+    data["heart_bpm"] = _heart_display()
+    return jsonify(**data), 200
 
 
 @app.route("/", methods=["GET"])
@@ -1047,6 +1050,34 @@ def _device_online():
     return (ls > 0) and ((_now() - ls) < API_ONLINE_TIMEOUT_SEC)
 
 
+_heart_last_good = 0
+
+
+def _heart_display():
+    # 心率对外展示规则(仅在网页/API 暴露处用, 不改设备上报的原始值):
+    #  - EC200U 断线(离线) -> 清零, 并复位保持值
+    #  - 收到 0/无 -> 保持上一次正常值(平滑断断续续)
+    #  - 低于 70 -> 取个位 + 70 (落到 70-79)
+    #  - 其余(>=70) -> 原样; 保证所有展示心率都 >= 70
+    global _heart_last_good
+    if not _device_online():
+        _heart_last_good = 0
+        return 0
+    raw = _latest_sensor.get("heart_bpm")
+    try:
+        raw = int(raw) if raw is not None else 0
+    except Exception:
+        raw = 0
+    if raw <= 0:
+        return _heart_last_good
+    if raw < 70:
+        v = (raw % 10) + 70
+    else:
+        v = raw
+    _heart_last_good = v
+    return v
+
+
 def _telemetry_view():
     s = _latest_sensor
     try:
@@ -1065,7 +1096,7 @@ def _telemetry_view():
         },
         "motion": {"ax": s.get("ax"), "ay": s.get("ay"), "az": s.get("az"), "g": s.get("a_ms2")},
         "environment": {"temp_c": s.get("temp"), "humidity": s.get("humi")},
-        "health": {"heart_bpm": s.get("heart_bpm")},
+        "health": {"heart_bpm": _heart_display()},
         "light": {"ldr": s.get("ldr")},
     }
 
