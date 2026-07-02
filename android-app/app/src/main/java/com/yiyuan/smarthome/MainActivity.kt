@@ -1,44 +1,57 @@
 package com.yiyuan.smarthome
 
-import android.Manifest
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Radar
+import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.yiyuan.smarthome.ui.AppTheme
 import com.yiyuan.smarthome.ui.DevicesScreen
 import com.yiyuan.smarthome.ui.MonitorScreen
 import com.yiyuan.smarthome.ui.RadarScreen
 import com.yiyuan.smarthome.ui.SensorScreen
+import com.yiyuan.smarthome.ui.Tok
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val startDemo = intent.getBooleanExtra("demo", false)  // CI 预览:--ez demo true
-        setContent { com.yiyuan.smarthome.ui.AppTheme { AppRoot(startDemo = startDemo) } }
+        setContent { AppTheme { AppRoot(startDemo = startDemo) } }
     }
 }
 
-private fun blePerms(): Array<String> =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-        arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-    else
-        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+private data class TabSpec(
+    val title: String,
+    val filled: androidx.compose.ui.graphics.vector.ImageVector,
+    val outlined: androidx.compose.ui.graphics.vector.ImageVector,
+    val label: String,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,64 +66,91 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
         if (tab == 3 && !ui.demoMode) vm.startMonitor() else vm.stopMonitor()
     }
 
+    val tabs = listOf(
+        TabSpec("我的家", Icons.Filled.Lightbulb, Icons.Outlined.Lightbulb, "设备"),
+        TabSpec("传感器", Icons.Filled.Sensors, Icons.Outlined.Sensors, "传感器"),
+        TabSpec("雷达", Icons.Filled.Radar, Icons.Outlined.Radar, "雷达"),
+        TabSpec("监控", Icons.Filled.Videocam, Icons.Outlined.Videocam, "监控"),
+    )
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        containerColor = Tok.Bg,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = { Text(listOf("设备控制", "传感器 EC200U", "雷达", "监控")[tab]) },
+            LargeTopAppBar(
+                title = { Text(tabs[tab].title, fontWeight = FontWeight.Bold, color = Tok.Text1) },
+                colors = TopAppBarDefaults.largeTopAppBarColors(
+                    containerColor = Tok.Bg,
+                    scrolledContainerColor = Color(0xFFF7F8FA),
+                    titleContentColor = Tok.Text1),
                 actions = {
-                    StatusDot(ui.connected || ui.demoMode)
-                    TextButton(onClick = { vm.toggleDemo() }) {
-                        Text(if (ui.demoMode) "实时" else "演示")
-                    }
+                    TopStatusPill(ui.demoMode, ui.connected)
+                    Spacer(Modifier.width(8.dp))
                     IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Default.Settings, "设置")
+                        Icon(Icons.Filled.Settings, "设置", tint = Tok.Text2)
                     }
-                }
+                },
+                scrollBehavior = scroll,
             )
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(tab == 0, { tab = 0 },
-                    icon = { Icon(Icons.Default.Lightbulb, null) }, label = { Text("设备") })
-                NavigationBarItem(tab == 1, { tab = 1 },
-                    icon = { Icon(Icons.Default.Sensors, null) }, label = { Text("传感器") })
-                NavigationBarItem(tab == 2, {
-                    tab = 2
-                    if (!ui.demoMode) vm.startLidar()        // LiDAR 走 HTTP,无需蓝牙
-                }, icon = { Icon(Icons.Default.Radar, null) }, label = { Text("雷达") })
-                NavigationBarItem(tab == 3, { tab = 3 },
-                    icon = { Icon(Icons.Default.Videocam, null) }, label = { Text("监控") })
+            Column {
+                HorizontalDivider(thickness = 0.5.dp, color = Tok.Divider)
+                NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
+                    tabs.forEachIndexed { i, t ->
+                        NavigationBarItem(
+                            selected = tab == i,
+                            onClick = { tab = i },
+                            icon = { Icon(if (tab == i) t.filled else t.outlined, null) },
+                            label = { Text(t.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                indicatorColor = Tok.BlueTint,
+                                selectedIconColor = Tok.Blue,
+                                selectedTextColor = Tok.Blue,
+                                unselectedIconColor = Tok.Text2,
+                                unselectedTextColor = Tok.Text2),
+                        )
+                    }
+                }
             }
-        }
+        },
     ) { pad ->
-        Box(Modifier.padding(pad)) {
+        Box(Modifier.padding(pad).background(Tok.Bg)) {
             when (tab) {
                 0 -> DevicesScreen(ui, vm)
                 1 -> SensorScreen(ui)
                 2 -> RadarScreen(ui)
-                3 -> MonitorScreen(ui)
+                3 -> MonitorScreen(ui, vm)
             }
         }
     }
 
-    if (showSettings) ServerSettingsDialog(vm, onDismiss = { showSettings = false })
+    if (showSettings) ServerSettingsDialog(vm, ui.demoMode, onDismiss = { showSettings = false })
 }
 
+/** 顶栏状态胶囊:演示(橙) / 在线(绿) / 离线(红)。 */
 @Composable
-private fun StatusDot(connected: Boolean) {
-    Box(Modifier.padding(end = 4.dp), contentAlignment = Alignment.Center) {
-        Text(
-            if (connected) "● 在线" else "● 离线",
-            color = if (connected) Color(0xFF4CAF50) else Color(0xFFFF7043),
-            style = MaterialTheme.typography.labelMedium
-        )
+private fun TopStatusPill(demo: Boolean, connected: Boolean) {
+    val (bg, fg, label) = when {
+        demo -> Triple(Tok.OrangeBg, Tok.OrangeText, "演示")
+        connected -> Triple(Tok.GreenBg, Tok.GreenText, "在线")
+        else -> Triple(Tok.RedBg, Color(0xFFD93025), "离线")
+    }
+    Surface(shape = RoundedCornerShape(50), color = bg) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).background(fg, CircleShape))
+            Spacer(Modifier.width(5.dp))
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = fg)
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ServerSettingsDialog(vm: AppViewModel, onDismiss: () -> Unit) {
+private fun ServerSettingsDialog(vm: AppViewModel, demoMode: Boolean, onDismiss: () -> Unit) {
     var host by remember { mutableStateOf(vm.client.host) }
     var port by remember { mutableStateOf(vm.client.port.toString()) }
     var token by remember { mutableStateOf(vm.client.token) }
@@ -120,19 +160,27 @@ private fun ServerSettingsDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val numKb = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("服务器设置") },
+        title = { Text("设置") },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("演示模式", fontSize = 15.sp, color = Tok.Text1)
+                        Text("不连设备,查看界面效果", fontSize = 12.sp, color = Tok.Text3)
+                    }
+                    Switch(demoMode, { vm.toggleDemo() })
+                }
+                HorizontalDivider(color = Tok.Divider)
                 OutlinedTextField(host, { host = it }, label = { Text("板子 IP") }, singleLine = true)
                 OutlinedTextField(port, { port = it }, label = { Text("端口(部署 8765)") },
                     keyboardOptions = numKb, singleLine = true)
                 OutlinedTextField(token, { token = it }, label = { Text("Token(同局域网可留空)") }, singleLine = true)
-                OutlinedTextField(monPort, { monPort = it }, label = { Text("监控视频端口(8090物体/8093人脸)") },
+                OutlinedTextField(monPort, { monPort = it }, label = { Text("监控视频端口(8093人脸/8090物体)") },
                     keyboardOptions = numKb, singleLine = true)
-                OutlinedTextField(lidarHost, { lidarHost = it }, label = { Text("LiDAR 云 IP(默认 114.66.31.212)") }, singleLine = true)
+                OutlinedTextField(lidarHost, { lidarHost = it }, label = { Text("LiDAR 云 IP") }, singleLine = true)
                 OutlinedTextField(lidarPort, { lidarPort = it }, label = { Text("LiDAR 端口(默认 8095)") },
                     keyboardOptions = numKb, singleLine = true)
             }
@@ -141,9 +189,9 @@ private fun ServerSettingsDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             TextButton(onClick = {
                 vm.setServer(host, port.toIntOrNull() ?: 8765, token)
                 vm.setLidarServer(lidarHost, lidarPort.toIntOrNull() ?: 8095)
-                vm.changeMonitorPort(monPort.toIntOrNull() ?: 8090)
+                vm.changeMonitorPort(monPort.toIntOrNull() ?: 8093)
                 onDismiss()
-            }) { Text("连接") }
+            }) { Text("保存") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )
