@@ -816,6 +816,150 @@ private fun BleBadge(label: String, on: Boolean) {
     }
 }
 
+/* ═══════════════════ 毫米波雷达(走廊人员定位) ═══════════════════ */
+
+private const val MMW_MAXR = 8f
+private const val MMW_FOV = 60f
+// 手册图6-3 有效探测范围(角度°->最大距离m),与后端/radar_view 一致
+private val MMW_COVERAGE = listOf(
+    -60f to 3.3f, -45f to 4.7f, -30f to 5.8f, -15f to 7.0f, 0f to 7.6f,
+    15f to 7.0f, 30f to 5.8f, 45f to 4.7f, 60f to 3.3f)
+private val MMW_COLORS = listOf(
+    Color(0xFFE74C3C), Color(0xFF2ECC71), Color(0xFF3498DB),
+    Color(0xFFF39C12), Color(0xFF9B59B6), Color(0xFF1ABC9C))
+
+private fun mmwColor(id: Int, inside: Boolean) =
+    if (inside) MMW_COLORS[(id - 1).mod(MMW_COLORS.size)] else Color(0xFF888888)
+
+@Composable
+fun MmwaveScreen(ui: UiState) {
+    val tm = rememberTextMeasurer()
+    val targets = ui.mmwave
+    val trails = ui.mmwaveTrails
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusChip(ui.mmwaveOnline, "在线", "离线")
+            Spacer(Modifier.weight(1f))
+            Text("走廊人员定位 · ${targets.size} 人", fontSize = 12.sp, color = Tok.Text2, style = Tnum)
+        }
+        Spacer(Modifier.height(12.dp))
+        GlassSurface(shape = RoundedCornerShape(24.dp), level = GlassLevel.Dark,
+            modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1.35f)) {
+                Canvas(Modifier.fillMaxSize().padding(12.dp)) {
+                    val pad = 16.dp.toPx()
+                    val ox = size.width / 2f
+                    val oy = pad                       // 传感器原点=顶部中央(墙在顶)
+                    val ppm = min(
+                        (size.height - pad * 2) / MMW_MAXR,
+                        (size.width / 2f - pad) / (MMW_MAXR * sin(MMW_FOV * 0.017453f)))
+                    fun proj(x: Float, y: Float) = Offset(ox + x * ppm, oy + y * ppm)
+                    val o0 = proj(0f, 0f)
+                    // 距离环(±60° 半扇弧)+ 标签
+                    for (r in 1..MMW_MAXR.toInt()) {
+                        val p = Path(); var first = true; var deg = -MMW_FOV
+                        while (deg <= MMW_FOV + 0.1f) {
+                            val a = deg * 0.017453f
+                            val o = proj(r * sin(a), r * cos(a))
+                            if (first) { p.moveTo(o.x, o.y); first = false } else p.lineTo(o.x, o.y)
+                            deg += 5f
+                        }
+                        drawPath(p, Color(0xFF274060), style = Stroke(0.8.dp.toPx()))
+                        val lbl = proj(0f, r.toFloat())
+                        drawText(tm, "${r}m", topLeft = Offset(lbl.x + 2.dp.toPx(), lbl.y - 7.dp.toPx()),
+                            style = TextStyle(color = Color(0x805B7AA8), fontSize = 8.sp))
+                    }
+                    // 角度线 ±60° 每 20°
+                    var deg = -MMW_FOV
+                    while (deg <= MMW_FOV + 0.1f) {
+                        val a = deg * 0.017453f
+                        drawLine(Color(0xFF223550), o0, proj(MMW_MAXR * sin(a), MMW_MAXR * cos(a)), 0.8.dp.toPx())
+                        deg += 20f
+                    }
+                    // 有效探测范围多边形(手册图6-3):填充 + 描边
+                    val cov = Path(); cov.moveTo(o0.x, o0.y)
+                    MMW_COVERAGE.forEach { (ang, r) ->
+                        val a = ang * 0.017453f; val o = proj(r * sin(a), r * cos(a)); cov.lineTo(o.x, o.y)
+                    }
+                    cov.close()
+                    drawPath(cov, Color(0xFF2F81F7).copy(alpha = 0.10f))
+                    drawPath(cov, Color(0xFF2F81F7).copy(alpha = 0.6f), style = Stroke(1.4.dp.toPx()))
+                    // 墙面线(顶部,传感器所在) + 原点三角
+                    drawLine(Color(0xFF8899AA), Offset(0f, oy), Offset(size.width, oy), 2.5.dp.toPx())
+                    val tri = Path()
+                    tri.moveTo(o0.x, o0.y - 6.dp.toPx())
+                    tri.lineTo(o0.x - 5.dp.toPx(), o0.y + 4.dp.toPx())
+                    tri.lineTo(o0.x + 5.dp.toPx(), o0.y + 4.dp.toPx()); tri.close()
+                    drawPath(tri, Color(0xFFF1C40F))
+                    // 轨迹拖尾
+                    trails.forEach { (id, hist) ->
+                        if (hist.size >= 2) {
+                            val p = Path(); var first = true
+                            hist.forEach { h ->
+                                val o = proj(h.x, h.y)
+                                if (first) { p.moveTo(o.x, o.y); first = false } else p.lineTo(o.x, o.y)
+                            }
+                            drawPath(p, MMW_COLORS[(id - 1).mod(MMW_COLORS.size)].copy(alpha = 0.6f),
+                                style = Stroke(1.6.dp.toPx()))
+                        }
+                    }
+                    // 目标点 + 编号
+                    targets.forEach { t ->
+                        val o = proj(t.x, t.y); val col = mmwColor(t.id, t.inside)
+                        drawCircle(col.copy(alpha = 0.22f), 12.dp.toPx(), o)
+                        drawCircle(col, 6.dp.toPx(), o)
+                        drawCircle(Color.White, 6.dp.toPx(), o, style = Stroke(1.2.dp.toPx()))
+                        drawText(tm, "#${t.id}",
+                            topLeft = Offset(o.x + 8.dp.toPx(), o.y - 17.dp.toPx()),
+                            style = TextStyle(color = if (t.inside) Color.White else Color(0xFFAAAAAA),
+                                fontSize = 11.sp, fontWeight = FontWeight.Bold))
+                    }
+                }
+                Surface(shape = RoundedCornerShape(6.dp), color = Color(0x66000000),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+                    Text("走廊 · ±60° / 8m", fontSize = 10.sp, color = Color(0x99FFFFFF),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+                }
+                if (targets.isEmpty())
+                    Text(if (ui.mmwaveOnline) "走廊无人" else "等待雷达数据…",
+                        color = Color(0x80FFFFFF), fontSize = 13.sp, modifier = Modifier.align(Alignment.Center))
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("检测到的人", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+            Spacer(Modifier.weight(1f))
+            Text("${targets.size} 个", fontSize = 12.sp, color = Tok.Text2, style = Tnum)
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 12.dp)) {
+            items(targets, key = { it.id }) { t ->
+                val col = mmwColor(t.id, t.inside)
+                GlassSurface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(34.dp).background(col.copy(alpha = 0.18f), CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            Text("${t.id}", color = col, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("#${t.id}" + if (!t.inside) " (界外)" else "",
+                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                            Text("沿走廊 ${t.x.f1()} m · 离墙 ${t.y.f1()} m",
+                                fontSize = 11.sp, color = Tok.Text3, style = Tnum)
+                        }
+                        Text("${t.v.f1()} m/s", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (t.v < 0) Tok.Green else Tok.Text2, style = Tnum)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /* ═══════════════════ 监控(板子 MJPEG) ═══════════════════ */
 
 @OptIn(ExperimentalMaterial3Api::class)

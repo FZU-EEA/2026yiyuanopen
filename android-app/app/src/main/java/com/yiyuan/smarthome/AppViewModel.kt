@@ -44,6 +44,10 @@ data class UiState(
     val bleLampMqtt: Boolean = false,
     val bleProvisioning: Boolean = false,
     val bleProvisionMsg: String = "",
+    // 毫米波雷达(走廊人员定位)
+    val mmwaveOnline: Boolean = false,
+    val mmwave: List<MmwaveTarget> = emptyList(),
+    val mmwaveTrails: Map<Int, List<MmwaveTarget>> = emptyMap(),  // 每 id 的轨迹拖尾
 )
 
 private const val HIST = 60
@@ -106,11 +110,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             var t = 0.0
             while (true) {
                 t += 0.15
-                _ui.update { s -> s.copy(
-                    lidar = DemoData.lidarFrame(t),
-                    powerHistory = (s.powerHistory + (900 + 350 * sin(t))).takeLast(HIST),
-                    heartHistory = (s.heartHistory + (74 + 6 * sin(t * 0.8))).takeLast(HIST),
-                ) }
+                _ui.update { s ->
+                    val mm = DemoData.mmwaveTargets(t)
+                    s.copy(
+                        lidar = DemoData.lidarFrame(t),
+                        mmwaveOnline = true,
+                        mmwave = mm,
+                        mmwaveTrails = appendTrails(s.mmwaveTrails, mm),
+                        powerHistory = (s.powerHistory + (900 + 350 * sin(t))).takeLast(HIST),
+                        heartHistory = (s.heartHistory + (74 + 6 * sin(t * 0.8))).takeLast(HIST),
+                    )
+                }
                 delay(150)
             }
         }
@@ -267,6 +277,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             is WsEvent.BleProvisionStatus -> s.copy(
                 bleProvisioning = ev.state !in setOf("done", "error", "timeout"),
                 bleProvisionMsg = ev.message)
+            is WsEvent.MmwaveUpdate -> s.copy(
+                mmwaveOnline = ev.online,
+                mmwave = ev.targets,
+                mmwaveTrails = appendTrails(s.mmwaveTrails, ev.targets))
         }
     }
+
+    /** 把当前目标追加进各 id 的轨迹拖尾(限长);消失的 id 自动移除。 */
+    private fun appendTrails(old: Map<Int, List<MmwaveTarget>>, cur: List<MmwaveTarget>) =
+        cur.associate { t -> t.id to ((old[t.id] ?: emptyList()) + t).takeLast(MMWAVE_TRAIL) }
 }
+
+private const val MMWAVE_TRAIL = 24     // 轨迹保留点数

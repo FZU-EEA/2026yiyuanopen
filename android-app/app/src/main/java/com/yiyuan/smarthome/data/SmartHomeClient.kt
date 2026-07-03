@@ -41,6 +41,8 @@ sealed interface WsEvent {
     data class BleScanResult(val scanning: Boolean, val devices: List<BleDevice>) : WsEvent
     data class BleLampState(val addr: String, val wifi: Boolean, val mqtt: Boolean, val power: Boolean) : WsEvent
     data class BleProvisionStatus(val addr: String, val state: String, val message: String) : WsEvent
+    // 毫米波雷达(走廊人员定位):当前目标(带稳定 id)
+    data class MmwaveUpdate(val online: Boolean, val targets: List<MmwaveTarget>) : WsEvent
     object Connected : WsEvent
     data class Disconnected(val reason: String) : WsEvent
 }
@@ -211,6 +213,20 @@ class SmartHomeClient(
                 obj["addr"]?.jsonPrimitive?.contentOrNull ?: "",
                 obj["state"]?.jsonPrimitive?.contentOrNull ?: "",
                 obj["message"]?.jsonPrimitive?.contentOrNull ?: "")
+            "mmwave_update" -> {
+                val arr = obj["targets"]?.jsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                val targets = arr.map { el ->
+                    val o = el.jsonObject
+                    MmwaveTarget(
+                        id = o["id"]?.jsonPrimitive?.intOrNull ?: 0,
+                        x = o["x"]?.jsonPrimitive?.floatOrNull ?: 0f,
+                        y = o["y"]?.jsonPrimitive?.floatOrNull ?: 0f,
+                        v = o["v"]?.jsonPrimitive?.floatOrNull ?: 0f,
+                        inside = o["inside"]?.jsonPrimitive?.booleanOrNull ?: true,
+                    )
+                }
+                WsEvent.MmwaveUpdate(obj["status"]?.jsonPrimitive?.contentOrNull == "online", targets)
+            }
             else -> null
         }
     }.getOrNull()

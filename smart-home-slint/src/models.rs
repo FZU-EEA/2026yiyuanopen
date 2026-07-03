@@ -434,6 +434,22 @@ pub struct BleLampState {
     pub name: String,
 }
 
+/// 毫米波雷达(E54-24LD12D)走廊人员目标(后端 mmwave_update WS 帧的 targets 项)。
+/// x=沿走廊(±)、y=离墙(>0)、v=速度(靠近为负),米;id 由后端就近匹配给稳定值。
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct MmwaveTarget {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+    #[serde(default)]
+    pub v: f64,
+    #[serde(default)]
+    pub inside: bool,
+}
+
 /// `/api/bluetooth/status` body.
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct BluetoothStatus {

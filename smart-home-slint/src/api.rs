@@ -20,8 +20,8 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::models::{
     BleLampState, BleScanEnvelope, BleStatus, BluetoothDevicesEnvelope,
-    BluetoothStatus, Ec200uReading, LampsEnvelope, State, WifiNetworksEnvelope,
-    WifiStatus, XiaomiDevicesEnvelope,
+    BluetoothStatus, Ec200uReading, LampsEnvelope, MmwaveTarget, State,
+    WifiNetworksEnvelope, WifiStatus, XiaomiDevicesEnvelope,
 };
 
 /// Tag emitted by `ws_loop` whenever the backend pushes a frame.
@@ -39,7 +39,7 @@ use crate::models::{
 /// The Phase 8 specific variants (`LampsChanged` … `AsrChanged`) are
 /// the driver pushes added in this PR and route to their dedicated
 /// slice-refresh helpers.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum WsEvent {
     Generic,
     TelemetryOnly,
@@ -49,6 +49,8 @@ pub enum WsEvent {
     BluetoothChanged,
     EcMetricsChanged,
     AsrChanged,
+    /// 毫米波雷达走廊人员目标(带稳定 id),payload 直接在 WS 帧里。
+    Mmwave(Vec<MmwaveTarget>),
 }
 
 #[derive(Clone)]
@@ -552,6 +554,12 @@ fn classify_ws_text(t: &str) -> WsEvent {
             "bluetooth_status_update" => WsEvent::BluetoothChanged,
             "ec_metrics_update" => WsEvent::EcMetricsChanged,
             "asr_update" => WsEvent::AsrChanged,
+            "mmwave_update" => {
+                let targets = v.get("targets")
+                    .and_then(|t| serde_json::from_value(t.clone()).ok())
+                    .unwrap_or_default();
+                WsEvent::Mmwave(targets)
+            }
             _ => WsEvent::Generic,
         };
     }
