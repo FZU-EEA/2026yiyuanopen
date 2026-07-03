@@ -70,6 +70,7 @@ private val Tnum = TextStyle(fontFeatureSettings = "tnum")   // 表格数字,实
 @Composable
 fun DevicesScreen(ui: UiState, vm: AppViewModel) {
     var sheetId by remember { mutableStateOf<String?>(null) }
+    var lampSuffix by remember { mutableStateOf<String?>(null) }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
@@ -164,6 +165,15 @@ fun DevicesScreen(ui: UiState, vm: AppViewModel) {
             }
         }
 
+        if (ui.lamps.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                SectionTitle("台灯")
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ui.lamps.forEach { lamp -> LampCard(lamp, vm) { lampSuffix = lamp.suffix } }
+                }
+            }
+        }
+
         ui.rooms.forEach { room ->
             item(span = { GridItemSpan(maxLineSpan) }) {
                 val t = ui.telemetry[room.id]
@@ -184,6 +194,98 @@ fun DevicesScreen(ui: UiState, vm: AppViewModel) {
     if (sheetDev != null) {
         ModalBottomSheet(onDismissRequest = { sheetId = null }, containerColor = Tok.Card) {
             DeviceDetail(sheetDev, vm)
+        }
+    }
+    val lamp = lampSuffix?.let { s -> ui.lamps.find { it.suffix == s } }
+    if (lamp != null) {
+        ModalBottomSheet(onDismissRequest = { lampSuffix = null }, containerColor = Tok.Card) {
+            LampDetail(lamp, vm)
+        }
+    }
+}
+
+private fun effectName(e: String) = when (e) {
+    "rainbow_cycle" -> "彩虹滚动"; "rainbow_chase" -> "彩虹流动"
+    "breath" -> "呼吸"; "off" -> "熄灭"; else -> "纯色"
+}
+
+/** 设备页里的一盏台灯卡:图标(当前色)+ 名字/状态 + 开关;点击打开控制面板。 */
+@Composable
+private fun LampCard(lamp: LampInfo, vm: AppViewModel, onOpen: () -> Unit) {
+    val c = Color(lamp.color.getOrElse(0){135}, lamp.color.getOrElse(1){206}, lamp.color.getOrElse(2){235})
+    GlassSurface(onClick = onOpen, shape = Tile, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).background(
+                if (lamp.power) c else Color.White.copy(alpha = 0.4f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Lightbulb, null, Modifier.size(22.dp),
+                    tint = if (lamp.power) Color.White else Tok.Text2)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(lamp.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    color = Tok.Text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    when { !lamp.online -> "离线"; !lamp.power -> "已关闭"
+                        else -> "${effectName(lamp.effect)} · 亮度 ${(lamp.brightness * 100).toInt()}%" },
+                    fontSize = 12.sp, color = Tok.Text3)
+            }
+            Switch(checked = lamp.power, onCheckedChange = { vm.lampToggle(lamp.suffix) })
+        }
+    }
+}
+
+/** 台灯控制面板(ModalBottomSheet 内容):开关 + 颜色预设 + 亮度 + 特效。 */
+@Composable
+private fun LampDetail(lamp: LampInfo, vm: AppViewModel) {
+    Column(Modifier.padding(24.dp, 0.dp, 24.dp, 32.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val c = Color(lamp.color.getOrElse(0){135}, lamp.color.getOrElse(1){206}, lamp.color.getOrElse(2){235})
+            Box(Modifier.size(44.dp).background(if (lamp.power) c else Tok.IconOffBg, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Lightbulb, null, Modifier.size(24.dp),
+                    tint = if (lamp.power) Color.White else Tok.Text3)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(lamp.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                Text(if (lamp.online) "在线 · MQTT 中转" else "离线",
+                    fontSize = 13.sp, color = if (lamp.online) Tok.GreenText else Tok.Text3)
+            }
+            Switch(lamp.power, { vm.lampToggle(lamp.suffix) })
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("颜色", fontSize = 13.sp, color = Tok.Text2)
+        Spacer(Modifier.height(8.dp))
+        val presets = listOf(
+            Triple(135, 206, 235), Triple(255, 255, 255), Triple(255, 209, 102), Triple(255, 100, 100),
+            Triple(100, 255, 150), Triple(167, 139, 250), Triple(251, 146, 60), Triple(30, 41, 59))
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            presets.forEach { (r, g, b) ->
+                Box(Modifier.weight(1f).aspectRatio(1f)
+                    .background(Color(r, g, b), RoundedCornerShape(10.dp))
+                    .then(pressScale(RoundedCornerShape(10.dp)) { vm.lampColor(lamp.suffix, r, g, b) }))
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        var bv by remember(lamp.suffix, lamp.brightness) { mutableStateOf(lamp.brightness) }
+        Text("亮度 ${(bv * 100).toInt()}%", fontSize = 13.sp, color = Tok.Text2)
+        Slider(value = bv.coerceIn(0f, 1f), onValueChange = { bv = it },
+            onValueChangeFinished = { vm.lampBrightness(lamp.suffix, bv) }, valueRange = 0f..1f)
+        Spacer(Modifier.height(12.dp))
+        Text("特效", fontSize = 13.sp, color = Tok.Text2)
+        Spacer(Modifier.height(8.dp))
+        val effects = listOf("static" to "纯色", "rainbow_cycle" to "彩虹滚动",
+            "rainbow_chase" to "彩虹流动", "breath" to "呼吸", "off" to "熄灭")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(effects) { (id, lab) ->
+                val sel = lamp.effect == id
+                GlassSurface(onClick = { vm.lampEffect(lamp.suffix, id) }, shape = RoundedCornerShape(50)) {
+                    Text(lab, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), fontSize = 13.sp,
+                        color = if (sel) Tok.Blue else Tok.Text2,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                }
+            }
         }
     }
 }

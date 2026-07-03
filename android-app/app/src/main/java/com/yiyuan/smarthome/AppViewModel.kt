@@ -48,6 +48,8 @@ data class UiState(
     val mmwaveOnline: Boolean = false,
     val mmwave: List<MmwaveTarget> = emptyList(),
     val mmwaveTrails: Map<Int, List<MmwaveTarget>> = emptyMap(),  // 每 id 的轨迹拖尾
+    // DSLamp 台灯(MQTT)
+    val lamps: List<LampInfo> = emptyList(),
 )
 
 private const val HIST = 60
@@ -132,7 +134,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         wsJob = viewModelScope.launch {
             while (true) {
                 _ui.update { it.copy(statusLine = "连接 ${client.host}:${client.port} …") }
-                try { client.connect().collect { applyEvent(it) } } catch (_: Throwable) {}
+                try { client.connect().collect { ev ->
+                    applyEvent(ev)
+                    if (ev is WsEvent.Connected) refreshLamps()   // 补拉在线台灯
+                } } catch (_: Throwable) {}
                 _ui.update { it.copy(connected = false, statusLine = "断开,5s 后重连…") }
                 delay(5000)
             }
@@ -281,7 +286,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 mmwaveOnline = ev.online,
                 mmwave = ev.targets,
                 mmwaveTrails = appendTrails(s.mmwaveTrails, ev.targets))
+            is WsEvent.LampsUpdate -> s.copy(lamps = ev.lamps)
         }
+    }
+
+    // ---------------- DSLamp 台灯控制(乐观:先改本地,再 REST,WS 回推真值) ----------------
+    fun refreshLamps() {
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { val l = client.fetchLamps(); _ui.update { it.copy(lamps = l) } }
+    }
+    private fun mutateLamp(suffix: String, f: (LampInfo) -> LampInfo) = _ui.update { s ->
+        s.copy(lamps = s.lamps.map { if (it.suffix == suffix) f(it) else it })
+    }
+    fun lampToggle(suffix: String) {
+        val on = !( _ui.value.lamps.firstOrNull { it.suffix == suffix }?.power ?: false)
+        mutateLamp(suffix) { it.copy(power = on) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.lampSetPower(suffix, on)) }
+    }
+    fun lampBrightness(suffix: String, v: Float) {
+        mutateLamp(suffix) { it.copy(brightness = v, power = true) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.lampSetBrightness(suffix, v)) }
+    }
+    fun lampColor(suffix: String, r: Int, g: Int, b: Int) {
+        mutateLamp(suffix) { it.copy(color = listOf(r, g, b), effect = "static", power = true) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.lampSetColor(suffix, r, g, b)) }
+    }
+    fun lampEffect(suffix: String, effect: String) {
+        mutateLamp(suffix) { it.copy(effect = effect, power = effect != "off") }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.lampSetEffect(suffix, effect)) }
     }
 
     /** 把当前目标追加进各 id 的轨迹拖尾(限长);消失的 id 自动移除。 */

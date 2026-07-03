@@ -43,6 +43,8 @@ sealed interface WsEvent {
     data class BleProvisionStatus(val addr: String, val state: String, val message: String) : WsEvent
     // 毫米波雷达(走廊人员定位):当前目标(带稳定 id)
     data class MmwaveUpdate(val online: Boolean, val targets: List<MmwaveTarget>) : WsEvent
+    // DSLamp 台灯(MQTT):在线灯 + 状态
+    data class LampsUpdate(val lamps: List<LampInfo>) : WsEvent
     object Connected : WsEvent
     data class Disconnected(val reason: String) : WsEvent
 }
@@ -227,7 +229,52 @@ class SmartHomeClient(
                 }
                 WsEvent.MmwaveUpdate(obj["status"]?.jsonPrimitive?.contentOrNull == "online", targets)
             }
+            "lamps_update" -> {
+                val arr = obj["lamps"]?.jsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                WsEvent.LampsUpdate(arr.mapNotNull { parseLamp(it.jsonObject) })
+            }
             else -> null
         }
     }.getOrNull()
+
+    /** 解析一盏灯 {suffix, state:{...}}。 */
+    private fun parseLamp(o: JsonObject): LampInfo? {
+        val suffix = o["suffix"]?.jsonPrimitive?.contentOrNull ?: return null
+        val st = o["state"]?.jsonObject
+        val color = st?.get("color")?.jsonArray?.mapNotNull { it.jsonPrimitive.intOrNull } ?: listOf(135, 206, 235)
+        return LampInfo(
+            suffix = suffix,
+            name = st?.get("name")?.jsonPrimitive?.contentOrNull ?: "DSLamp-$suffix",
+            online = st?.get("online")?.jsonPrimitive?.booleanOrNull ?: true,
+            power = st?.get("power")?.jsonPrimitive?.booleanOrNull ?: false,
+            color = if (color.size >= 3) color.take(3) else listOf(135, 206, 235),
+            brightness = st?.get("brightness")?.jsonPrimitive?.floatOrNull ?: 0.3f,
+            effect = st?.get("effect")?.jsonPrimitive?.contentOrNull ?: "static",
+            wifi = st?.get("wifi")?.jsonPrimitive?.booleanOrNull ?: false,
+            mqtt = st?.get("mqtt")?.jsonPrimitive?.booleanOrNull ?: false,
+        )
+    }
+
+    /** 拉一次在线灯(启动/进设备页时,补 WS 可能 miss 的初始态)。 */
+    suspend fun fetchLamps(): List<LampInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            http.newCall(Request.Builder().url(base() + "/api/lamps").get().auth().build())
+                .execute().use { it.body?.string() }
+        }.getOrNull()?.let { body ->
+            runCatching {
+                val arr = json.parseToJsonElement(body).jsonObject["lamps"]?.jsonArray
+                arr?.mapNotNull { parseLamp(it.jsonObject) } ?: emptyList()
+            }.getOrNull()
+        } ?: emptyList()
+    }
+
+    // ---- DSLamp 台灯控制(MQTT via /api/lamps/*) ----
+    suspend fun lampSetPower(suffix: String, on: Boolean): Int =
+        execCode(postJson("/api/lamps/$suffix/power", """{"on":$on}"""))
+    suspend fun lampSetBrightness(suffix: String, value: Float): Int =
+        execCode(postJson("/api/lamps/$suffix/brightness", """{"value":$value}"""))
+    suspend fun lampSetColor(suffix: String, r: Int, g: Int, b: Int): Int =
+        execCode(postJson("/api/lamps/$suffix/color", """{"rgb":[$r,$g,$b]}"""))
+    suspend fun lampSetEffect(suffix: String, effect: String): Int =
+        execCode(postJson("/api/lamps/$suffix/effect", """{"effect":"$effect"}"""))
 }

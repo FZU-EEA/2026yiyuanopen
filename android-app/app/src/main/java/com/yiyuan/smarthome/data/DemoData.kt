@@ -66,6 +66,7 @@ object DemoData {
                 )
             ),
             lidar = lidarFrame(0.0),
+            lamps = lamps(),
             powerHistory = List(40) { 600.0 + 400 * kotlin.math.sin(it / 5.0) + (it % 7) * 30 },
             heartHistory = List(40) { 72.0 + 6 * kotlin.math.sin(it / 4.0) },
         )
@@ -118,6 +119,12 @@ object DemoData {
             obj = listOf(LidarObj("car", c1x, c1y), LidarObj("ebike", c2x, c2y), LidarObj("truck", c3x, c3y))
         )
     }
+
+    /** 演示用在线台灯。 */
+    fun lamps(): List<LampInfo> = listOf(
+        LampInfo("FFFE14", "DSLamp-FFFE14", online = true, power = true,
+            color = listOf(135, 206, 235), brightness = 0.5f, effect = "static", wifi = true, mqtt = true),
+    )
 
     /** 演示用假 BLE 扫描结果(两盏 DSLamp)。 */
     fun bleDevices(): List<BleDevice> = listOf(

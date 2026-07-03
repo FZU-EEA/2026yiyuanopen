@@ -127,6 +127,19 @@ data class RadarTarget(
     val id: Int,
 )
 
+/** DSLamp 台灯(MQTT,后端 /api/lamps + lamps_update):日常控制状态。 */
+data class LampInfo(
+    val suffix: String,
+    val name: String = "",
+    val online: Boolean = true,
+    val power: Boolean = false,
+    val color: List<Int> = listOf(135, 206, 235),  // [r,g,b]
+    val brightness: Float = 0.3f,                    // 0..1
+    val effect: String = "static",                   // static|rainbow_cycle|rainbow_chase|breath|off
+    val wifi: Boolean = false,
+    val mqtt: Boolean = false,
+)
+
 /** 毫米波雷达(E54-24LD12D)走廊人员目标:笛卡尔坐标(米),稳定 id 由后端就近匹配给出。 */
 data class MmwaveTarget(
     val id: Int,
