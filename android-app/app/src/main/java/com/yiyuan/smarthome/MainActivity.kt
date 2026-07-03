@@ -78,7 +78,8 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
     var showProvision by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.events.collect { snackbar.showSnackbar(it) } }
-    LaunchedEffect(tab, ui.demoMode) {        // 只在监控页拉视频流,离开即停省流量
+    LaunchedEffect(tab, ui.demoMode) {        // 只在对应页拉流,离开即停省流量(LiDAR 帧 ~70KB × 10fps)
+        if (tab == 2 && !ui.demoMode) vm.startLidar() else vm.stopLidar()
         if (tab == 3 && !ui.demoMode) vm.startMonitor() else vm.stopMonitor()
     }
 

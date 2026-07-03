@@ -151,6 +151,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun stopLidar() { lidarJob?.cancel(); lidarJob = null }
+
     fun setLidarServer(host: String, port: Int) {
         lidarClient.host = host.trim(); lidarClient.port = port
         prefs.edit().putString("lhost", lidarClient.host).putInt("lport", lidarClient.port).apply()
