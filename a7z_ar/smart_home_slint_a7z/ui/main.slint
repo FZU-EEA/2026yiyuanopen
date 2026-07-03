@@ -22,18 +22,14 @@ import { AppScaffold } from "components/app-scaffold.slint";
 import { DeviceData, DeviceTileData, ActivityData, AutomationData, SensorData, RingSegmentData } from "data-types.slint";
 
 // ---- Overlay / dialog components (kept as-is per spec §11). ----
-import { NotificationBanner } from "components/notification-banner.slint";
-import { TimerSheet } from "components/timer-sheet.slint";
-import { SceneDetailDialog, SceneActionData } from "components/scene-detail-dialog.slint";
-import { TvRemoteDialog } from "components/tv-remote-dialog.slint";
-import { AcPanelDialog } from "components/ac-panel-dialog.slint";
-import { BleDetailDialog, BleMessageData } from "components/ble-detail-dialog.slint";
-import { CameraDialog } from "components/camera-dialog.slint";
+// 弹窗/横幅组件的挂载已于 2026-07-03 全部移除(家居模式只许 四角+圆环
+// 两状态);这里只保留属性声明所需的数据类型 import。
+import { SceneActionData } from "components/scene-detail-dialog.slint";
+import { BleMessageData } from "components/ble-detail-dialog.slint";
 // LockScreen itself was REMOVED 2026-07-03 (home mode = ambient corners +
 // ring, nothing else per user directive); WeatherDayData stays as the type
 // of the retained lock-weather-forecast property (Rust setter compat).
 import { WeatherDayData } from "components/lock-screen.slint";
-import { DoorbellOverlay } from "components/doorbell-overlay.slint";
 import { FamilyMemberData } from "components/family-strip.slint";
 import { EcMetric } from "components/ec-hero.slint";
 import { MotionEventData } from "components/security-page.slint";
@@ -550,128 +546,14 @@ export component AppWindow inherits Window {
         }
     }
 
-    // ============ Overlays ============
-    // Notification banner — top of screen, narrow center area.
-    NotificationBanner {
-        x: 280px;
-        y: 0;
-        width: 1360px;
-        height: 100px;
-        visible-flag: banner-visible;
-        title: banner-title;
-        subtitle: banner-subtitle;
-        icon-emoji: banner-icon-emoji;
-        accent: banner-accent;
-        dismissed => { root.banner-dismissed(); }
-    }
-
-    if (show-timer-sheet) : TimerSheet {
-        x: 0; y: 0;
-        width: root.width; height: root.height;
-        show-flag: show-timer-sheet;
-        device-id: timer-device-id;
-        device-name: timer-device-name;
-        device-is-on: timer-device-is-on;
-        closed => { root.show-timer-sheet = false; }
-        submitted(id, action, seconds) => {
-            root.schedule-timer(id, action, seconds);
-            root.show-timer-sheet = false;
-        }
-    }
-
-    if (show-scene-dialog) : SceneDetailDialog {
-        x: 0; y: 0;
-        width: root.width; height: root.height;
-        show-flag: show-scene-dialog;
-        scene-id: scene-dialog-id;
-        scene-name: scene-dialog-name;
-        scene-icon: scene-dialog-icon;
-        scene-description: scene-dialog-description;
-        actions: scene-dialog-actions;
-        closed => { root.show-scene-dialog = false; }
-        activated(id) => {
-            root.scene-activated(id);
-            root.show-scene-dialog = false;
-        }
-    }
-
-    // MIGRATED: DeviceDetailDialog is replaced by DeviceDetailPage inside
-    // the scaffold. We no longer mount the floating dialog. The
-    // `show-device-dialog` property is retained for Rust call compat
-    // but does not trigger any UI in v2 — Rust instead flips
-    // `nav-context = 1` to push the DeviceDetailPage.
-
-    if (show-tv-dialog) : TvRemoteDialog {
-        x: 0; y: 0;
-        width: root.width; height: root.height;
-        show-flag: show-tv-dialog;
-        device-id: tv-device-id;
-        device-name: tv-device-name;
-        device-is-on: tv-device-is-on;
-        volume: tv-volume;
-        closed => { root.show-tv-dialog = false; }
-        command(k) => { root.device-command(tv-device-id, k); }
-    }
-
-    if (show-ac-dialog) : AcPanelDialog {
-        x: 0; y: 0;
-        width: root.width; height: root.height;
-        show-flag: show-ac-dialog;
-        device-id: ac-device-id;
-        device-name: ac-device-name;
-        device-is-on: ac-device-is-on;
-        set-temp: ac-set-temp;
-        room-temp: ac-room-temp;
-        room-humidity: ac-room-humidity;
-        closed => { root.show-ac-dialog = false; }
-        toggled => { root.device-toggled(ac-device-id); }
-        set-temp-changed(t) => { root.device-value-set(ac-device-id, t); }
-        command(c) => { root.device-command(ac-device-id, c); }
-    }
-
-    if (show-ble-dialog) : BleDetailDialog {
-        x: 0; y: 0;
-        width: root.width; height: root.height;
-        show-flag: show-ble-dialog;
-        connected: ble-detail-connected;
-        rx-count: ble-rx-count;
-        tx-count: ble-tx-count;
-        last-rx-hex: ble-last-rx-hex;
-        messages: ble-messages;
-        closed => { root.show-ble-dialog = false; }
-        send(c) => { root.ble-send(c); }
-    }
-
-    if (show-camera-dialog) : CameraDialog {
-        x: 0; y: 0;
-        width: root.width; height: root.height;
-        show-flag: show-camera-dialog;
-        camera-name: camera-name;
-        room-name: camera-room;
-        online: camera-online;
-        frame: camera-frame;
-        closed => {
-            root.show-camera-dialog = false;
-            root.close-camera();
-        }
-    }
-
-    if (show-doorbell-overlay) : DoorbellOverlay {
-        x: 0; y: 0;
-        width: root.width; height: root.height;
-        show-flag: show-doorbell-overlay;
-        zone-text: doorbell-zone;
-        time-text: doorbell-time;
-        camera-online: doorbell-camera-online;
-        frame: doorbell-frame;
-        answered => { root.doorbell-answered(); }
-        unlocked => { root.doorbell-unlocked(); }
-        dismissed => { root.doorbell-dismissed(); }
-    }
-
-    // LockScreen mount REMOVED 2026-07-03 — home mode is ambient corners +
-    // RadialRing only. The lock-* properties above stay declared so the
-    // Rust setters keep compiling; nothing consumes them.
+    // ============ Overlays — ALL REMOVED 2026-07-03 ============
+    // NotificationBanner(白色顶部横幅)、TimerSheet、SceneDetailDialog、
+    // TvRemoteDialog、AcPanelDialog、BleDetailDialog、CameraDialog、
+    // DoorbellOverlay、LockScreen 的挂载全部拆除——家居模式只允许
+    // 四角待机 + 径向圆环 两个状态,任何弹窗/横幅/滑入面板都不再渲染。
+    // 事件类信息(移动侦测/门铃)由四角活跃摘要与后续路线中的四角事件
+    // 语义承载;设备控制全部走圆环钻取。banner-*/show-*/doorbell-* 等
+    // 属性与回调声明保留,仅为 Rust setter/handler 编译兼容,无 UI 消费。
 }
 
 // =============================================================
