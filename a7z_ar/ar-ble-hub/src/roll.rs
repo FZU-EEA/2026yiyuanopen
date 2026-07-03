@@ -15,6 +15,11 @@ pub struct RollSolver {
     last: f32,
     accum: f32,
     have_last: bool,
+    /// 腕滚平面的两根轴下标(默认 y/z = 前臂沿 X 安装)。
+    axis_a: usize,
+    axis_b: usize,
+    /// 方向极性(戴法/镜像安装时翻转)。
+    sign: f32,
 }
 
 impl Default for RollSolver {
@@ -24,19 +29,35 @@ impl Default for RollSolver {
 }
 
 impl RollSolver {
+    /// 轴向按 `AR_ROLL_AXES` 环境变量校准——IMU 在不同手套上的安装方向
+    /// 不同(左手弯曲手套实测与右手假设不一致)。取值 "yz"(默认)/"xz"/
+    /// "xy",前缀 '-' 反转旋向,例如 "-xz"。
     pub fn new() -> Self {
+        let spec = std::env::var("AR_ROLL_AXES").unwrap_or_default();
+        let (sign, axes) = match spec.strip_prefix('-') {
+            Some(rest) => (-1.0, rest.to_string()),
+            None => (1.0, spec),
+        };
+        let (axis_a, axis_b) = match axes.as_str() {
+            "xz" => (0, 2),
+            "xy" => (0, 1),
+            _ => (1, 2), // "yz" / unset
+        };
         Self {
             last: 0.0,
             accum: 0.0,
             have_last: false,
+            axis_a,
+            axis_b,
+            sign,
         }
     }
 
     /// Feed one raw accel sample (mg, x/y/z); returns 0..N detent steps. Roll is
-    /// `atan2(ay, az)` (rotation about the forearm axis). The first sample only
-    /// primes the reference, emitting nothing.
+    /// `atan2` over the configured axis pair (rotation about the forearm axis).
+    /// The first sample only primes the reference, emitting nothing.
     pub fn feed(&mut self, accel: [i16; 3]) -> Vec<Action> {
-        let roll = (accel[1] as f32).atan2(accel[2] as f32);
+        let roll = self.sign * (accel[self.axis_a] as f32).atan2(accel[self.axis_b] as f32);
         if !self.have_last {
             self.last = roll;
             self.have_last = true;

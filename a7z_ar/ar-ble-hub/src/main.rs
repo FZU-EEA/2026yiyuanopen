@@ -264,6 +264,12 @@ fn glove_trace() -> bool {
     std::env::var("AR_GLOVE_TRACE").as_deref() == Ok("1")
 }
 
+/// `AR_IMU_TRACE=1` → log the raw gravity vector at ~5.6Hz (wrist-roll axis
+/// calibration). Off by default.
+fn imu_trace() -> bool {
+    std::env::var("AR_IMU_TRACE").as_deref() == Ok("1")
+}
+
 /// Route one engine event to its plane.
 async fn handle_event(
     calib: &Calib,
@@ -369,6 +375,19 @@ async fn handle_event(
                         arbiter.tick().await;
                     } else if let Some(a) = action_for_gesture(g) {
                         actions.push(a);
+                    }
+                }
+                // AR_IMU_TRACE=1:腕滚轴校准用,~5.6Hz 打原始重力向量(mg)。
+                if imu_trace() {
+                    use std::sync::atomic::{AtomicU32, Ordering};
+                    static IMU_FRAME_N: AtomicU32 = AtomicU32::new(0);
+                    if IMU_FRAME_N.fetch_add(1, Ordering::Relaxed) % 5 == 0 {
+                        info!(
+                            ax = frame.accel[0],
+                            ay = frame.accel[1],
+                            az = frame.accel[2],
+                            "imu raw"
+                        );
                     }
                 }
                 actions.extend(rolls.feed(frame.accel));

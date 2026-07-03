@@ -10,34 +10,38 @@
 use crate::glove::Gesture;
 
 /// Frames a pose must hold before it counts (debounces IMU/flex jitter).
-/// 2 frames (~70ms @ 28Hz) is snappier than 3 without catching transients.
-const STABLE_N: u8 = 2;
+/// 4 frames (~143ms @ 28Hz, still under the ~200ms perception threshold):
+/// the old 2-frame window couldn't contain a real fist's transit — the hand
+/// curls index-first, so "back" fired a spurious Select on the way down.
+const STABLE_N: u8 = 4;
 
 /// Classify one normalised bend vector (thumb, index, middle, ring, pinky).
 /// Specific poses are checked before the all-open / all-fist catch-alls.
+///
+/// THUMB IS FULLY RETIRED (2026-07-03, user directive): the left glove's
+/// thumb flex sensor has an intermittent contact — any pose that reads it
+/// dies with it (a stuck thumb used to kill Select/Back/Summon all at
+/// once). Every classifier below uses only index/middle/ring/pinky.
 fn classify(b: &[i32; 5]) -> Gesture {
-    let (thumb, index, middle, ring, pinky) = (b[0], b[1], b[2], b[3], b[4]);
-    // PINCH: thumb + index curled toward each other while the MIDDLE finger
-    // stays extended. Curl threshold is low (400) so a *gentle* pinch registers.
-    // We gate ONLY on middle<350 (not ring/pinky): a fist curls the middle, a
-    // pinch does not, so the middle alone separates pinch from fist / uniform
-    // mid-curl. Ring/pinky are deliberately NOT required extended — many hands
-    // involuntarily curl the pinky (and sometimes ring) when pinching; a live
-    // glove capture showed a real pinch at t=1000 i=1000 m=0 r=80 p=626 that the
-    // old `pinky<350` gate wrongly rejected.
-    if thumb > 400 && index > 400 && middle < 350 {
+    let (index, middle, ring, pinky) = (b[1], b[2], b[3], b[4]);
+    // SELECT(勾食指): index curled while the MIDDLE stays extended — the
+    // middle alone separates the hook from a fist. Ring/pinky don't-care
+    // (they co-flex on many hands). Enum stays `Pinch` for wire/keymap
+    // compat; the physical gesture is now an index hook, no thumb needed.
+    if index > 400 && middle < 350 {
         return Gesture::Pinch;
     }
-    // VICTORY: index + middle extended, ring + pinky curled (thumb don't-care).
+    // VICTORY: index + middle extended, ring + pinky curled (unchanged —
+    // it was already thumb don't-care).
     if index < 300 && middle < 300 && ring > 600 && pinky > 600 {
         return Gesture::Victory;
     }
-    // OPEN: every finger extended.
-    if b.iter().all(|&v| v < 250) {
+    // OPEN: four non-thumb fingers extended.
+    if b[1..].iter().all(|&v| v < 250) {
         return Gesture::Open;
     }
-    // FIST: every finger curled.
-    if b.iter().all(|&v| v > 700) {
+    // FIST: four non-thumb fingers curled.
+    if b[1..].iter().all(|&v| v > 700) {
         return Gesture::Fist;
     }
     Gesture::None
