@@ -1110,6 +1110,62 @@ fn update_lock_hero_and_aq(ui: &AppWindow, s: &State) {
 /// add a matching `if (active-tab == "mqtt")` branch in ui/main.slint,
 /// and drive its own model property — do NOT append it from any poll
 /// loop. That keeps the MQTT tab idempotent for free, same as 米家.
+// ---- 毫米波雷达: 米坐标 -> 360x270 图内像素 + 调色 + 静态网格 ----
+const MMW_OX: f32 = 180.0;
+const MMW_OY: f32 = 16.0;
+const MMW_PPM: f32 = 24.0;
+
+fn mm_to_px(x: f32, y: f32) -> (f32, f32) {
+    (MMW_OX + x * MMW_PPM, MMW_OY + y * MMW_PPM)
+}
+
+fn mmw_color(id: i64, inside: bool) -> (u8, u8, u8) {
+    if !inside {
+        return (0x88, 0x88, 0x88);
+    }
+    const C: [(u8, u8, u8); 6] = [
+        (0xE7, 0x4C, 0x3C), (0x2E, 0xCC, 0x71), (0x34, 0x98, 0xDB),
+        (0xF3, 0x9C, 0x12), (0x9B, 0x59, 0xB6), (0x1A, 0xBC, 0x9C),
+    ];
+    C[(id - 1).rem_euclid(6) as usize]
+}
+
+/// 静态网格(距离环 ±60° + 角度线 + 手册有效范围多边形)的 SVG path commands(360x270)。
+fn mmw_grid() -> String {
+    let d2r = std::f32::consts::PI / 180.0;
+    let mut s = String::new();
+    for r in 1..=8 {
+        let mut first = true;
+        let mut d = -60.0_f32;
+        while d <= 60.001 {
+            let a = d * d2r;
+            let (px, py) = mm_to_px((r as f32) * a.sin(), (r as f32) * a.cos());
+            s.push_str(if first { "M " } else { "L " });
+            first = false;
+            s.push_str(&format!("{:.1} {:.1} ", px, py));
+            d += 5.0;
+        }
+    }
+    let (ox, oy) = mm_to_px(0.0, 0.0);
+    let mut d = -60.0_f32;
+    while d <= 60.001 {
+        let a = d * d2r;
+        let (px, py) = mm_to_px(8.0 * a.sin(), 8.0 * a.cos());
+        s.push_str(&format!("M {:.1} {:.1} L {:.1} {:.1} ", ox, oy, px, py));
+        d += 20.0;
+    }
+    let cov = [(-60.0_f32, 3.3_f32), (-45.0, 4.7), (-30.0, 5.8), (-15.0, 7.0),
+               (0.0, 7.6), (15.0, 7.0), (30.0, 5.8), (45.0, 4.7), (60.0, 3.3)];
+    s.push_str(&format!("M {:.1} {:.1} ", ox, oy));
+    for (ang, r) in cov.iter() {
+        let a = ang * d2r;
+        let (px, py) = mm_to_px(r * a.sin(), r * a.cos());
+        s.push_str(&format!("L {:.1} {:.1} ", px, py));
+    }
+    s.push_str("Z ");
+    s
+}
+
 fn init_bottom_nav(ui: &AppWindow) {
     let items: Vec<BottomNavItem> = vec![
         BottomNavItem {
@@ -1141,6 +1197,11 @@ fn init_bottom_nav(ui: &AppWindow) {
             id: SharedString::from("lidar"),
             name: SharedString::from("雷达"),
             icon_char: glyph(icon_char("blur_on")),
+        },
+        BottomNavItem {
+            id: SharedString::from("mmwave"),
+            name: SharedString::from("毫米波"),
+            icon_char: glyph(icon_char("wifi_tethering")),
         },
         // ---- 米家 (Xiaomi) — fixed entry, registered exactly once. ----
         BottomNavItem {
@@ -1558,6 +1619,7 @@ fn main() -> anyhow::Result<()> {
 
     let ui = AppWindow::new()?;
     init_bottom_nav(&ui);
+    ui.set_mmwave_grid_commands(SharedString::from(mmw_grid()));   // 毫米波静态网格算一次
     update_lock_palette(&ui);
     let api = Arc::new(Api::new(&base));
     // Phase 8 — the four UI-side integration clients (xiaomi/mqtt/wifi/
@@ -3038,6 +3100,9 @@ fn main() -> anyhow::Result<()> {
         let last_state_inner = last_state.clone();
         rt.spawn(async move {
             let _ = tx.send(WsEvent::Generic).await;
+            // 毫米波雷达轨迹缓存(跨帧, 按稳定 id 攒像素点)
+            let mut mmwave_trails: std::collections::HashMap<i64, std::collections::VecDeque<(f32, f32)>>
+                = std::collections::HashMap::new();
             while let Some(ev) = rx.recv().await {
                 // Route non-Generic events to the matching slice
                 // refresh and keep going — only WsEvent::Generic
@@ -3061,6 +3126,48 @@ fn main() -> anyhow::Result<()> {
                     }
                     WsEvent::EcMetricsChanged | WsEvent::AsrChanged => {
                         refresh_ec200u(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
+                        continue;
+                    }
+                    WsEvent::Mmwave(targets) => {
+                        // 更新轨迹(移除消失目标, 追加当前点, 限长)
+                        let ids: std::collections::HashSet<i64> = targets.iter().map(|t| t.id).collect();
+                        mmwave_trails.retain(|id, _| ids.contains(id));
+                        for t in &targets {
+                            let (px, py) = mm_to_px(t.x as f32, t.y as f32);
+                            let dq = mmwave_trails.entry(t.id).or_default();
+                            dq.push_back((px, py));
+                            while dq.len() > 24 {
+                                dq.pop_front();
+                            }
+                        }
+                        let rows: Vec<MmwaveTargetData> = targets.iter().map(|t| {
+                            let (px, py) = mm_to_px(t.x as f32, t.y as f32);
+                            let (r, g, b) = mmw_color(t.id, t.inside);
+                            let trail = mmwave_trails.get(&t.id).map(|dq| {
+                                let mut s = String::new();
+                                for (i, (x, y)) in dq.iter().enumerate() {
+                                    s.push_str(if i == 0 { "M " } else { "L " });
+                                    s.push_str(&format!("{:.1} {:.1} ", x, y));
+                                }
+                                s
+                            }).unwrap_or_default();
+                            MmwaveTargetData {
+                                id: t.id as i32,
+                                px,
+                                py,
+                                col: slint::Color::from_rgb_u8(r, g, b),
+                                label: SharedString::from(format!("#{}", t.id)),
+                                inside: t.inside,
+                                trail_commands: SharedString::from(trail),
+                            }
+                        }).collect();
+                        let ui_weak2 = ui_weak.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak2.upgrade() {
+                                ui.set_mmwave_targets(ModelRc::new(VecModel::from(rows)));
+                                ui.set_mmwave_online(true);
+                            }
+                        });
                         continue;
                     }
                     WsEvent::TelemetryOnly => {

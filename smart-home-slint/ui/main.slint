@@ -103,6 +103,17 @@ export struct AutomationData {
     enabled: bool,
 }
 
+// 毫米波雷达一个目标(Rust 端把米坐标映射成 360x270 图内像素 px/py, 拼好轨迹 path)。
+export struct MmwaveTargetData {
+    id: int,
+    px: float,
+    py: float,
+    col: color,
+    label: string,
+    inside: bool,
+    trail-commands: string,
+}
+
 export component AppWindow inherits Window {
     title: "智能家居 · Smart Home";
     preferred-width: 1280px;
@@ -249,6 +260,10 @@ export component AppWindow inherits Window {
     // LiDAR point-cloud BEV (fed by camera::run_mjpeg_lidar from :8091)
     in property <bool> lidar-online: false;
     in property <image> lidar-frame;
+    // 毫米波雷达(走廊人员定位): 目标 + 静态网格 path(Rust 端 mmwave_update WS 帧灌入)
+    in property <[MmwaveTargetData]> mmwave-targets: [];
+    in property <bool> mmwave-online: false;
+    in property <string> mmwave-grid-commands;
     // BEV gestures → Rust relays to lidar-bev /ctl (server re-projects).
     // pan args are per-event drag deltas as a fraction of the view box;
     // zoom is a range multiplier (<1 zoom-in, >1 zoom-out).
@@ -1073,6 +1088,106 @@ export component AppWindow inherits Window {
                         color: root.lidar-online ? #4caf50 : #888888;
                         font-size: 14px;
                     }
+                }
+            }
+
+            // ============ 毫米波雷达 / MMWAVE TAB ============
+            if (active-tab == "mmwave") : Rectangle {
+                property <float> mount-t: 0;
+                init => { mount-t = 1; }
+                animate mount-t { duration: 260ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+                opacity: mount-t;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    Text {
+                        text: "毫米波雷达 · 走廊人员定位";
+                        font-size: 16px; font-weight: 700; color: white;
+                    }
+                    Text {
+                        text: root.mmwave-online
+                            ? "● 在线 · \{root.mmwave-targets.length} 人"
+                            : "○ 等待雷达数据…";
+                        font-size: 12px;
+                        color: root.mmwave-online ? #4caf50 : #888888;
+                    }
+                    // 雷达图(固定 360x270 像素, Rust 端按此映射米坐标)
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 360px; height: 270px;
+                            background: #0d1b2a;
+                            border-radius: 12px;
+                            border-width: 1px; border-color: #1c2a3f;
+                            clip: true;
+                            // 静态网格(距离环 + 角度线 + 有效范围多边形)
+                            Path {
+                                x: 0; y: 0; width: 360px; height: 270px;
+                                commands: root.mmwave-grid-commands;
+                                viewbox-width: 360; viewbox-height: 270;
+                                stroke: #274060; stroke-width: 1px; fill: transparent;
+                            }
+                            // 轨迹拖尾(每目标一条)
+                            for t in root.mmwave-targets : Path {
+                                x: 0; y: 0; width: 360px; height: 270px;
+                                commands: t.trail-commands;
+                                viewbox-width: 360; viewbox-height: 270;
+                                stroke: t.col; stroke-width: 1.6px; fill: transparent;
+                                opacity: 0.55;
+                            }
+                            // 目标点
+                            for t in root.mmwave-targets : Rectangle {
+                                x: t.px * 1px - 6px;
+                                y: t.py * 1px - 6px;
+                                width: 12px; height: 12px;
+                                border-radius: 6px;
+                                background: t.col;
+                                border-width: 1.5px; border-color: white;
+                            }
+                            // 编号
+                            for t in root.mmwave-targets : Text {
+                                x: t.px * 1px + 9px;
+                                y: t.py * 1px - 18px;
+                                text: t.label;
+                                font-size: 11px; font-weight: 700;
+                                color: t.inside ? white : #aaaaaa;
+                            }
+                            if (root.mmwave-targets.length == 0) : Text {
+                                x: 0; y: 0; width: 360px; height: 270px;
+                                horizontal-alignment: center; vertical-alignment: center;
+                                text: root.mmwave-online ? "走廊无人" : "等待雷达数据…";
+                                color: #5b7aa8; font-size: 13px;
+                            }
+                        }
+                    }
+                    // 目标列表
+                    for t in root.mmwave-targets : Rectangle {
+                        height: 42px;
+                        border-radius: 8px;
+                        background: #131822;
+                        border-width: 1px; border-color: #1f2632;
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px; spacing: 10px;
+                            Rectangle {
+                                width: 26px; height: 26px; border-radius: 13px;
+                                y: (parent.height - self.height) / 2;
+                                background: t.col;
+                                Text {
+                                    text: "\{t.id}"; color: white;
+                                    font-size: 12px; font-weight: 700;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: t.label + (t.inside ? "" : " (界外)");
+                                color: white; font-size: 13px; font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
                 }
             }
 
