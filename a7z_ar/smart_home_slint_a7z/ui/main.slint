@@ -29,7 +29,10 @@ import { TvRemoteDialog } from "components/tv-remote-dialog.slint";
 import { AcPanelDialog } from "components/ac-panel-dialog.slint";
 import { BleDetailDialog, BleMessageData } from "components/ble-detail-dialog.slint";
 import { CameraDialog } from "components/camera-dialog.slint";
-import { LockScreen, WeatherDayData } from "components/lock-screen.slint";
+// LockScreen itself was REMOVED 2026-07-03 (home mode = ambient corners +
+// ring, nothing else per user directive); WeatherDayData stays as the type
+// of the retained lock-weather-forecast property (Rust setter compat).
+import { WeatherDayData } from "components/lock-screen.slint";
 import { DoorbellOverlay } from "components/doorbell-overlay.slint";
 import { FamilyMemberData } from "components/family-strip.slint";
 import { EcMetric } from "components/ec-hero.slint";
@@ -666,45 +669,9 @@ export component AppWindow inherits Window {
         dismissed => { root.doorbell-dismissed(); }
     }
 
-    // Lock screen — global, above all chrome and detail page.
-    LockScreen {
-        x: 0;
-        width: root.width;
-        height: root.height;
-        visible-state: show-lock-screen;
-        bg-color: lock-bg-color;
-        bg-top: lock-bg-top;
-        bg-mid: lock-bg-mid;
-        bg-bot: lock-bg-bot;
-        accent-warm: lock-accent-warm;
-        accent-cool: lock-accent-cool;
-        clock-hour: clock-hour;
-        clock-minute: clock-minute;
-        clock-date: clock-date;
-        weekday-label: weekday-label;
-        greeting: greeting;
-        period-label: lock-period-label;
-        briefing-highlights: lock-briefing-highlights;
-        indoor-temp: sensors.temperature;
-        avg-temp-text: lock-avg-temp-text;
-        power-text: lock-power-text;
-        active-devices-text: lock-active-devices-text;
-        pm25-text: lock-pm25-text;
-        music-title: music-title;
-        music-artist: music-artist;
-        music-progress: music-progress;
-        music-playing: music-playing;
-        music-cover-color: music-cover-color;
-        weather-available: lock-weather-available;
-        weather-condition: lock-weather-condition;
-        weather-temp-text: lock-weather-temp-text;
-        weather-icon-char: lock-weather-icon-char;
-        weather-humi-text: lock-weather-humi-text;
-        weather-aqi-text: lock-weather-aqi-text;
-        forecast: lock-weather-forecast;
-        hour-night: lock-hour-night;
-        dismissed => { root.lock-screen-dismissed(); }
-    }
+    // LockScreen mount REMOVED 2026-07-03 — home mode is ambient corners +
+    // RadialRing only. The lock-* properties above stay declared so the
+    // Rust setters keep compiling; nothing consumes them.
 }
 
 // =============================================================

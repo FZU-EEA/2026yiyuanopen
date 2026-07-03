@@ -1410,11 +1410,8 @@ fn main() -> anyhow::Result<()> {
     // secondary camera tile on the security tab. Lifecycle mirrors the
     // primary (`security_cam_cancel`): spawn on tab-enter, cancel on exit.
     let security_cam2_cancel: Arc<AtomicBool> = Arc::new(AtomicBool::new(true));
-    // Idle-secs threshold — overridable via env.
-    let idle_secs: u64 = std::env::var("IDLE_SECS")
-        .ok()
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(60);
+    // (IDLE_SECS / lock-screen idle timer removed 2026-07-03 — home mode is
+    // ambient corners + ring only; there is no lock screen to fall into.)
 
     // ---- tokio runtime (declared early so callbacks can capture handle) ----
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -2583,30 +2580,11 @@ fn main() -> anyhow::Result<()> {
     );
     update_clock(&ui);
 
-    // Idle-detection timer — ticks every 5s. When last_interaction is
-    // older than idle_secs, flip show-lock-screen = true (no-op if
-    // already shown). Lock screen tap dismisses via callback + resets.
-    let ui_weak_idle = ui.as_weak();
-    let last_interaction_idle = last_interaction.clone();
-    let idle_timer = slint::Timer::default();
-    idle_timer.start(
-        slint::TimerMode::Repeated,
-        Duration::from_secs(5),
-        move || {
-            let elapsed = last_interaction_idle.lock().unwrap().elapsed().as_secs();
-            if elapsed >= idle_secs {
-                if let Some(ui) = ui_weak_idle.upgrade() {
-                    if !ui.get_show_lock_screen() {
-                        ui.set_show_lock_screen(true);
-                    }
-                }
-            }
-        },
-    );
+    // (Idle-detection lock-screen timer removed 2026-07-03 — the ring's own
+    // collapse-to-ambient is the only idle behaviour left in home mode.)
 
     ui.run()?;
-    // Keep the timers alive until `run` returns.
+    // Keep the timer alive until `run` returns.
     drop(clock_timer);
-    drop(idle_timer);
     Ok(())
 }
