@@ -13,6 +13,8 @@ export component TurnCueV2 inherits Rectangle {
     in property <string> street-name;
     in property <string> eta-text;
     in property <string> rem-distance;
+    // 当前所在道路(mbtiles 就近匹配, Rust 喂)。占据页脚左侧。
+    in property <string> current-road: "--";
 
     width: 490px;
     height: 280px;
@@ -83,9 +85,12 @@ export component TurnCueV2 inherits Rectangle {
         background: parent.accent;
         opacity: 0.22;
     }
+    // 页脚左侧:当前所在道路(取代无导航时恒为 "--:--" 的 ETA)。
     Text {
         x: 32px; y: parent.height - 40px;
-        text: "ETA " + parent.eta-text;
+        width: parent.width - 220px;
+        overflow: elide;
+        text: "当前 " + parent.current-road;
         font-family: Theme.font;
         font-size: 22px;
         font-weight: 600;

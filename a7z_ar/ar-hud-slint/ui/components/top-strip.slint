@@ -177,6 +177,9 @@ export component TopStripV2 inherits Rectangle {
     in property <bool>   radar-ok:      true;
 
     // Derived — must use root. not parent. at property-definition scope
+    // battery-pct 255 = unknown (real mode has no battery telemetry yet):
+    // text shows "--" and no cell lights — never fake a full charge.
+    property <bool> bat-known: root.battery-pct <= 100;
     property <color> bat-tint:
         root.battery-pct < 5  ? Theme.danger :
         root.battery-pct < 10 ? Theme.warn   : root.accent;
@@ -228,8 +231,8 @@ export component TopStripV2 inherits Rectangle {
         for i[idx] in 5: Rectangle {
             x: 3px + idx * 13px; y: 3px;
             width: 9px; height: 20px;
-            background: idx < root.bat-cells ? root.bat-tint : transparent;
-            opacity: idx < root.bat-cells ? 1.0 : 0.20;
+            background: root.bat-known && idx < root.bat-cells ? root.bat-tint : transparent;
+            opacity: root.bat-known && idx < root.bat-cells ? 1.0 : 0.20;
         }
     }
     Rectangle {
@@ -240,7 +243,7 @@ export component TopStripV2 inherits Rectangle {
     Text {
         x: 592px; y: 0; width: 72px; height: parent.height;
         vertical-alignment: center;
-        text: root.battery-pct + "%";
+        text: root.bat-known ? root.battery-pct + "%" : "--";
         font-family: Theme.font; font-size: 26px; font-weight: 600;
         color: root.bat-tint;
     }

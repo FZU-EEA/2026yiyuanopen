@@ -48,13 +48,17 @@ const R_M: f64 = 6_371_000.0;
 
 // ── 公共数据结构 ──────────────────────────────────────────────────────────
 
-/// 一帧渲染结果：五条 Slint Path 命令字符串。
+/// 一帧渲染结果：五条 Slint Path 命令字符串 + 道路识别。
 pub struct VectorFrame {
     pub roads_d: String,
     pub water_d: String,
     pub route_d: String,
     pub buildings_d: String,
     pub roads_major_d: String,
+    /// 距骑手 ≤35 m 的最近带名道路 —— 当前所在道路。
+    pub cur_road: Option<String>,
+    /// 沿行进方向正前方第一条横穿的异名道路：(名字, 距离米)。
+    pub next_road: Option<(String, f32)>,
 }
 
 // ── MbtilesMap ────────────────────────────────────────────────────────────
@@ -113,6 +117,10 @@ impl MbtilesMap {
         let mut route_d = String::with_capacity(1024);
 
         let z = self.zoom;
+
+        // 带名道路命中表 (名字, 骑手最小距离px, 正前方横穿距离px)——瓦片切割
+        // 会把一条路拆成多个 feature，循环后按名字聚合取最小。
+        let mut road_hits: Vec<(String, f32, f32)> = Vec::new();
 
         // 骑手所在 tile（XYZ）及左右上下各扩 1 块（3×3 = 9 块）
         let (cx, cy_xyz) = latlon_to_tile(lat, lon, z);
@@ -191,6 +199,22 @@ impl MbtilesMap {
                             if matches!(class_str, Some("rail") | Some("transit")) {
                                 continue;
                             }
+                            // 当前/前方道路识别：带名字的道路进几何扫描
+                            let road_name: Option<&str> = feature
+                                .properties
+                                .as_ref()
+                                .and_then(|p| p.get("name"))
+                                .and_then(|v| if let mvt_reader::feature::Value::String(s) = v { Some(s.as_str()) } else { None });
+                            if let Some(nm) = road_name {
+                                if !nm.is_empty() {
+                                    let (d_px, ahead_px) = scan_named_road(
+                                        feature, bbox, extent,
+                                        lat, lon, heading_rad,
+                                        viewport_w, viewport_h, rider_bottom_margin,
+                                    );
+                                    road_hits.push((nm.to_string(), d_px, ahead_px));
+                                }
+                            }
                             if matches!(class_str, Some("motorway") | Some("trunk") | Some("primary") | Some("secondary")) {
                                 &mut roads_major_d
                             } else {
@@ -218,12 +242,44 @@ impl MbtilesMap {
             debug!(tx, ty_xyz, layers = layer_names.len(), "tile processed");
         }
 
+        // 聚合同名命中(瓦片切割把一条路拆成多个 feature)——各取最小值。
+        let mut cur: Option<(String, f32)> = None;
+        for (nm, d_px, _) in &road_hits {
+            let better = match &cur {
+                None => true,
+                Some((_, best)) => d_px < best,
+            };
+            if better {
+                cur = Some((nm.clone(), *d_px));
+            }
+        }
+        let cur_road = match cur {
+            Some((nm, d_px)) if (d_px as f64) * M_PER_PX <= 35.0 => Some(nm),
+            _ => None,
+        };
+        let mut next: Option<(String, f32)> = None;
+        for (nm, _, ahead_px) in &road_hits {
+            if *ahead_px == f32::MAX || Some(nm) == cur_road.as_ref() {
+                continue;
+            }
+            let better = match &next {
+                None => true,
+                Some((_, best)) => ahead_px < best,
+            };
+            if better {
+                next = Some((nm.clone(), *ahead_px));
+            }
+        }
+        let next_road = next.map(|(nm, px)| (nm, (px as f64 * M_PER_PX) as f32));
+
         VectorFrame {
             roads_d,
             water_d,
             route_d,
             buildings_d,
             roads_major_d,
+            cur_road,
+            next_road,
         }
     }
 
@@ -232,6 +288,86 @@ impl MbtilesMap {
     pub fn m_per_px() -> f64 {
         M_PER_PX
     }
+}
+
+/// 骑手(视口空间固定点 cx,cy)相对某带名道路要素的两个量(单位px):
+/// (点到折线最小距离, 正前方最近横穿距离)。heading-up 投影下行进方向
+/// 恒为 -y,"按现在这样走会到达" = 折线段横穿铅垂线 x=cx 且交点在骑手
+/// 上方。没有横穿时第二个值为 f32::MAX。
+fn scan_named_road(
+    geom: &mvt_reader::feature::Feature,
+    bbox: (f64, f64, f64, f64),
+    extent: f64,
+    rider_lat: f64,
+    rider_lon: f64,
+    heading_rad: f64,
+    viewport_w: f32,
+    viewport_h: f32,
+    rider_bottom_margin: f32,
+) -> (f32, f32) {
+    use geo_types::Geometry as G;
+    let cx = viewport_w / 2.0;
+    let cy = viewport_h - rider_bottom_margin;
+    let mut min_d = f32::MAX;
+    let mut ahead = f32::MAX;
+
+    macro_rules! project {
+        ($mx:expr, $my:expr) => {
+            mvt_to_viewport(
+                $mx, $my, bbox, extent,
+                rider_lat, rider_lon, heading_rad,
+                viewport_w, viewport_h, rider_bottom_margin,
+            )
+        };
+    }
+
+    let mut scan = |pts: &[(f32, f32)]| {
+        for w in pts.windows(2) {
+            let (x1, y1) = w[0];
+            let (x2, y2) = w[1];
+            let d = dist_point_segment(cx, cy, x1, y1, x2, y2);
+            if d < min_d {
+                min_d = d;
+            }
+            if (x1 < cx) != (x2 < cx) && (x2 - x1).abs() > f32::EPSILON {
+                let t = (cx - x1) / (x2 - x1);
+                let yc = y1 + t * (y2 - y1);
+                if yc < cy && cy - yc < ahead {
+                    ahead = cy - yc;
+                }
+            }
+        }
+    };
+
+    match &geom.geometry {
+        G::LineString(ls) => {
+            let pts: Vec<(f32, f32)> = ls.0.iter().map(|c| project!(c.x, c.y)).collect();
+            scan(&pts);
+        }
+        G::MultiLineString(mls) => {
+            for ls in &mls.0 {
+                let pts: Vec<(f32, f32)> = ls.0.iter().map(|c| project!(c.x, c.y)).collect();
+                scan(&pts);
+            }
+        }
+        _ => {}
+    }
+    (min_d, ahead)
+}
+
+/// 点 (px,py) 到线段 (x1,y1)-(x2,y2) 的欧氏距离。
+fn dist_point_segment(px: f32, py: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
+    let dx = x2 - x1;
+    let dy = y2 - y1;
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 <= f32::EPSILON {
+        0.0
+    } else {
+        (((px - x1) * dx + (py - y1) * dy) / len2).clamp(0.0, 1.0)
+    };
+    let qx = x1 + t * dx;
+    let qy = y1 + t * dy;
+    ((px - qx) * (px - qx) + (py - qy) * (py - qy)).sqrt()
 }
 
 /// Project a polyline (lat/lon waypoints) into a Slint Path `M x y L x y …`

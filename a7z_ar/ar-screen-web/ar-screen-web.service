@@ -1,0 +1,12 @@
+[Unit]
+Description=AR screen web mirror (live MJPEG of the HUD screen on :8080)
+# X must be up for scrot; the capture loop tolerates it flapping.
+After=lightdm.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/ar-screen-web.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

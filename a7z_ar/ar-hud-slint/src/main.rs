@@ -193,6 +193,12 @@ fn main() -> anyhow::Result<()> {
     // tick (keeps the CRITICAL blink animating between radar frames).
     let mut last_threats: Vec<data::RadarThreat> = Vec::new();
     let mut last_pos = (f64::NAN, f64::NAN);
+    // GPS 航向推算状态:200U 遥测没有航向字段,用相邻定位点的位移方向近似
+    // (Behavior.md §2 heading=GPS course)。静止时保持上次航向。
+    let mut course_deg: f32 = 0.0;
+    let mut last_fix: Option<(f64, f64)> = None;
+    // T+ 计时起点 = 本次骑行首次拿到 GPS 定位的时刻(demo 自带时长时让位)。
+    let mut ride_start: Option<std::time::Instant> = None;
 
     // Vector mbtiles (single-colour tactical, heading-up rotation).
     let mbtiles = mbtiles_map::MbtilesMap::open(std::path::Path::new(MBTILES_PATH))
@@ -236,23 +242,46 @@ fn main() -> anyhow::Result<()> {
                 last_pos = (d.lat, d.lon);
                 info!(lat = d.lat, lon = d.lon, "render pos changed");
             }
+            // 位移 ≥5 m 才更新航向(GPS 抖动/静止不转地图)。demo/网关已带
+            // heading 时优先;真实模式 d.heading_deg 恒 0 → 用推算值。
+            match last_fix {
+                Some((la, lo)) if projection::distance_m(la, lo, d.lat, d.lon) >= 5.0 => {
+                    course_deg = projection::bearing(la, lo, d.lat, d.lon);
+                    last_fix = Some((d.lat, d.lon));
+                }
+                None => last_fix = Some((d.lat, d.lon)),
+                _ => {}
+            }
+            let heading = if d.heading_deg != 0.0 { d.heading_deg } else { course_deg };
+
+            // 右下道路模块数据(mbtiles 同一次解码顺带产出)
+            let mut cur_road: Option<String> = None;
+            let mut next_road: Option<(String, f32)> = None;
+
             // ----- Vector map (mbtiles, single-colour, heading-up) -----
             if let Some(m) = &mbtiles {
                 let f = m.project_frame(
-                    d.lat, d.lon, d.heading_deg,
+                    d.lat, d.lon, heading,
                     MAP_VIEWPORT_W, MAP_VIEWPORT_H, MAP_RIDER_BOTTOM_MARGIN,
                 );
+                cur_road = f.cur_road;
+                next_road = f.next_road;
                 // 单色：主干 + 次要道路合并送 roads_d，水/建筑/铁路全跳过
                 let mut all_roads = f.roads_major_d;
                 all_roads.push_str(&f.roads_d);
                 ui.set_map_roads_d(SharedString::from(all_roads));
-                // mbtiles 里没有 "route" 图层 → f.route_d 一直为空。
-                // 用 gps_sim::WAYPOINTS 现场投影成 polyline，给地图蓝色引导线。
-                let route_d = mbtiles_map::project_polyline(
-                    gps_sim::WAYPOINTS,
-                    d.lat, d.lon, d.heading_deg,
-                    MAP_VIEWPORT_W, MAP_VIEWPORT_H, MAP_RIDER_BOTTOM_MARGIN,
-                );
+                // 引导线:真实模式没有导航路线 → 不画(演示航线是假数据,
+                // 2026-07-03 按用户"全部真实化"指示移除)。--demo 时仍投影
+                // gps_sim::WAYPOINTS,演示保有蓝色引导线。
+                let route_d = if use_demo {
+                    mbtiles_map::project_polyline(
+                        gps_sim::WAYPOINTS,
+                        d.lat, d.lon, heading,
+                        MAP_VIEWPORT_W, MAP_VIEWPORT_H, MAP_RIDER_BOTTOM_MARGIN,
+                    )
+                } else {
+                    String::new()
+                };
                 ui.set_map_route_d(SharedString::from(route_d));
             } else {
                 ui.set_map_roads_d(SharedString::default());
@@ -271,13 +300,46 @@ fn main() -> anyhow::Result<()> {
             ui.set_left_signal(d.left_signal);
             ui.set_right_signal(d.right_signal);
 
+            // ----- 右下道路模块:当前道路 + 沿当前方向将到达的下一条路 -----
+            // 覆盖在 legacy setter 之后;导航(demo/网关)真的下发 LOC/DEST 时
+            // 让位不覆盖。占位判断必须用 HudData::default 的 "--"(双连字符,
+            // 不是 em-dash——2026-07-03 就栽在这个字符上)。
+            if d.current_location == "--" || d.current_location.is_empty() {
+                ui.set_current_location(SharedString::from(
+                    cur_road.as_deref().unwrap_or("--"),
+                ));
+            }
+            if d.destination == "--" || d.destination.is_empty() {
+                match &next_road {
+                    Some((nm, dist_m)) => {
+                        ui.set_destination(SharedString::from(nm.as_str()));
+                        ui.set_turn_distance(SharedString::from(fmt_road_dist(*dist_m)));
+                        ui.set_turn_direction_code(3); // 直行即达
+                    }
+                    None => {
+                        ui.set_destination(SharedString::from("--"));
+                        ui.set_turn_distance(SharedString::from("--"));
+                        ui.set_turn_direction_code(0);
+                    }
+                }
+            }
+
             // ----- V2 fields -----
             ui.set_speed_kmh(d.speed_kmh);
-            ui.set_heading_deg(d.heading_deg);
+            ui.set_heading_deg(heading);
             ui.set_satellites(d.satellites as i32);
             ui.set_battery_pct(d.battery_pct as i32);
 
-            let dur = d.ride_duration_s;
+            // T+ 骑行时长:demo/网关给了就用;真实模式从首次定位起计时
+            // (中途丢定位不清零——信号中断不等于骑行结束)。
+            if d.gps_ok && ride_start.is_none() {
+                ride_start = Some(std::time::Instant::now());
+            }
+            let dur = if d.ride_duration_s > 0 {
+                d.ride_duration_s
+            } else {
+                ride_start.map(|t| t.elapsed().as_secs() as u32).unwrap_or(0)
+            };
             let dh = dur / 3600;
             let dm = (dur % 3600) / 60;
             let ds = dur % 60;
@@ -695,6 +757,15 @@ fn nearest_per_sector(threats: &[data::RadarThreat]) -> [f32; RING_SECTORS] {
         }
     }
     sectors
+}
+
+/// 道路模块的距离文案:<1 km 取整十米("240m"),≥1 km 一位小数("1.2km")。
+fn fmt_road_dist(m: f32) -> String {
+    if m < 1000.0 {
+        format!("{}m", ((m / 10.0).round() as i32) * 10)
+    } else {
+        format!("{:.1}km", m / 1000.0)
+    }
 }
 
 /// Map a heading-relative bearing to a clock-face label for the threat banner

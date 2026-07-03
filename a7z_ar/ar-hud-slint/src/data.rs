@@ -97,6 +97,8 @@ pub struct HudData {
     /// GPS satellite lock count (≥ 4 = ride-ready per Behavior.md §1.1).
     pub satellites: u8,
     /// Battery percentage 0–100 (amber < 10%, dim non-safety < 5%).
+    /// 255 = UNKNOWN — no telemetry source feeds battery yet in real riding
+    /// mode; the top strip renders "--" instead of a fake 100 %.
     pub battery_pct: u8,
     /// Seconds since ride started — drives "T+ 01:24:33".
     pub ride_duration_s: u32,
@@ -131,7 +133,7 @@ impl Default for HudData {
             speed_kmh: 0.0,
             heading_deg: 0.0,
             satellites: 0,
-            battery_pct: 100,
+            battery_pct: 255, // unknown — nothing real feeds battery yet
             ride_duration_s: 0,
             radar_threats: Vec::new(),
             bt_connected: false,
