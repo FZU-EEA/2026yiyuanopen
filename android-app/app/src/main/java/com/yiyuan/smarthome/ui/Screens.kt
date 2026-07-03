@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -47,6 +48,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -688,6 +691,129 @@ private fun heightColor(t: Float): Color {
     val g = (1.5f - kotlin.math.abs(4 * t - 2)).coerceIn(0f, 1f)
     val b = (1.5f - kotlin.math.abs(4 * t - 1)).coerceIn(0f, 1f)
     return Color(r, g, b)
+}
+
+/* ═══════════════════ 蓝牙配网(DSLamp) ═══════════════════ */
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProvisioningSheet(ui: UiState, vm: AppViewModel, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    LaunchedEffect(Unit) { if (ui.bleDevices.isEmpty() && !ui.bleScanning) vm.bleScan() }
+    ModalBottomSheet(
+        onDismissRequest = { vm.bleReset(); onDismiss() },
+        sheetState = sheetState,
+        containerColor = Tok.Card,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            Text("蓝牙配网", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Tok.Text1)
+            Text("板子蓝牙扫描并给台灯(DSLamp)配 Wi-Fi", fontSize = 13.sp, color = Tok.Text3)
+            Spacer(Modifier.height(16.dp))
+
+            Button(
+                onClick = { vm.bleScan() },
+                enabled = !ui.bleScanning,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Tok.Blue),
+            ) {
+                if (ui.bleScanning) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp)); Text("扫描中…")
+                } else {
+                    Icon(Icons.Default.Bluetooth, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp)); Text("扫描附近的灯")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            ui.bleDevices.forEach { d ->
+                val selected = d.addr == ui.bleSelected
+                GlassSurface(
+                    onClick = { vm.bleSelect(d.addr) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                ) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(38.dp).background(
+                            (if (selected) Tok.Blue else Tok.Text3).copy(alpha = 0.14f),
+                            RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Lightbulb, null, Modifier.size(20.dp),
+                                tint = if (selected) Tok.Blue else Tok.Text2)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(d.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                            Text(d.addr, fontSize = 11.sp, color = Tok.Text3, style = Tnum)
+                        }
+                        Text("${d.rssi} dBm", fontSize = 11.sp, color = Tok.Text2, style = Tnum)
+                        if (selected) {
+                            Spacer(Modifier.width(8.dp))
+                            Icon(Icons.Default.CheckCircle, null, Modifier.size(18.dp), tint = Tok.Blue)
+                        }
+                    }
+                }
+            }
+            if (ui.bleDevices.isEmpty() && !ui.bleScanning) {
+                Text("点上方按钮扫描。确保台灯已通电、在板子蓝牙范围内。",
+                    fontSize = 12.sp, color = Tok.Text3, modifier = Modifier.padding(vertical = 8.dp))
+            }
+
+            if (ui.bleSelected != null) {
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = Tok.Divider)
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BleBadge("Wi-Fi", ui.bleLampWifi)
+                    Spacer(Modifier.width(8.dp))
+                    BleBadge("MQTT", ui.bleLampMqtt)
+                }
+                Spacer(Modifier.height(12.dp))
+                var ssid by remember(ui.bleSelected) { mutableStateOf("") }
+                var pass by remember(ui.bleSelected) { mutableStateOf("") }
+                OutlinedTextField(ssid, { ssid = it },
+                    label = { Text("Wi-Fi 名称(SSID,需 2.4G)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(pass, { pass = it },
+                    label = { Text("Wi-Fi 密码(开放网络留空)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = { vm.bleProvision(ssid.trim(), pass) },
+                    enabled = ssid.isNotBlank() && !ui.bleProvisioning,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Tok.Green),
+                ) {
+                    if (ui.bleProvisioning) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text("保存并连接")
+                }
+                if (ui.bleProvisionMsg.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(ui.bleProvisionMsg, fontSize = 13.sp,
+                        color = if (ui.bleLampWifi) Tok.GreenText else Tok.Text2)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BleBadge(label: String, on: Boolean) {
+    val bg = if (on) Tok.GreenBg else Tok.IconOffBg
+    val fg = if (on) Tok.GreenText else Tok.Text3
+    Row(Modifier.background(bg, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).background(fg, CircleShape))
+        Spacer(Modifier.width(5.dp))
+        Text("$label ${if (on) "已连" else "未连"}", fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold, color = fg)
+    }
 }
 
 /* ═══════════════════ 监控(板子 MJPEG) ═══════════════════ */

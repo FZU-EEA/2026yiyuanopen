@@ -13,8 +13,10 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,6 +37,10 @@ sealed interface WsEvent {
     data class Ec200uUpdate(val hasData: Boolean, val latest: Ec200uMetrics?) : WsEvent
     data class AsrUpdate(val text: String) : WsEvent
     data class RadarUpdate(val connected: Boolean, val targets: List<RadarTarget>) : WsEvent
+    // BLE 配网(板子当 BLE 主机):扫描结果 / 灯状态 / 配网进度
+    data class BleScanResult(val scanning: Boolean, val devices: List<BleDevice>) : WsEvent
+    data class BleLampState(val addr: String, val wifi: Boolean, val mqtt: Boolean, val power: Boolean) : WsEvent
+    data class BleProvisionStatus(val addr: String, val state: String, val message: String) : WsEvent
     object Connected : WsEvent
     data class Disconnected(val reason: String) : WsEvent
 }
@@ -78,6 +84,25 @@ class SmartHomeClient(
     suspend fun setFamilyPresence(memberId: String, present: Boolean): Int =
         execCode(put("/api/family/$memberId/presence", """{"present":$present}"""))
 
+    // ---------------- BLE 配网(板子当 BLE 主机;结果经 WS 回推) ----------------
+
+    /** 触发扫描(GET,服务端阻塞约 6s);设备列表经 WS ble_scan_result 回推。 */
+    suspend fun bleScan(): Int =
+        execCode(Request.Builder().url(base() + "/api/ble/scan").get().auth().build())
+
+    /** GATT 连接选中的灯;状态经 WS ble_lamp_state 回推。 */
+    suspend fun bleConnect(addr: String): Int = execCode(post("/api/ble/$addr/connect"))
+
+    suspend fun bleDisconnect(addr: String): Int = execCode(post("/api/ble/$addr/disconnect"))
+
+    /** 写 Wi-Fi 凭据配网;进度经 WS ble_provision_status 回推。 */
+    suspend fun bleProvision(addr: String, ssid: String, password: String): Int {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("ssid", ssid); put("password", password)
+        }.toString()
+        return execCode(postJson("/api/ble/$addr/provision", body))
+    }
+
     suspend fun fetchSnapshot(): Snapshot? = withContext(Dispatchers.IO) {
         runCatching {
             http.newCall(Request.Builder().url(base() + "/api/state").get().auth().build())
@@ -90,6 +115,9 @@ class SmartHomeClient(
 
     private fun put(path: String, body: String): Request =
         Request.Builder().url(base() + path).put(body.toRequestBody(jsonMedia)).auth().build()
+
+    private fun postJson(path: String, body: String): Request =
+        Request.Builder().url(base() + path).post(body.toRequestBody(jsonMedia)).auth().build()
 
     private suspend fun execCode(req: Request): Int = withContext(Dispatchers.IO) {
         runCatching { http.newCall(req).execute().use { it.code } }.getOrDefault(-1)
@@ -157,6 +185,32 @@ class SmartHomeClient(
                 }
                 WsEvent.RadarUpdate(obj["connected"]?.jsonPrimitive?.booleanOrNull ?: true, targets)
             }
+            "ble_scan_result" -> {
+                val arr = obj["devices"]?.jsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                val devices = arr.map { el ->
+                    val o = el.jsonObject
+                    BleDevice(
+                        addr = o["addr"]?.jsonPrimitive?.contentOrNull ?: "",
+                        name = o["name"]?.jsonPrimitive?.contentOrNull ?: "",
+                        rssi = o["rssi"]?.jsonPrimitive?.intOrNull ?: 0,
+                        suffix = o["suffix"]?.jsonPrimitive?.contentOrNull ?: "",
+                    )
+                }
+                WsEvent.BleScanResult(obj["scanning"]?.jsonPrimitive?.booleanOrNull ?: false, devices)
+            }
+            "ble_lamp_state" -> {
+                val st = obj["state"]?.jsonObject
+                WsEvent.BleLampState(
+                    addr = obj["addr"]?.jsonPrimitive?.contentOrNull ?: "",
+                    wifi = st?.get("wifi")?.jsonPrimitive?.booleanOrNull ?: false,
+                    mqtt = st?.get("mqtt")?.jsonPrimitive?.booleanOrNull ?: false,
+                    power = st?.get("power")?.jsonPrimitive?.booleanOrNull ?: false,
+                )
+            }
+            "ble_provision_status" -> WsEvent.BleProvisionStatus(
+                obj["addr"]?.jsonPrimitive?.contentOrNull ?: "",
+                obj["state"]?.jsonPrimitive?.contentOrNull ?: "",
+                obj["message"]?.jsonPrimitive?.contentOrNull ?: "")
             else -> null
         }
     }.getOrNull()
