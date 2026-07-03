@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.yiyuan.smarthome.AppViewModel
 import com.yiyuan.smarthome.UiState
 import com.yiyuan.smarthome.data.DeviceState
+import com.yiyuan.smarthome.data.LampInfo
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
