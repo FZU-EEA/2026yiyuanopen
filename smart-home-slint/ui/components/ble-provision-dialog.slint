@@ -1,0 +1,273 @@
+import { Theme } from "../theme.slint";
+
+// One DSLamp discovered over BLE (board is the central). Mirrors
+// `models::BleProvDevice` on the Rust side.
+export struct BleLampData {
+    addr: string,
+    name: string,
+    rssi: int,        // dBm, negative
+    suffix: string,
+}
+
+// One lamp row inside the scan list.
+component BleLampRow inherits Rectangle {
+    in property <BleLampData> lamp;
+    in property <bool> selected;
+    callback picked(string /*addr*/, string /*name*/);
+
+    height: 56px;
+    border-radius: Theme.r-sm;
+    background: row-ta.pressed
+        ? Theme.accent.with-alpha(0.10)
+        : (selected ? Theme.accent.with-alpha(0.08) : Theme.glass-card-soft);
+    border-width: 1px;
+    border-color: selected ? Theme.stroke-active : Theme.separator;
+    animate background { duration: 120ms; }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+
+        Text {
+            text: "\u{e0f0}";               // Material lightbulb
+            font-family: "Material Icons";
+            font-size: 22px;
+            color: selected ? Theme.accent : Theme.text2;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: lamp.name;
+                font-size: 15px;
+                font-weight: selected ? 700 : 600;
+                color: Theme.text1;
+                overflow: elide;
+            }
+            Text {
+                text: lamp.addr;
+                font-size: 11px;
+                color: Theme.text3;
+            }
+        }
+        Text {
+            text: lamp.rssi + " dBm";
+            font-size: 12px;
+            font-weight: 700;
+            color: Theme.text3;
+            vertical-alignment: center;
+            width: 62px;
+            horizontal-alignment: right;
+        }
+    }
+
+    row-ta := TouchArea {
+        clicked => { root.picked(lamp.addr, lamp.name); }
+    }
+}
+
+// A small on/off status pill (Wi-Fi / MQTT).
+component BleBadge inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    height: 26px;
+    width: txt.preferred-width + 22px;
+    border-radius: 13px;
+    background: on ? Theme.green.with-alpha(0.15) : rgba(0,0,0,0.05);
+    txt := Text {
+        text: root.label + (root.on ? " 已连" : " 未连");
+        font-size: 12px;
+        font-weight: 700;
+        color: root.on ? Theme.green : Theme.text3;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// BLE Wi-Fi provisioning dialog — board scans for DSLamp-* peripherals,
+// user picks one, then chooses a Wi-Fi network (reuses the WiFi dialog +
+// OSK in main.slint) to push credentials over BLE. Mount/scrim/rise-in
+// mirror wifi-dialog.slint.
+export component BleProvisionDialog inherits Rectangle {
+    in property <bool> show-flag: false;
+    in property <[BleLampData]> lamps: [];
+    in property <bool> scanning: false;
+    in property <string> selected-addr: "";
+    in property <string> selected-name: "";
+    in property <bool> lamp-wifi: false;
+    in property <bool> lamp-mqtt: false;
+    in property <bool> provisioning: false;
+    in property <string> status-text: "";
+
+    callback closed();
+    callback rescan();
+    callback lamp-picked(string /*addr*/, string /*name*/);
+    callback pick-wifi();               // open the WiFi dialog to select + provision
+
+    property <float> mount-t: 0;
+    init => { mount-t = 1; }
+    animate mount-t { duration: 240ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+    visible: show-flag;
+    background: rgba(0, 0, 0, 0.5);
+    opacity: mount-t;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.closed(); }
+    }
+
+    card := Rectangle {
+        width: 540px;
+        height: min(660px, parent.height - 64px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (1 - mount-t) * 16px;
+        opacity: mount-t;
+        TouchArea { }
+
+        border-radius: Theme.r-xl;
+        background: Theme.glass-card-strong;
+        border-width: 1px;
+        border-color: Theme.glass-stroke-hi;
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+
+            // ---- Header ----
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: "蓝牙配网";
+                        font-size: 20px;
+                        font-weight: 700;
+                        color: Theme.text1;
+                    }
+                    Text {
+                        text: scanning
+                            ? "正在扫描台灯…"
+                            : (lamps.length + " 盏台灯");
+                        font-size: 12px;
+                        color: Theme.text3;
+                    }
+                }
+                rescan-btn := Rectangle {
+                    width: 32px; height: 32px; y: 0;
+                    border-radius: 16px;
+                    background: rescan-ta.pressed
+                        ? Theme.accent.with-alpha(0.20)
+                        : Theme.accent.with-alpha(0.10);
+                    animate background { duration: 120ms; }
+                    Text {
+                        text: "\u{e5d5}";
+                        font-family: "Material Icons";
+                        font-size: 18px;
+                        color: Theme.accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    rescan-ta := TouchArea { clicked => { root.rescan(); } }
+                }
+                close-btn := Rectangle {
+                    width: 32px; height: 32px; y: 0;
+                    border-radius: 16px;
+                    background: close-ta.pressed ? rgba(0,0,0,0.10) : rgba(0,0,0,0.05);
+                    animate background { duration: 150ms; }
+                    Text {
+                        text: "×";
+                        font-size: 18px;
+                        color: Theme.text2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    close-ta := TouchArea { clicked => { root.closed(); } }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.separator; }
+
+            // ---- Empty state ----
+            if (lamps.length == 0) : Rectangle {
+                vertical-stretch: 1;
+                Text {
+                    text: scanning
+                        ? "正在扫描附近的台灯…"
+                        : "未发现台灯\n确保台灯已通电、在板子蓝牙范围内\n点右上角刷新重试";
+                    font-size: 13px;
+                    color: Theme.text3;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            // ---- Lamp list ----
+            if (lamps.length > 0) : Flickable {
+                vertical-stretch: 1;
+                viewport-width: self.width;
+                viewport-height: list.preferred-height;
+                list := VerticalLayout {
+                    spacing: 8px;
+                    for lamp in lamps : BleLampRow {
+                        lamp: lamp;
+                        selected: lamp.addr == root.selected-addr;
+                        picked(addr, name) => { root.lamp-picked(addr, name); }
+                    }
+                }
+            }
+
+            // ---- Selected lamp → Wi-Fi provisioning ----
+            if (selected-addr != "") : VerticalLayout {
+                spacing: 10px;
+                Rectangle { height: 1px; background: Theme.separator; }
+                Text {
+                    text: "配网目标:" + selected-name;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.text1;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    BleBadge { label: "Wi-Fi"; on: lamp-wifi; }
+                    BleBadge { label: "MQTT"; on: lamp-mqtt; }
+                }
+                // Action: pick Wi-Fi + provision.
+                prov-btn := Rectangle {
+                    height: 46px;
+                    border-radius: Theme.r-sm;
+                    background: provisioning
+                        ? Theme.accent.with-alpha(0.30)
+                        : (prov-ta.pressed ? Theme.accent.with-alpha(0.85) : Theme.accent);
+                    animate background { duration: 120ms; }
+                    Text {
+                        text: provisioning ? "配网中…" : "选择 Wi-Fi 并配网";
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: white;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    prov-ta := TouchArea {
+                        enabled: !provisioning;
+                        clicked => { root.pick-wifi(); }
+                    }
+                }
+                if (status-text != "") : Text {
+                    text: status-text;
+                    font-size: 12px;
+                    color: lamp-wifi ? Theme.green : Theme.text3;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

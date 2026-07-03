@@ -38,6 +38,7 @@ import { MqttPage, MqttLampData, MqttStripData } from "components/mqtt-page.slin
 import { MqttStripDialog } from "components/mqtt-strip-dialog.slint";
 import { SettingsPage } from "components/settings-page.slint";
 import { WifiDialog, WifiNetworkData } from "components/wifi-dialog.slint";
+import { BleProvisionDialog, BleLampData } from "components/ble-provision-dialog.slint";
 import { BluetoothDialog, BtDeviceData } from "components/bluetooth-dialog.slint";
 import { OnScreenKeyboard } from "components/osk.slint";
 
@@ -372,6 +373,9 @@ export component AppWindow inherits Window {
     in-out property <string> osk-prompt: "";
     in-out property <bool> osk-password-mode: false;
     in-out property <string> osk-pending-ssid: "";
+    // Routes the OSK's submitted text: "wifi" (default) connects the board;
+    // "ble" provisions the selected DSLamp instead.
+    in-out property <string> osk-target: "wifi";
 
     // ==== Settings tab — Bluetooth state (src/bluetooth.rs) ====
     // Rust pushes the current Bluetooth controller status into these
@@ -384,6 +388,20 @@ export component AppWindow inherits Window {
     in property <bool> bt-scanning: false;
     // Bluetooth scan/connect dialog visibility.
     in-out property <bool> show-bt-dialog: false;
+
+    // ==== Settings tab — DSLamp BLE provisioning state ====
+    // Board is the BLE central. Rust fills the scanned-lamp list and the
+    // selected lamp's status; the dialog reuses the WiFi dialog + OSK to
+    // collect the target network + password.
+    in-out property <bool> show-dslamp-dialog: false;
+    in property <[BleLampData]> ble-lamps: [];
+    in property <bool> ble-scanning: false;
+    in-out property <string> ble-selected-addr: "";
+    in-out property <string> ble-selected-name: "";
+    in property <bool> ble-lamp-wifi: false;
+    in property <bool> ble-lamp-mqtt: false;
+    in property <bool> ble-provisioning: false;
+    in property <string> ble-status: "";
 
     // ==== Callbacks ====
     callback device-toggled(string);
@@ -417,6 +435,10 @@ export component AppWindow inherits Window {
     callback bt-scan-requested();
     callback bt-device-pair(string /*mac*/);
     callback bt-device-connect(string /*mac*/);
+    // Settings / DSLamp BLE provisioning callbacks (src/dslamp_ble via api).
+    callback ble-scan-requested();
+    callback ble-lamp-picked(string /*addr*/, string /*name*/);
+    callback ble-provision(string /*addr*/, string /*ssid*/, string /*password*/);
     callback schedule-timer(string /*device_id*/, string /*action*/, int /*seconds*/);
     callback open-scene-detail(string /*scene_id*/);
     callback open-timer-sheet(string /*device_id*/);
@@ -1213,6 +1235,12 @@ export component AppWindow inherits Window {
                         root.show-bt-dialog = true;
                         root.bt-scan-requested();
                     }
+                    ble-panel-opened => {
+                        root.ble-selected-addr = "";
+                        root.ble-selected-name = "";
+                        root.show-dslamp-dialog = true;
+                        root.ble-scan-requested();
+                    }
                 }
             }
 
@@ -1726,14 +1754,44 @@ export component AppWindow inherits Window {
     }
 
     // ---- WiFi scan/connect dialog (Settings tab) ----
+    // ---- DSLamp BLE provisioning dialog (Settings tab) ----
+    // Sits UNDER the WiFi dialog: picking a lamp opens the WiFi dialog on
+    // top (in provision mode) to choose the network + password, which then
+    // gets pushed to the lamp over BLE instead of connecting the board.
+    if (show-dslamp-dialog) : BleProvisionDialog {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        show-flag: show-dslamp-dialog;
+        lamps: ble-lamps;
+        scanning: ble-scanning;
+        selected-addr: ble-selected-addr;
+        selected-name: ble-selected-name;
+        lamp-wifi: ble-lamp-wifi;
+        lamp-mqtt: ble-lamp-mqtt;
+        provisioning: ble-provisioning;
+        status-text: ble-status;
+        closed => { root.show-dslamp-dialog = false; }
+        rescan => { root.ble-scan-requested(); }
+        lamp-picked(addr, name) => { root.ble-lamp-picked(addr, name); }
+        pick-wifi => {
+            // Reuse the WiFi dialog (in provision mode) to select network + password.
+            root.osk-target = "ble";
+            root.show-wifi-dialog = true;
+            root.wifi-scan-requested();
+        }
+    }
+
     if (show-wifi-dialog) : WifiDialog {
         x: 0; y: 0;
         width: root.width; height: root.height;
         show-flag: show-wifi-dialog;
         networks: wifi-networks;
         scanning: wifi-scanning;
-        current-ssid: wifi-ssid;
-        closed => { root.show-wifi-dialog = false; }
+        current-ssid: osk-target == "ble" ? "" : wifi-ssid;
+        closed => {
+            root.show-wifi-dialog = false;
+            root.osk-target = "wifi";
+        }
         rescan => { root.wifi-scan-requested(); }
         disconnect-requested => {
             root.wifi-disconnect-requested();
@@ -1746,8 +1804,13 @@ export component AppWindow inherits Window {
                 root.osk-prompt = "输入 \"" + ssid + "\" 的 WiFi 密码";
                 root.osk-password-mode = true;
                 root.show-osk = true;
+            } else if (osk-target == "ble") {
+                // Open network, provision mode — push to lamp directly.
+                root.ble-provision(root.ble-selected-addr, ssid, "");
+                root.show-wifi-dialog = false;
+                root.osk-target = "wifi";
             } else {
-                // Open network — connect straight away.
+                // Open network — connect the board straight away.
                 root.wifi-connect-open(ssid);
                 root.show-wifi-dialog = false;
             }
@@ -1783,7 +1846,13 @@ export component AppWindow inherits Window {
         password-mode: osk-password-mode;
         dismissed => { root.show-osk = false; }
         submitted(text) => {
-            root.wifi-connect-secured(root.osk-pending-ssid, text);
+            if (osk-target == "ble") {
+                // Provision mode — push (ssid, password) to the selected lamp.
+                root.ble-provision(root.ble-selected-addr, root.osk-pending-ssid, text);
+                root.osk-target = "wifi";
+            } else {
+                root.wifi-connect-secured(root.osk-pending-ssid, text);
+            }
             root.show-osk = false;
             root.show-wifi-dialog = false;
         }

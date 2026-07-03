@@ -1469,6 +1469,46 @@ fn refresh_bt_scan(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWi
     });
 }
 
+/// Build the Slint scan-list model rows from a backend BLE lamp list.
+fn ble_rows(devs: &[models::BleProvDevice]) -> Vec<BleLampData> {
+    devs.iter()
+        .map(|d| BleLampData {
+            addr: SharedString::from(d.addr.as_str()),
+            name: SharedString::from(d.name.as_str()),
+            rssi: d.rssi,
+            suffix: SharedString::from(d.suffix.as_str()),
+        })
+        .collect()
+}
+
+/// Run one BLE scan (board-side, bleak) and push the discovered DSLamps
+/// into the `ble-lamps` model, toggling `ble-scanning` around the call.
+fn refresh_ble_scan(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
+        {
+            let ui_weak = ui_weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_ble_scanning(true);
+                }
+            });
+        }
+        let devs = api.ble_scan().await;
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_ble_scanning(false);
+                match devs {
+                    Ok(env) => {
+                        let rows = ble_rows(&env.devices);
+                        ui.set_ble_lamps(ModelRc::new(VecModel::from(rows)));
+                    }
+                    Err(e) => tracing::warn!("ble scan: {}", e),
+                }
+            }
+        });
+    });
+}
+
 /// Pull /api/sensor/ec200u and push the result into the EC card +
 /// ASR text model.  Called from the WS dispatch loop on
 /// `WsEvent::EcMetricsChanged` and `WsEvent::AsrChanged`.
@@ -2375,6 +2415,97 @@ fn main() -> anyhow::Result<()> {
                 }
                 refresh_bt_scan(h2.clone(), bc.clone(), ui_weak.clone());
                 refresh_bt_status(h2.clone(), bc.clone(), ui_weak);
+            });
+        });
+    }
+
+    // ---- Settings / DSLamp BLE provisioning callbacks ----
+    // The board is the BLE central (bleak, via /api/ble/*). Scan/connect/
+    // provision each block server-side, so these spawn on the runtime and
+    // push results into the `ble-*` model — never touching the nav.
+
+    // BLE: scan for DSLamp-* lamps (from the section tap or dialog rescan).
+    {
+        let bc = api.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_ble_scan_requested(move || {
+            refresh_ble_scan(h.clone(), bc.clone(), ui_weak.clone());
+        });
+    }
+    // BLE: pick a lamp → mark selected + GATT-connect to read wifi/mqtt.
+    {
+        let bc = api.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_ble_lamp_picked(move |addr, name| {
+            let addr = addr.to_string();
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_ble_selected_addr(SharedString::from(addr.as_str()));
+                ui.set_ble_selected_name(name);
+                ui.set_ble_lamp_wifi(false);
+                ui.set_ble_lamp_mqtt(false);
+                ui.set_ble_status(SharedString::from("连接中…"));
+            }
+            let bc = bc.clone();
+            let ui_weak = ui_weak.clone();
+            h.spawn(async move {
+                let st = bc.ble_connect(&addr).await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        match st {
+                            Ok(s) => {
+                                ui.set_ble_lamp_wifi(s.wifi);
+                                ui.set_ble_lamp_mqtt(s.mqtt);
+                                ui.set_ble_status(SharedString::from(""));
+                            }
+                            Err(e) => {
+                                tracing::warn!("ble connect: {}", e);
+                                ui.set_ble_status(SharedString::from("连接失败,请重试"));
+                            }
+                        }
+                    }
+                });
+            });
+        });
+    }
+    // BLE: provision — write (ssid, password) to the selected lamp over BLE.
+    {
+        let bc = api.clone();
+        let h = rt_handle.clone();
+        let ui_weak: Weak<AppWindow> = ui.as_weak();
+        ui.on_ble_provision(move |addr, ssid, password| {
+            let addr = addr.to_string();
+            let ssid = ssid.to_string();
+            let password = password.to_string();
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_ble_provisioning(true);
+                ui.set_ble_status(SharedString::from("写入 Wi-Fi 凭据,请稍候…"));
+            }
+            let bc = bc.clone();
+            let ui_weak = ui_weak.clone();
+            h.spawn(async move {
+                let res = bc.ble_provision(&addr, &ssid, &password).await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        ui.set_ble_provisioning(false);
+                        match res {
+                            Ok(s) => {
+                                ui.set_ble_lamp_wifi(s.wifi);
+                                ui.set_ble_lamp_mqtt(s.mqtt);
+                                ui.set_ble_status(SharedString::from(if s.wifi {
+                                    "配网成功,台灯已连上 Wi-Fi"
+                                } else {
+                                    "配网超时,请检查 SSID/密码(需 2.4G)"
+                                }));
+                            }
+                            Err(e) => {
+                                tracing::warn!("ble provision: {}", e);
+                                ui.set_ble_status(SharedString::from("配网失败,请重试"));
+                            }
+                        }
+                    }
+                });
             });
         });
     }

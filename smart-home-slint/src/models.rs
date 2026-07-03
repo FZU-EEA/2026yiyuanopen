@@ -401,6 +401,39 @@ pub struct BluetoothDevicesEnvelope {
     pub devices: Vec<BluetoothDevice>,
 }
 
+/// One DSLamp discovered over BLE (`/api/ble/scan`, board is the central).
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct BleProvDevice {
+    #[serde(default)]
+    pub addr: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub rssi: i32,
+    #[serde(default)]
+    pub suffix: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct BleScanEnvelope {
+    #[serde(default)]
+    pub devices: Vec<BleProvDevice>,
+}
+
+/// The lamp's current BLE state (returned by `/api/ble/{addr}/connect`
+/// under `state`, and by provision under top-level flags).
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct BleLampState {
+    #[serde(default)]
+    pub wifi: bool,
+    #[serde(default)]
+    pub mqtt: bool,
+    #[serde(default)]
+    pub power: bool,
+    #[serde(default)]
+    pub name: String,
+}
+
 /// `/api/bluetooth/status` body.
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct BluetoothStatus {

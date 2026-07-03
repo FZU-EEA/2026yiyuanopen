@@ -19,9 +19,9 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::models::{
-    BleStatus, BluetoothDevicesEnvelope, BluetoothStatus, Ec200uReading,
-    LampsEnvelope, State, WifiNetworksEnvelope, WifiStatus,
-    XiaomiDevicesEnvelope,
+    BleLampState, BleScanEnvelope, BleStatus, BluetoothDevicesEnvelope,
+    BluetoothStatus, Ec200uReading, LampsEnvelope, State, WifiNetworksEnvelope,
+    WifiStatus, XiaomiDevicesEnvelope,
 };
 
 /// Tag emitted by `ws_loop` whenever the backend pushes a frame.
@@ -433,6 +433,43 @@ impl Api {
         let url = format!("{}/api/bluetooth/{}/disconnect", self.base, mac);
         self.http.post(&url).send().await?.error_for_status()?;
         Ok(())
+    }
+
+    // ---- DSLamp BLE provisioning (via /api/ble/*) ----------------------
+    // The board is the BLE central (bleak). These calls block server-side
+    // for the whole scan / connect / provision window, so each overrides
+    // the shared client's 5 s timeout with a longer per-request one.
+
+    pub async fn ble_scan(&self) -> anyhow::Result<BleScanEnvelope> {
+        let url = format!("{}/api/ble/scan", self.base);
+        Ok(self.http.get(&url)
+            .timeout(std::time::Duration::from_secs(15))
+            .send().await?.error_for_status()?
+            .json::<BleScanEnvelope>().await?)
+    }
+
+    /// GATT-connect a lamp and read its current state (for the wifi/mqtt badges).
+    pub async fn ble_connect(&self, addr: &str) -> anyhow::Result<BleLampState> {
+        let url = format!("{}/api/ble/{}/connect", self.base, addr);
+        let v: serde_json::Value = self.http.post(&url)
+            .timeout(std::time::Duration::from_secs(20))
+            .send().await?.error_for_status()?.json().await?;
+        Ok(serde_json::from_value(v.get("state").cloned().unwrap_or_default())
+            .unwrap_or_default())
+    }
+
+    /// Write Wi-Fi credentials to the lamp over BLE; blocks until the lamp
+    /// reports `wifi:true` (then best-effort `mqtt:true`) or times out.
+    pub async fn ble_provision(&self, addr: &str, ssid: &str, password: &str)
+        -> anyhow::Result<BleLampState>
+    {
+        let url = format!("{}/api/ble/{}/provision", self.base, addr);
+        let v: serde_json::Value = self.http.post(&url)
+            .timeout(std::time::Duration::from_secs(45))
+            .json(&serde_json::json!({ "ssid": ssid, "password": password }))
+            .send().await?.error_for_status()?.json().await?;
+        // provision returns top-level {ok, wifi, mqtt}
+        Ok(serde_json::from_value(v).unwrap_or_default())
     }
 
     // ---- EC200U cloud sensor (via /api/sensor/ec200u) ------------------
