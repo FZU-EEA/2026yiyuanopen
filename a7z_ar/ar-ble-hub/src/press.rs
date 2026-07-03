@@ -207,15 +207,18 @@ impl PressPatternSolver {
         }
 
         // ── channels ─────────────────────────────────────────────────────
-        // Left = thumb alone (ring/pinky veto); right = ring alone with the
-        // pinky as DON'T-CARE (it co-flexes with the ring — requiring OR
-        // vetoing it would break the gesture) and thumb as veto. Index/middle
-        // exclusion is already the brake gate.
+        // Left = thumb (ring/pinky veto). Right = ring, with the pinky as
+        // DON'T-CARE (co-flexes with the ring) and NO thumb veto: the thumb
+        // rests on the bar with real pressure while riding (live trace shows
+        // t=1000 near-constantly), so a thumb veto made right turns
+        // unreachable. Thumb+ring together can only fire RIGHT (left is
+        // vetoed by the ring), so the channels stay mutually exclusive.
+        // Index/middle exclusion is already the brake gate.
         let mut out = Vec::new();
         if self.left.step(thumb, ring || pinky, now) {
             out.push(PressEvent::LeftTurnToggle);
         }
-        if self.right.step(ring, thumb, now) {
+        if self.right.step(ring, false, now) {
             out.push(PressEvent::RightTurnToggle);
         }
         out
@@ -463,12 +466,14 @@ mod tests {
     }
 
     #[test]
-    fn cross_channel_exclusion() {
-        // Thumb held with the ring pressed too — both channels veto, silent.
+    fn thumb_plus_ring_fires_right_only() {
+        // The riding thumb rests on the bar under pressure — it must NOT
+        // block a right turn. Left stays vetoed by the ring: exactly one
+        // event, the RIGHT toggle.
         let mut s = Sim::new();
         let mut ev = s.hold([1000, 0, 0, 1000, 0], 800); // thumb+ring
         ev.extend(s.hold(REST, 100));
-        assert!(ev.is_empty());
+        assert_eq!(ev, vec![PressEvent::RightTurnToggle]);
     }
 
     // ── SignalState ──────────────────────────────────────────────────────
