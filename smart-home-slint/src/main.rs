@@ -1110,10 +1110,10 @@ fn update_lock_hero_and_aq(ui: &AppWindow, s: &State) {
 /// add a matching `if (active-tab == "mqtt")` branch in ui/main.slint,
 /// and drive its own model property — do NOT append it from any poll
 /// loop. That keeps the MQTT tab idempotent for free, same as 米家.
-// ---- 毫米波雷达: 米坐标 -> 360x270 图内像素 + 调色 + 静态网格 ----
-const MMW_OX: f32 = 180.0;
-const MMW_OY: f32 = 16.0;
-const MMW_PPM: f32 = 24.0;
+// ---- 毫米波雷达: 米坐标 -> 640x480 图内像素 + 调色 + 静态网格 ----
+const MMW_OX: f32 = 320.0;
+const MMW_OY: f32 = 24.0;
+const MMW_PPM: f32 = 42.0;
 
 fn mm_to_px(x: f32, y: f32) -> (f32, f32) {
     (MMW_OX + x * MMW_PPM, MMW_OY + y * MMW_PPM)

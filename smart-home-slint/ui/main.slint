@@ -1116,23 +1116,23 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         alignment: center;
                         Rectangle {
-                            width: 360px; height: 270px;
+                            width: 640px; height: 480px;
                             background: #0d1b2a;
                             border-radius: 12px;
                             border-width: 1px; border-color: #1c2a3f;
                             clip: true;
                             // 静态网格(距离环 + 角度线 + 有效范围多边形)
                             Path {
-                                x: 0; y: 0; width: 360px; height: 270px;
+                                x: 0; y: 0; width: 640px; height: 480px;
                                 commands: root.mmwave-grid-commands;
-                                viewbox-width: 360; viewbox-height: 270;
+                                viewbox-width: 640; viewbox-height: 480;
                                 stroke: #274060; stroke-width: 1px; fill: transparent;
                             }
                             // 轨迹拖尾(每目标一条)
                             for t in root.mmwave-targets : Path {
-                                x: 0; y: 0; width: 360px; height: 270px;
+                                x: 0; y: 0; width: 640px; height: 480px;
                                 commands: t.trail-commands;
-                                viewbox-width: 360; viewbox-height: 270;
+                                viewbox-width: 640; viewbox-height: 480;
                                 stroke: t.col; stroke-width: 1.6px; fill: transparent;
                                 opacity: 0.55;
                             }
@@ -1154,7 +1154,7 @@ export component AppWindow inherits Window {
                                 color: t.inside ? white : #aaaaaa;
                             }
                             if (root.mmwave-targets.length == 0) : Text {
-                                x: 0; y: 0; width: 360px; height: 270px;
+                                x: 0; y: 0; width: 640px; height: 480px;
                                 horizontal-alignment: center; vertical-alignment: center;
                                 text: root.mmwave-online ? "走廊无人" : "等待雷达数据…";
                                 color: #5b7aa8; font-size: 13px;
