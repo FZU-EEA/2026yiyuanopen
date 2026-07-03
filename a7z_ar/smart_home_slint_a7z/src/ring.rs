@@ -63,6 +63,8 @@ impl Dev {
         } else {
             match self.kind.as_str() {
                 "lock" | "door" => if self.on { "已锁" } else { "已开" }.to_string(),
+                // 摄像头 = 隐私开关(取流画面已明确放弃,见 docs/ring-hci-roadmap)。
+                "camera" | "cam" => if self.on { "监控中" } else { "已遮蔽" }.to_string(),
                 _ => if self.on { "开" } else { "关" }.to_string(),
             }
         }
@@ -122,7 +124,21 @@ pub struct RingState {
     pub device_focus: usize,
     /// Adjust 层正在编辑的值（提交后写回设备）。
     pub adjust_value: i32,
+    /// 进入 Adjust 时的原值 —— dirty 判定 + 取消/中断的恢复文案。
+    pub adjust_initial: i32,
+    /// 状态行瞬态通知（取消/中断提示）。优先级低于离线警示、高于图例。
+    pub notice: Option<Notice>,
+    /// Adjust 连续同向步进的加速状态 (方向, 连击数, 最后一步时刻)。
+    accel: Option<(i32, u32, std::time::Instant)>,
     pub overview: HomeOverview,
+}
+
+/// 状态行瞬态通知，显示到 `until` 为止。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notice {
+    pub kind: i32,
+    pub text: String,
+    pub until: std::time::Instant,
 }
 
 impl RingState {
@@ -139,6 +155,9 @@ impl RingState {
             room_focus: 0,
             device_focus: 0,
             adjust_value: 0,
+            adjust_initial: 0,
+            notice: None,
+            accel: None,
             overview: HomeOverview::default(),
         }
     }
@@ -160,7 +179,15 @@ impl RingState {
         self.room_focus = self.room_focus.min(self.rooms.len() - 1);
         let ndev = self.focused_room_dev_count();
         if ndev == 0 {
-            // 焦点房间空了 → 退回房间层
+            // 焦点房间空了 → 退回房间层。若正在 Adjust 编辑,值随强退丢失,
+            // 必须告知(WS push 随时可能触发 rebuild,静默丢值不可接受)。
+            if self.adjust_dirty() {
+                self.notice = Some(Notice {
+                    kind: 1,
+                    text: "编辑已中断 · 未保存".to_string(),
+                    until: std::time::Instant::now() + std::time::Duration::from_secs(3),
+                });
+            }
             if self.level != RingLevel::Rooms {
                 self.level = RingLevel::Rooms;
             }
@@ -242,6 +269,8 @@ impl RingState {
                 };
                 if adjustable {
                     self.adjust_value = value;
+                    self.adjust_initial = value;
+                    self.accel = None;
                     self.level = RingLevel::Adjust;
                     None
                 } else {
@@ -274,19 +303,43 @@ impl RingState {
                 None
             }
             RingLevel::Adjust => {
-                self.level = RingLevel::Devices; // 取消，不写回
+                // 取消，不写回。改过值时明确告知恢复到多少——静默丢值
+                // 会被误读为"保存了"。
+                if self.adjust_dirty() {
+                    self.notice = Some(Notice {
+                        kind: 2,
+                        text: format!("已取消 · 恢复 {}{}", self.adjust_initial, self.focused_unit()),
+                        until: std::time::Instant::now() + std::time::Duration::from_millis(1500),
+                    });
+                }
+                self.level = RingLevel::Devices;
                 None
             }
         }
     }
 
-    /// focused 设备步进（仅 Adjust 层）。
+    /// Adjust 层的编辑值是否偏离进入时的原值。
+    pub fn adjust_dirty(&self) -> bool {
+        self.level == RingLevel::Adjust && self.adjust_value != self.adjust_initial
+    }
+
+    /// focused 设备步进（仅 Adjust 层）。连续同向步进非线性加速:
+    /// 1-3 步 ×1、4-7 步 ×2、8+ 步 ×4 —— 0→100% 从 20 格腕扭(≈230°,
+    /// 超出前臂旋转 ROM)压到 ~7 格(≈75° 舒适区)。反向或停顿 >500ms 复位。
     pub fn adjust_step(&mut self, dir: i32) {
         if self.level != RingLevel::Adjust {
             return;
         }
+        let now = std::time::Instant::now();
+        let dir_s = dir.signum();
+        let streak = match self.accel {
+            Some((d, n, t)) if d == dir_s && now.duration_since(t).as_millis() <= 500 => n + 1,
+            _ => 1,
+        };
+        self.accel = Some((dir_s, streak, now));
+        let mult = if streak >= 8 { 4 } else if streak >= 4 { 2 } else { 1 };
         if let Some(d) = self.focused_dev() {
-            let step = d.step.max(1) * dir.signum();
+            let step = d.step.max(1) * mult * dir_s;
             self.adjust_value = (self.adjust_value + step).clamp(d.min, d.max);
         }
     }
@@ -375,8 +428,9 @@ pub fn ring_status(online: bool, level: RingLevel) -> RingStatus {
         // 离线:命令到不了真设备 / 提交不会被网关确认。
         (false, RingLevel::Adjust) => RingStatus { kind: 1, text: "未保存 · ⚠ 离线不会确认".into() },
         (false, _) => RingStatus { kind: 1, text: "⚠ 网关离线 · 命令未确认".into() },
-        // 在线:Adjust 表盘提示"尚未提交";其余层无状态行。
-        (true, RingLevel::Adjust) => RingStatus { kind: 2, text: "未保存 · Enter 保存".into() },
+        // 在线:Adjust 表盘提示"尚未提交";其余层无状态行。话术必须用手势
+        // 名而不是键盘键名——"Enter"是 uinput 实现细节,手套用户没有 Enter。
+        (true, RingLevel::Adjust) => RingStatus { kind: 2, text: "未保存 · 捏=保存 · 拳=取消".into() },
         (true, _) => RingStatus { kind: 0, text: String::new() },
     }
 }
@@ -522,7 +576,48 @@ mod tests {
     fn ring_status_online_adjust_hints_save() {
         let s = ring_status(true, RingLevel::Adjust);
         assert_eq!(s.kind, 2);
-        assert!(s.text.contains("Enter"));
+        // 话术用手势名(捏/拳),不泄漏 uinput 键盘键名。
+        assert!(s.text.contains("捏"));
+        assert!(!s.text.contains("Enter"));
+    }
+
+    #[test]
+    fn adjust_accel_speeds_up_and_resets_on_reverse() {
+        let mut r = sample();
+        r.select(); // 客厅 → Devices
+        r.select(); // 吊灯 80% → Adjust
+        assert_eq!(r.adjust_value, 80);
+        // 前 3 步 ×1 (step=5):80 → 65
+        for _ in 0..3 { r.adjust_step(-1); }
+        assert_eq!(r.adjust_value, 65);
+        // 第 4-7 步 ×2:65 - 4*10 = 25
+        for _ in 0..4 { r.adjust_step(-1); }
+        assert_eq!(r.adjust_value, 25);
+        // 反向立即回到 ×1:25 + 5 = 30
+        r.adjust_step(1);
+        assert_eq!(r.adjust_value, 30);
+    }
+
+    #[test]
+    fn adjust_cancel_sets_restore_notice() {
+        let mut r = sample();
+        r.select();
+        r.select(); // Adjust @80
+        r.adjust_step(-1); // dirty
+        assert!(r.adjust_dirty());
+        r.back(); // cancel
+        let n = r.notice.as_ref().expect("cancel notice");
+        assert_eq!(n.kind, 2);
+        assert!(n.text.contains("恢复 80"));
+        assert_eq!(r.level, RingLevel::Devices);
+    }
+
+    #[test]
+    fn camera_displays_privacy_labels() {
+        let cam_on = dev("c1", "门口摄像头", true, 0, "", false, "camera");
+        let cam_off = dev("c2", "客厅摄像头", false, 0, "", false, "camera");
+        assert_eq!(cam_on.display(), "监控中");
+        assert_eq!(cam_off.display(), "已遮蔽");
     }
 
     #[test]

@@ -1318,10 +1318,15 @@ fn main() -> anyhow::Result<()> {
                 let _dismissed = s.tick(v2_nav::IDLE_THRESHOLD_SECS);
                 let mode_i = s.mode.as_i32();
                 let progress = s.idle_progress(v2_nav::IDLE_THRESHOLD_SECS);
-                drop(s);
                 if let Some(ui) = ui_weak.upgrade() {
+                    // 状态行随 tick 刷新:瞬态通知/新手图例到期即时消失,
+                    // 而不是挂到下一个手势才更新。
+                    let st = v2_nav::status_line(&s, ui.get_gateway_online());
+                    drop(s);
                     ui.set_mode(mode_i);
                     ui.set_idle_progress(progress);
+                    ui.set_ring_status_kind(st.kind);
+                    ui.set_ring_status_text(SharedString::from(st.text.as_str()));
                 }
             },
         );

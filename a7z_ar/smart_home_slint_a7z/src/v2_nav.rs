@@ -148,6 +148,14 @@ pub struct NavState {
     /// A device command the ring produced this dispatch (toggle / set-value),
     /// drained by the gesture handler and sent to the backend. None most ticks.
     pub ring_cmd: Option<crate::ring::RingCmd>,
+    /// 上一次 Back(拳) 的时刻 —— 800ms 内双拳 = 任意层直接收环(逃生门)。
+    pub last_back: Option<Instant>,
+    /// 显式收环后的 Summon 抑制窗 —— 防止松拳/张手立刻把环重新唤出。
+    pub summon_suppress_until: Option<Instant>,
+    /// 历史 Summon 次数(新手图例只在前几次显示)。
+    pub summon_count: u32,
+    /// 新手图例显示到此时刻(任何后续手势立即清除)。
+    pub legend_until: Option<Instant>,
 }
 
 impl Default for NavState {
@@ -167,6 +175,10 @@ impl Default for NavState {
             mode: Mode::Ambient,
             ring: RingState::default_home(),
             ring_cmd: None,
+            last_back: None,
+            summon_suppress_until: None,
+            summon_count: 0,
+            legend_until: None,
         }
     }
 }
@@ -186,6 +198,13 @@ impl NavState {
     pub fn summon(&mut self) -> bool {
         let was_ambient = matches!(self.mode, Mode::Ambient);
         self.mode = Mode::Conjured { last_input: Instant::now() };
+        if was_ambient {
+            // 新手图例:前 3 次唤出各显示几秒手势词汇(首个有效手势清除)。
+            self.summon_count = self.summon_count.saturating_add(1);
+            if self.summon_count <= 3 {
+                self.legend_until = Some(Instant::now() + Duration::from_secs(4));
+            }
+        }
         was_ambient
     }
 
@@ -204,6 +223,15 @@ impl NavState {
         }
         if let Mode::Conjured { last_input } = self.mode {
             if last_input.elapsed().as_secs() >= idle_threshold_secs {
+                // 超时收起打断 Adjust 编辑时,值随之丢失——留一条 10s 通知,
+                // 下次唤出环还能看到,绝不静默丢值。
+                if self.ring.adjust_dirty() {
+                    self.ring.notice = Some(crate::ring::Notice {
+                        kind: 1,
+                        text: "编辑已中断 · 未保存".to_string(),
+                        until: Instant::now() + Duration::from_secs(10),
+                    });
+                }
                 self.ring.reset(); // next summon starts at the rooms level
                 self.mode = Mode::Ambient;
                 return true;
@@ -430,6 +458,11 @@ pub fn build_ring_from_state(s: &models::State) -> (Vec<RoomNode>, HomeOverview)
     let mut total_on = 0usize;
     for r in &s.rooms {
         let devices: Vec<Dev> = r.devices.iter().map(dev_from_device).collect();
+        if devices.is_empty() {
+            // 空房间(如米家 0 设备)不上环:空段 Select 是静默 no-op,在拇指
+            // 传感器时好时坏的背景下会被误读为"手套又坏了"——最伤信任的死键。
+            continue;
+        }
         total_devices += devices.len();
         total_on += devices.iter().filter(|d| d.on).count();
         rooms.push(RoomNode {
@@ -543,6 +576,17 @@ pub fn dispatch(state: &mut NavState, g: crate::gesture_source::Gesture) -> bool
     if state.input_locked {
         return false;
     }
+    // 手势层诊断钩子(RUST_LOG=debug 可见)——排查"环被谁唤出/谁在刷 idle"。
+    tracing::debug!(gesture = ?g, mode = state.mode.as_i32(), "ring dispatch");
+    // 显式收环(双拳)后的短抑制窗:松拳/张手的过渡姿态在 Ambient 下会被
+    // 判成 Summon 或方向手势,不加窗则刚收起的环立刻被重新唤出。
+    if matches!(state.mode, Mode::Ambient)
+        && state
+            .summon_suppress_until
+            .map_or(false, |t| Instant::now() < t)
+    {
+        return false;
+    }
     // Dedicated Summon (open hand) — always EXPAND / refresh the conjured ring,
     // never collapse. The natural "relax to an open hand" after a pinch/roll
     // would otherwise dismiss the ring; collapsing is via Back (fist) at the
@@ -566,6 +610,33 @@ pub fn dispatch(state: &mut NavState, g: crate::gesture_source::Gesture) -> bool
     // true makes the caller re-push `ring-focused` to Slint. ----
     if radial_enabled() && matches!(state.mode, Mode::Conjured { .. }) {
         use crate::ring::{RingCmd, RingLevel};
+        // 双拳逃生门:800ms 内两次 Back(拳) = 任意层直接收环。深层退出从
+        // 最多 3 连拳变成双拳;失败方向安全(收环不下发任何设备命令)。
+        if g == G::Back {
+            let now = Instant::now();
+            if state
+                .last_back
+                .map_or(false, |t| now.duration_since(t).as_millis() <= 800)
+            {
+                if state.ring.adjust_dirty() {
+                    state.ring.notice = Some(crate::ring::Notice {
+                        kind: 1,
+                        text: "编辑已中断 · 未保存".to_string(),
+                        until: now + Duration::from_secs(10),
+                    });
+                }
+                state.ring.reset();
+                state.mode = Mode::Ambient;
+                state.summon_suppress_until = Some(now + Duration::from_millis(1000));
+                state.last_back = None;
+                return true;
+            }
+            state.last_back = Some(now);
+        } else {
+            state.last_back = None;
+        }
+        // 新手图例在首个有效环内手势后收起。
+        state.legend_until = None;
         match state.ring.level {
             // ---- Rooms / Devices: rotate + drill (rooms → devices → adjust) ----
             RingLevel::Rooms | RingLevel::Devices => match g {
@@ -832,9 +903,29 @@ pub fn push_to_ui(ui: &AppWindow, state: &NavState) {
     ui.set_ring_center2(SharedString::from(state.ring.center_line2().as_str()));
 
     // 离线/未保存 状态行 — 读 gateway-online(避开被 apply_state 盖回的 online)。
-    let st = crate::ring::ring_status(ui.get_gateway_online(), state.ring.level);
+    let st = status_line(state, ui.get_gateway_online());
     ui.set_ring_status_kind(st.kind);
     ui.set_ring_status_text(SharedString::from(st.text.as_str()));
+}
+
+/// 状态行合成。单行资源的优先级仲裁(见 docs/ring-hci-roadmap 横切约定):
+/// 离线警示(kind=1) > 瞬态通知(取消/中断) > 新手图例 > 层级默认提示。
+pub fn status_line(state: &NavState, online: bool) -> crate::ring::RingStatus {
+    let st = crate::ring::ring_status(online, state.ring.level);
+    if st.kind == 1 {
+        return st;
+    }
+    let now = Instant::now();
+    if let Some(n) = state.ring.notice.as_ref().filter(|n| n.until > now) {
+        return crate::ring::RingStatus { kind: n.kind, text: n.text.clone() };
+    }
+    if state.legend_until.map_or(false, |t| t > now) {
+        return crate::ring::RingStatus {
+            kind: 2,
+            text: "捏=选 · 拳=退 · 转腕=换 · 双拳=收起".into(),
+        };
+    }
+    st
 }
 
 /// Idle-window length per spec §C.4 — 5s after last interaction the
