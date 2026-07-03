@@ -63,6 +63,9 @@ pub fn run_socket(tx: Sender<HudData>) {
     // telemetry frame every ~1-3 s, so 10 s of silence is unambiguous. gps_ok
     // latches false (map shows NO GNSS) until SAT frames resume.
     const GPS_FAIL_TIMEOUT: Duration = Duration::from_secs(10);
+    // No telemetry key at all for this long ⇒ the 200U BLE link itself is down
+    // (drives the top-strip BT pill, which nothing fed in socket mode before).
+    const BT_FAIL_TIMEOUT: Duration = Duration::from_secs(10);
     std::thread::spawn(move || loop {
         match UnixStream::connect(PATH) {
             Ok(mut stream) => {
@@ -76,6 +79,8 @@ pub fn run_socket(tx: Sender<HudData>) {
                 let mut radar_offline = false;
                 let mut last_gps = Instant::now();
                 let mut gps_offline = false;
+                let mut last_bt = Instant::now();
+                let mut bt_offline = false;
                 loop {
                     match stream.read(&mut buf) {
                         Ok(0) => {
@@ -91,6 +96,10 @@ pub fn run_socket(tx: Sender<HudData>) {
                             if contains_sat(&buf[..n]) {
                                 last_gps = Instant::now();
                                 gps_offline = false;
+                            }
+                            if contains_telemetry(&buf[..n]) {
+                                last_bt = Instant::now();
+                                bt_offline = false;
                             }
                             if let Some(snap) = state.feed(&buf[..n]) {
                                 if tx.send(snap).is_err() {
@@ -125,6 +134,13 @@ pub fn run_socket(tx: Sender<HudData>) {
                         }
                         gps_offline = true;
                     }
+                    // Helmet-link liveness → BT pill.
+                    if !bt_offline && last_bt.elapsed() > BT_FAIL_TIMEOUT {
+                        if tx.send(state.mark_bt_offline()).is_err() {
+                            return; // UI gone
+                        }
+                        bt_offline = true;
+                    }
                 }
                 // Socket gone entirely ⇒ radar is offline too; tell the UI before
                 // we sleep & reconnect so the strip never shows a stale "online".
@@ -149,6 +165,15 @@ fn contains_radar(bytes: &[u8]) -> bool {
 /// alive even if the fix itself is invalid.
 fn contains_sat(bytes: &[u8]) -> bool {
     bytes.windows(4).any(|w| w == b"SAT:")
+}
+
+/// Any 200U telemetry key ⇒ the helmet BLE link is alive (drives the BT pill).
+/// The firmware rotates HR/SPD/A/O/SAT frames at ~0.7 s, so one of these
+/// three-byte-safe keys shows up every couple of seconds while connected.
+fn contains_telemetry(bytes: &[u8]) -> bool {
+    bytes
+        .windows(4)
+        .any(|w| w == b"SAT:" || w == b"SPD:" || &w[..3] == b"HR:")
 }
 
 /// Spawn the BLE worker thread. Returns immediately; the thread loops forever.
@@ -438,6 +463,13 @@ impl ParseState {
         self.snap.clone()
     }
 
+    /// Force the helmet BLE link offline (telemetry-silence watchdog) and
+    /// return the snapshot — dims the top-strip BT pill.
+    pub(crate) fn mark_bt_offline(&mut self) -> HudData {
+        self.snap.bt_connected = false;
+        self.snap.clone()
+    }
+
     fn apply_line(&mut self, raw: &str) {
         // 1) Line-level `*HH` XOR checksum (40-§2 / 20-§2.2.5). A present-but-
         //    invalid checksum drops the WHOLE line — never mutates UI state.
@@ -460,12 +492,18 @@ impl ParseState {
             let k = k.trim();
             let v = v.trim();
             match k {
-                "HR"       => self.snap.heart_rate = v.parse().unwrap_or(0),
+                // HR/SPD/SAT only ever come from the 200U over BLE, so any of
+                // them doubles as proof the helmet link is up (BT pill).
+                "HR"       => {
+                    self.snap.heart_rate = v.parse().unwrap_or(0);
+                    self.snap.bt_connected = true;
+                }
                 "SPD"      => {
                     // Legacy int field + the V2 readout both come from the
                     // 200U's GPS-derived speed (integer km/h on the wire).
                     self.snap.speed = v.parse().unwrap_or(0);
                     self.snap.speed_kmh = self.snap.speed as f32;
+                    self.snap.bt_connected = true;
                 }
                 "DEST"     => self.snap.destination = v.to_string(),
                 "TIME"     => self.snap.remaining_time = v.to_string(),
@@ -501,6 +539,7 @@ impl ParseState {
                 "SAT"      => {
                     self.snap.satellites = v.parse().unwrap_or(0);
                     self.snap.gps_ok = self.snap.satellites >= 4;
+                    self.snap.bt_connected = true;
                 }
                 "RADAR_OK" => self.snap.radar_ok = v == "1",
                 _ => {}
@@ -764,5 +803,27 @@ mod tests {
         assert!(!snap.gps_ok);
         assert_eq!(snap.satellites, 0);
         assert_eq!(snap.lat, 24.90855);
+    }
+
+    // ---- (e) helmet-link liveness → BT pill
+    #[test]
+    fn telemetry_frames_mark_bt_connected() {
+        let mut st = ParseState::default();
+        assert!(!st.snap.bt_connected);
+        st.apply_line("HR:0");
+        assert!(st.snap.bt_connected);
+        let snap = st.mark_bt_offline();
+        assert!(!snap.bt_connected);
+        st.apply_line("SAT:0"); // any rotating slot revives the pill
+        assert!(st.snap.bt_connected);
+    }
+
+    #[test]
+    fn contains_telemetry_matches_rotating_keys() {
+        assert!(contains_telemetry(b"HR:0\n"));
+        assert!(contains_telemetry(b"SPD:12\n"));
+        assert!(contains_telemetry(b"SAT:0\n"));
+        assert!(!contains_telemetry(b"A:24.50050\n"));
+        assert!(!contains_telemetry(b"RADAR_OK:1\n"));
     }
 }
