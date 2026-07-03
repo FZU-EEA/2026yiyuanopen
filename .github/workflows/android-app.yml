@@ -113,10 +113,27 @@ jobs:
             adb shell input tap 540 510 || true
             sleep 2
             adb exec-out screencap -p > lamp-control.png
+            # ---- 雷达页崩溃复现:非 demo,LidarClient 拉公网 8095 真实点云 ----
+            adb logcat -c || true
+            adb shell am force-stop com.yiyuan.smarthome || true
+            adb shell am start -n com.yiyuan.smarthome/.MainActivity || true
+            sleep 6
+            adb shell input tap 540 2080 || true   # 雷达 tab (index 2)
+            sleep 9                                 # 等 LidarClient 从 8095 拉到真实帧
+            adb exec-out screencap -p > radar-real.png
+            adb shell input swipe 300 800 760 820 200 || true   # 拖动旋转
+            adb shell input swipe 700 700 300 900 200 || true
+            adb shell input swipe 400 900 800 700 150 || true
+            adb shell input swipe 540 600 540 1000 150 || true
+            sleep 2
+            adb exec-out screencap -p > radar-after-drag.png
+            adb logcat -d -b crash > radar-crash.txt 2>&1 || true
+            adb logcat -d -t 500 *:E > radar-logcat.txt 2>&1 || true
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots
           path: |
             *.png
             *.mp4
+            *.txt
           if-no-files-found: warn
