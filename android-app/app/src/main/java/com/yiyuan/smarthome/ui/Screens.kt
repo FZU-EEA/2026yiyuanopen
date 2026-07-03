@@ -846,7 +846,7 @@ fun MmwaveScreen(ui: UiState) {
         Spacer(Modifier.height(12.dp))
         GlassSurface(shape = RoundedCornerShape(24.dp), level = GlassLevel.Dark,
             modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().aspectRatio(1.35f)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1.12f)) {
                 Canvas(Modifier.fillMaxSize().padding(12.dp)) {
                     val pad = 16.dp.toPx()
                     val ox = size.width / 2f
@@ -907,13 +907,13 @@ fun MmwaveScreen(ui: UiState) {
                     // 目标点 + 编号
                     targets.forEach { t ->
                         val o = proj(t.x, t.y); val col = mmwColor(t.id, t.inside)
-                        drawCircle(col.copy(alpha = 0.22f), 12.dp.toPx(), o)
-                        drawCircle(col, 6.dp.toPx(), o)
-                        drawCircle(Color.White, 6.dp.toPx(), o, style = Stroke(1.2.dp.toPx()))
+                        drawCircle(col.copy(alpha = 0.22f), 16.dp.toPx(), o)
+                        drawCircle(col, 8.dp.toPx(), o)
+                        drawCircle(Color.White, 8.dp.toPx(), o, style = Stroke(1.5.dp.toPx()))
                         drawText(tm, "#${t.id}",
-                            topLeft = Offset(o.x + 8.dp.toPx(), o.y - 17.dp.toPx()),
+                            topLeft = Offset(o.x + 10.dp.toPx(), o.y - 20.dp.toPx()),
                             style = TextStyle(color = if (t.inside) Color.White else Color(0xFFAAAAAA),
-                                fontSize = 11.sp, fontWeight = FontWeight.Bold))
+                                fontSize = 14.sp, fontWeight = FontWeight.Bold))
                     }
                 }
                 Surface(shape = RoundedCornerShape(6.dp), color = Color(0x66000000),
