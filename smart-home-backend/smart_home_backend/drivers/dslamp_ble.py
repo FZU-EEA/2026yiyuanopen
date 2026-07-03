@@ -91,24 +91,30 @@ class DslampBleDriver:
     async def scan(self, timeout: Optional[float] = None) -> list[dict]:
         _require_bleak()
         secs = float(timeout) if timeout else self._scan_secs
+        # 用 detection_callback + 主动扫描收集整个窗口内的广播,比一次性
+        # BleakScanner.discover() 更稳:后者对已进 BlueZ 缓存的设备容易漏报。
+        seen: dict[str, tuple] = {}
+
+        def _cb(dev, adv) -> None:
+            name = adv.local_name or dev.name or ""
+            if name.startswith(NAME_PREFIX):
+                rssi = adv.rssi if adv.rssi is not None else 0
+                seen[dev.address] = (name, int(rssi))
+
         async with self._lock:
             await self._push_scan(True, [])
             try:
-                found = await BleakScanner.discover(timeout=secs, return_adv=True)
+                scanner = BleakScanner(detection_callback=_cb, scanning_mode="active")
+                await scanner.start()
+                await asyncio.sleep(secs)
+                await scanner.stop()
             except Exception as e:  # noqa: BLE001
                 await self._push_scan(False, [])
                 raise DslampBleError(f"BLE 扫描失败: {e}")
-        devices: list[dict] = []
-        for addr, (dev, adv) in found.items():
-            name = (adv.local_name or dev.name or "")
-            if not name.startswith(NAME_PREFIX):
-                continue
-            devices.append({
-                "addr": addr,
-                "name": name,
-                "rssi": int(adv.rssi) if adv.rssi is not None else 0,
-                "suffix": name[len(NAME_PREFIX):],
-            })
+        devices = [
+            {"addr": addr, "name": name, "rssi": rssi, "suffix": name[len(NAME_PREFIX):]}
+            for addr, (name, rssi) in seen.items()
+        ]
         devices.sort(key=lambda d: -d["rssi"])
         await self._push_scan(False, devices)
         return devices
