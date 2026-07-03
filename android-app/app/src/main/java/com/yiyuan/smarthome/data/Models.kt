@@ -127,6 +127,15 @@ data class RadarTarget(
     val id: Int,
 )
 
+/** 毫米波雷达(E54-24LD12D)走廊人员目标:笛卡尔坐标(米),稳定 id 由后端就近匹配给出。 */
+data class MmwaveTarget(
+    val id: Int,
+    val x: Float,           // 沿走廊(左右 ±)米
+    val y: Float,           // 离墙(朝走廊内为正)米
+    val v: Float,           // 速度 m/s(靠近为负)
+    val inside: Boolean = true,  // 是否在手册有效探测范围内
+)
+
 /** LiDAR 检测框(云端 /frame.json 的 obj 项):类别 + BEV 坐标(米)。 */
 @Serializable
 data class LidarObj(

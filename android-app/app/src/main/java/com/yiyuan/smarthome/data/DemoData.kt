@@ -124,4 +124,22 @@ object DemoData {
         BleDevice("58:E6:C5:14:F3:02", "DSLamp-FFFE14", -58, "FFFE14"),
         BleDevice("58:E6:C5:0A:2B:77", "DSLamp-0A2B77", -76, "0A2B77"),
     )
+
+    /** 演示用假毫米波目标:1~2 个人在走廊里来回走(供 CI 截图看到点+轨迹)。 */
+    fun mmwaveTargets(t: Double): List<MmwaveTarget> {
+        val a = MmwaveTarget(
+            id = 1,
+            x = (2.4 * sin(t * 0.4)).toFloat(),            // 沿走廊 ±2.4m 来回
+            y = (2.6 + 1.0 * sin(t * 0.25)).toFloat(),      // 离墙 1.6~3.6m
+            v = (-0.35 * cos(t * 0.4)).toFloat(), inside = true)
+        val list = mutableListOf(a)
+        if (sin(t * 0.15) > -0.3) {                        // 第二个人间歇出现
+            list.add(MmwaveTarget(
+                id = 2,
+                x = (-1.2 + 2.2 * cos(t * 0.3)).toFloat(),
+                y = (4.2 + 1.3 * sin(t * 0.2)).toFloat(),
+                v = (0.25 * sin(t * 0.3)).toFloat(), inside = true))
+        }
+        return list
+    }
 }

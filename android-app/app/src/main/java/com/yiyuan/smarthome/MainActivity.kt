@@ -14,11 +14,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Sensors
@@ -41,6 +43,7 @@ import com.yiyuan.smarthome.ui.AppTheme
 import com.yiyuan.smarthome.ui.DevicesScreen
 import com.yiyuan.smarthome.ui.GlassSurface
 import com.yiyuan.smarthome.ui.LocalHazeState
+import com.yiyuan.smarthome.ui.MmwaveScreen
 import com.yiyuan.smarthome.ui.MonitorScreen
 import com.yiyuan.smarthome.ui.ProvisioningSheet
 import com.yiyuan.smarthome.ui.RadarScreen
@@ -84,6 +87,7 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
         TabSpec("传感器", Icons.Filled.Sensors, Icons.Outlined.Sensors, "传感器"),
         TabSpec("雷达", Icons.Filled.Radar, Icons.Outlined.Radar, "雷达"),
         TabSpec("监控", Icons.Filled.Videocam, Icons.Outlined.Videocam, "监控"),
+        TabSpec("毫米波", Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq, "毫米波"),
     )
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val hazeState = remember { HazeState() }
@@ -159,6 +163,7 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
                             1 -> SensorScreen(ui)
                             2 -> RadarScreen(ui)
                             3 -> MonitorScreen(ui, vm)
+                            4 -> MmwaveScreen(ui)
                         }
                     }
                 }

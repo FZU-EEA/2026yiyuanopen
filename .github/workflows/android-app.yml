@@ -74,15 +74,15 @@ jobs:
             sleep 1
             adb shell input tap 240 1500 || true
             sleep 1
-            adb shell input tap 405 2080 || true
+            adb shell input tap 324 2080 || true
             sleep 1
-            adb shell input tap 135 2080 || true
+            adb shell input tap 108 2080 || true
             sleep 5
             adb pull /sdcard/anim.mp4 anim.mp4 || true
-            adb shell input tap 405 2080 || true
+            adb shell input tap 324 2080 || true
             sleep 3
             adb exec-out screencap -p > sensors.png
-            adb shell input tap 675 2080 || true
+            adb shell input tap 540 2080 || true
             sleep 3
             adb exec-out screencap -p > radar.png
             adb shell input swipe 300 720 760 720 400 || true
@@ -91,9 +91,12 @@ jobs:
             adb shell input swipe 540 900 540 480 400 || true
             sleep 1
             adb exec-out screencap -p > radar-tilt.png
-            adb shell input tap 945 2080 || true
+            adb shell input tap 756 2080 || true
             sleep 3
             adb exec-out screencap -p > monitor.png
+            adb shell input tap 972 2080 || true
+            sleep 4
+            adb exec-out screencap -p > mmwave.png
             adb shell input tap 882 160 || true
             sleep 3
             adb exec-out screencap -p > provision-scan.png
