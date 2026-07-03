@@ -10,12 +10,14 @@
 //! (`bend[i] ∈ {0,1000}`, on-glove calibration + Schmitt hysteresis) at ~28 Hz.
 //! This module layers a *temporal* vocabulary on top:
 //!
-//!   * TAP-HOLD  = tap (80–350 ms) → gap ≤300 ms → re-press held ≥400 ms.
-//!     The second-stage hold is the false-trigger armour: shifter paddles and
-//!     bells produce bare taps/double-taps, never tap-then-hold. A bare
-//!     double-tap deliberately does NOTHING.
-//!   * thumb TAP-HOLD → toggle LEFT turn signal  (thumb = bar side)
-//!   * ring TAP-HOLD  → toggle RIGHT turn signal (ring = bar-end side).
+//!   * LONG PRESS = one continuous press held ≥500 ms. (The original
+//!     tap-then-hold two-stage pattern proved too fiddly in the field —
+//!     riders long-press instinctively — so 2026-07-03 the vocabulary was
+//!     simplified per user directive. Shifter taps/double-taps stay silent
+//!     because they release well under 500 ms; sustained-grip protection now
+//!     leans on the on-glove Schmitt thresholds + the guards below.)
+//!   * thumb LONG PRESS → toggle LEFT turn signal  (thumb = bar side)
+//!   * ring LONG PRESS  → toggle RIGHT turn signal (ring = bar-end side).
 //!     The pinky is DON'T-CARE on this channel: it co-flexes with the ring on
 //!     most hands (shared tendons) and its sensor has a weak-reading history,
 //!     so it neither helps nor vetoes. A pinky-only press is inert.
@@ -41,12 +43,9 @@ use std::time::{Duration, Instant};
 /// Judged bend value above this = finger pressed (values are 0 or 1000).
 const PRESS_THRESH: u16 = 500;
 
-// Tuned 2026-07-02 from a live desk session: natural "short press" measured
-// ~350 ms and the 300 ms re-press window proved too tight to hit reliably.
-const TAP_MIN: Duration = Duration::from_millis(80);
-const TAP_MAX: Duration = Duration::from_millis(500);
-const GAP_MAX: Duration = Duration::from_millis(500);
-const HOLD_MIN: Duration = Duration::from_millis(400);
+/// One continuous press this long fires the channel. 500 ms sits above
+/// shifter-paddle taps (~150-350 ms measured) and below "deliberate hold".
+const LONG_PRESS: Duration = Duration::from_millis(500);
 const BRAKE_TAIL: Duration = Duration::from_millis(400);
 const BUMP_SILENCE: Duration = Duration::from_millis(500);
 const GRIP_DISARM_AFTER: Duration = Duration::from_secs(2);
@@ -62,15 +61,11 @@ pub enum PressEvent {
     RightTurnToggle,
 }
 
-/// Per-channel TAP-HOLD state machine.
+/// Per-channel LONG-PRESS state machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Idle,
-    /// First press in flight since `t`.
-    Tap(Instant),
-    /// First tap released at `t`; waiting for the re-press.
-    Gap(Instant),
-    /// Second press in flight since `t`; fires once held ≥ HOLD_MIN.
+    /// Press in flight since `t`; fires once held ≥ LONG_PRESS.
     Hold(Instant),
     /// Aborted / already fired — inert until the channel fully releases.
     WaitRelease,
@@ -95,7 +90,7 @@ impl Channel {
 
     /// Advance one frame. `active` = the channel's finger(s) pressed,
     /// `excluded` = any finger outside the channel pressed (pattern invalid).
-    /// Returns true exactly when the TAP-HOLD completes.
+    /// Returns true exactly when the long press matures.
     fn step(&mut self, active: bool, excluded: bool, now: Instant) -> bool {
         if excluded {
             self.reset();
@@ -104,34 +99,14 @@ impl Channel {
         match self.phase {
             Phase::Idle => {
                 if active {
-                    self.phase = Phase::Tap(now);
-                }
-            }
-            Phase::Tap(t0) => {
-                if !active {
-                    let held = now - t0;
-                    self.phase = if held >= TAP_MIN && held <= TAP_MAX {
-                        Phase::Gap(now)
-                    } else {
-                        Phase::Idle // sub-80ms blip = sensor noise
-                    };
-                } else if now - t0 > TAP_MAX {
-                    self.phase = Phase::WaitRelease; // too long for a tap
-                }
-            }
-            Phase::Gap(t1) => {
-                if active {
                     self.phase = Phase::Hold(now);
-                } else if now - t1 > GAP_MAX {
-                    self.phase = Phase::Idle; // bare single tap — no action
                 }
             }
-            Phase::Hold(t2) => {
+            Phase::Hold(t0) => {
                 if !active {
-                    // Bare double-tap — deliberately NO action (shifter armour).
-                    self.phase = Phase::Idle;
-                } else if now - t2 >= HOLD_MIN {
-                    self.phase = Phase::WaitRelease;
+                    self.phase = Phase::Idle; // short press / tap — no action
+                } else if now - t0 >= LONG_PRESS {
+                    self.phase = Phase::WaitRelease; // fire once, then drain
                     return true;
                 }
             }
@@ -362,70 +337,71 @@ mod tests {
             out
         }
 
-        /// The canonical TAP-HOLD: tap 150 ms, gap 150 ms, hold 500 ms.
-        fn tap_hold(&mut self, bend: [u16; 5]) -> Vec<PressEvent> {
+        /// The canonical trigger: one continuous 700 ms press, then release.
+        fn long_press(&mut self, bend: [u16; 5]) -> Vec<PressEvent> {
             let mut out = Vec::new();
-            out.extend(self.hold(bend, 150));
-            out.extend(self.hold(REST, 150));
-            out.extend(self.hold(bend, 500));
+            out.extend(self.hold(bend, 700));
             out.extend(self.hold(REST, 100));
             out
         }
     }
 
     #[test]
-    fn thumb_tap_hold_fires_left_once() {
+    fn thumb_long_press_fires_left_once() {
         let mut s = Sim::new();
-        assert_eq!(s.tap_hold(THUMB), vec![PressEvent::LeftTurnToggle]);
+        assert_eq!(s.long_press(THUMB), vec![PressEvent::LeftTurnToggle]);
     }
 
     #[test]
     fn ring_with_pinky_copress_fires_right_once() {
         // Pinky co-flexing with the ring must be tolerated (don't-care).
         let mut s = Sim::new();
-        assert_eq!(s.tap_hold(RING_PINKY), vec![PressEvent::RightTurnToggle]);
+        assert_eq!(s.long_press(RING_PINKY), vec![PressEvent::RightTurnToggle]);
     }
 
     #[test]
     fn ring_alone_fires_right() {
         let mut s = Sim::new();
-        assert_eq!(s.tap_hold(RING_ONLY), vec![PressEvent::RightTurnToggle]);
+        assert_eq!(s.long_press(RING_ONLY), vec![PressEvent::RightTurnToggle]);
     }
 
     #[test]
     fn pinky_alone_is_inert() {
         // Right channel is the RING; a pinky-only press drives nothing.
         let mut s = Sim::new();
-        assert!(s.tap_hold([0, 0, 0, 0, 1000]).is_empty());
+        assert!(s.long_press([0, 0, 0, 0, 1000]).is_empty());
     }
 
     #[test]
     fn bare_double_tap_does_nothing() {
-        // Shimano armour: tap-tap without the hold stage must be silent.
+        // Shimano armour: quick taps release well under LONG_PRESS — silent.
         let mut s = Sim::new();
         let mut ev = s.hold(THUMB, 150);
         ev.extend(s.hold(REST, 150));
-        ev.extend(s.hold(THUMB, 150)); // released before HOLD_MIN
+        ev.extend(s.hold(THUMB, 150));
         ev.extend(s.hold(REST, 400));
         assert!(ev.is_empty());
     }
 
     #[test]
-    fn bare_long_press_does_nothing() {
+    fn long_press_fires_once_then_requires_release() {
+        // Holding straight through fires exactly once — WaitRelease drains
+        // the still-held finger, no repeat fire.
         let mut s = Sim::new();
-        let mut ev = s.hold(THUMB, 1500);
-        ev.extend(s.hold(REST, 200));
+        let mut ev = s.hold(THUMB, 2000);
+        assert_eq!(ev, vec![PressEvent::LeftTurnToggle]);
+        ev.clear();
+        ev.extend(s.hold(REST, 100));
         assert!(ev.is_empty());
+        // Released → the next long press fires again.
+        assert_eq!(s.long_press(THUMB), vec![PressEvent::LeftTurnToggle]);
     }
 
     #[test]
-    fn stale_gap_does_not_chain() {
-        // Tap, wait past GAP_MAX, then a bare hold — must not fire.
+    fn short_press_does_nothing() {
         let mut s = Sim::new();
-        let mut ev = s.hold(THUMB, 150);
-        ev.extend(s.hold(REST, 700)); // > GAP_MAX (500) with frame-quantise slack
-        ev.extend(s.hold(THUMB, 600));
-        ev.extend(s.hold(REST, 100));
+        let mut ev = s.hold(THUMB, 300); // < LONG_PRESS
+        ev.extend(s.hold(REST, 200));
         assert!(ev.is_empty());
     }
 
@@ -457,7 +433,7 @@ mod tests {
         let mut s = Sim::new();
         let mut ev = s.hold(BRAKE, 300);
         ev.extend(s.hold(REST, 600)); // tail fully expired
-        ev.extend(s.tap_hold(THUMB));
+        ev.extend(s.long_press(THUMB));
         assert_eq!(ev, vec![PressEvent::LeftTurnToggle]);
     }
 
@@ -470,7 +446,7 @@ mod tests {
         ev.extend(s.hold(REST, 600)); // silence expires
         assert!(ev.is_empty());
         // Clean pattern afterwards works.
-        assert_eq!(s.tap_hold(THUMB), vec![PressEvent::LeftTurnToggle]);
+        assert_eq!(s.long_press(THUMB), vec![PressEvent::LeftTurnToggle]);
     }
 
     #[test]
@@ -483,16 +459,14 @@ mod tests {
         ev.extend(s.hold(REST, 150));
         assert!(ev.is_empty());
         // Fully released and re-armed: pattern works again.
-        assert_eq!(s.tap_hold(THUMB), vec![PressEvent::LeftTurnToggle]);
+        assert_eq!(s.long_press(THUMB), vec![PressEvent::LeftTurnToggle]);
     }
 
     #[test]
     fn cross_channel_exclusion() {
-        // Thumb pattern with ring pressed mid-hold must abort.
+        // Thumb held with the ring pressed too — both channels veto, silent.
         let mut s = Sim::new();
-        let mut ev = s.hold(THUMB, 150);
-        ev.extend(s.hold(REST, 150));
-        ev.extend(s.hold([1000, 0, 0, 1000, 0], 600)); // thumb+ring
+        let mut ev = s.hold([1000, 0, 0, 1000, 0], 800); // thumb+ring
         ev.extend(s.hold(REST, 100));
         assert!(ev.is_empty());
     }
