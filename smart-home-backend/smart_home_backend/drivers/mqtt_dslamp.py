@@ -131,9 +131,11 @@ class DslampDriver:
     """Holds the broker connection, the discovered-lamp map, and the
     UI-facing publish surface."""
 
-    def __init__(self, broker: str = DEFAULT_BROKER):
+    def __init__(self, broker: str = DEFAULT_BROKER, username: str = "", password: str = ""):
         self._host, self._port = _parse_broker(broker)
         self._broker_str = f"{self._host}:{self._port}"
+        self._username = username or None
+        self._password = password or None
         self._lamps: dict[str, LampState] = {}
         self._status: str = "connecting"  # "connecting" | "online" | "offline"
         self._client: Optional[aiomqtt.Client] = None
@@ -252,6 +254,8 @@ class DslampDriver:
                     port=self._port,
                     identifier=client_id,
                     keepalive=60,
+                    username=self._username,
+                    password=self._password,
                 ) as client:
                     self._client = client
                     await self._set_status("online")
@@ -352,5 +356,7 @@ def _clip_rgb(rgb: list[int]) -> list[int]:
 def driver_from_env() -> DslampDriver:
     """Convenience factory mirroring `mqtt::Mqtt::from_env` in Rust."""
     broker = os.environ.get("MQTT_BROKER", DEFAULT_BROKER)
-    log.info("MQTT broker: %s", broker)
-    return DslampDriver(broker)
+    username = os.environ.get("MQTT_USER", "")
+    password = os.environ.get("MQTT_PASS", "")
+    log.info("MQTT broker: %s (auth=%s)", broker, "yes" if username else "no")
+    return DslampDriver(broker, username, password)
