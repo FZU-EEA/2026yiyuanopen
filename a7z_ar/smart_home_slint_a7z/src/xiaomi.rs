@@ -201,19 +201,42 @@ impl XiaomiBridge {
         // client-side read so offline→online transitions reflect
         // within ~30s.
         let mut ticks_since_online_refresh = u32::MAX;
+        // Bridge-down damping: the bridge (127.0.0.1:8088) simply isn't
+        // deployed on every board — without this the loop wrote a WARN every
+        // 10 s forever (thousands of log lines a day). Warn once on the
+        // down-edge, poll at 1/6 speed while down, recover silently.
+        let mut consecutive_fail: u32 = 0;
         loop {
-            if let Err(e) = self.tick().await {
-                tracing::warn!("xiaomi poll: {}", e);
+            match self.tick().await {
+                Ok(()) => {
+                    if consecutive_fail > 0 {
+                        tracing::info!("xiaomi bridge back online");
+                    }
+                    consecutive_fail = 0;
+                }
+                Err(e) => {
+                    if consecutive_fail == 0 {
+                        tracing::warn!("xiaomi poll: {} (bridge down? backing off to 60s, muting)", e);
+                    }
+                    consecutive_fail = consecutive_fail.saturating_add(1);
+                }
             }
             if ticks_since_online_refresh >= 3 {
                 if let Err(e) = self.refresh_online_status().await {
-                    tracing::warn!("xiaomi /devices refresh: {}", e);
+                    if consecutive_fail <= 1 {
+                        tracing::warn!("xiaomi /devices refresh: {}", e);
+                    }
                 }
                 ticks_since_online_refresh = 0;
             } else {
                 ticks_since_online_refresh += 1;
             }
-            tokio::time::sleep(POLL_INTERVAL).await;
+            let interval = if consecutive_fail > 0 {
+                Duration::from_secs(60)
+            } else {
+                POLL_INTERVAL
+            };
+            tokio::time::sleep(interval).await;
         }
     }
 

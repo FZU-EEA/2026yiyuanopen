@@ -23,59 +23,46 @@ use crate::AppWindow;
 
 const MIN_FRAME_GAP: Duration = Duration::from_millis(66); // ~15fps cap
 
-/// Run the MJPEG loop until `cancel` is set. On any network error,
-/// backs off briefly then retries while the task is alive.
-pub async fn run_mjpeg(
+/// Shared MJPEG retry loop with exponential backoff 2s→60s. A dead stream
+/// endpoint (doorbell relay not deployed, camera off) used to write a WARN
+/// every 2 s forever — tens of thousands of log lines a day. Backoff resets
+/// after any successful stream session.
+async fn run_with_backoff(
     url: String,
     ui_weak: Weak<AppWindow>,
     cancel: Arc<AtomicBool>,
+    target: FrameTarget,
+    tag: &str,
 ) {
+    let mut backoff = Duration::from_secs(2);
     while !cancel.load(Ordering::Relaxed) {
-        match fetch_stream(&url, &ui_weak, &cancel, FrameTarget::Camera).await {
-            Ok(()) => {}
+        match fetch_stream(&url, &ui_weak, &cancel, target).await {
+            Ok(()) => backoff = Duration::from_secs(2),
             Err(e) => {
-                tracing::warn!("mjpeg: {} (retry in 2s)", e);
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tracing::warn!("mjpeg({}): {} (retry in {}s)", tag, e, backoff.as_secs());
+                tokio::time::sleep(backoff).await;
+                backoff = (backoff * 2).min(Duration::from_secs(60));
             }
         }
     }
 }
 
+/// Run the MJPEG loop until `cancel` is set.
+pub async fn run_mjpeg(url: String, ui_weak: Weak<AppWindow>, cancel: Arc<AtomicBool>) {
+    run_with_backoff(url, ui_weak, cancel, FrameTarget::Camera, "camera").await;
+}
+
 /// Doorbell-overlay variant: writes to `doorbell_frame` /
 /// `doorbell_camera_online` instead of the camera-dialog properties.
-pub async fn run_mjpeg_doorbell(
-    url: String,
-    ui_weak: Weak<AppWindow>,
-    cancel: Arc<AtomicBool>,
-) {
-    while !cancel.load(Ordering::Relaxed) {
-        match fetch_stream(&url, &ui_weak, &cancel, FrameTarget::Doorbell).await {
-            Ok(()) => {}
-            Err(e) => {
-                tracing::warn!("mjpeg(doorbell): {} (retry in 2s)", e);
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-        }
-    }
+pub async fn run_mjpeg_doorbell(url: String, ui_weak: Weak<AppWindow>, cancel: Arc<AtomicBool>) {
+    run_with_backoff(url, ui_weak, cancel, FrameTarget::Doorbell, "doorbell").await;
 }
 
 /// Secondary camera variant: writes to `camera2_frame` /
 /// `camera2_online`. Used for the MaixCam relay on localhost:8091
 /// alongside the primary CSI camera on the security tab.
-pub async fn run_mjpeg_cam2(
-    url: String,
-    ui_weak: Weak<AppWindow>,
-    cancel: Arc<AtomicBool>,
-) {
-    while !cancel.load(Ordering::Relaxed) {
-        match fetch_stream(&url, &ui_weak, &cancel, FrameTarget::Camera2).await {
-            Ok(()) => {}
-            Err(e) => {
-                tracing::warn!("mjpeg(cam2): {} (retry in 2s)", e);
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-        }
-    }
+pub async fn run_mjpeg_cam2(url: String, ui_weak: Weak<AppWindow>, cancel: Arc<AtomicBool>) {
+    run_with_backoff(url, ui_weak, cancel, FrameTarget::Camera2, "cam2").await;
 }
 
 #[derive(Copy, Clone)]

@@ -596,12 +596,16 @@ pub fn dispatch(state: &mut NavState, g: crate::gesture_source::Gesture) -> bool
                 _ => {}
             },
             // ---- Adjust: step value / commit (set-value) / cancel ----
+            // Up/Down mirror Right/Left: the dial reads as a vertical value
+            // (a big number), so ↑/↓ are the instinctive step keys — they
+            // were dead keys before 2026-07-03, which read as "adjust is
+            // broken" on a keyboard.
             RingLevel::Adjust => match g {
-                G::Left => {
+                G::Left | G::Down => {
                     state.ring.adjust_step(-1);
                     return true;
                 }
-                G::Right => {
+                G::Right | G::Up => {
                     state.ring.adjust_step(1);
                     return true;
                 }
