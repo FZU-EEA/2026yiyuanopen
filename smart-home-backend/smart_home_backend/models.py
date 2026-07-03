@@ -353,6 +353,11 @@ class BluetoothPowerRequest(BaseModel):
     on: bool
 
 
+class BleProvisionRequest(BaseModel):
+    ssid: str
+    password: str = ""   # empty for open networks
+
+
 # ---------------------------------------------------------------------------
 # WebSocket frames
 # ---------------------------------------------------------------------------

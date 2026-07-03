@@ -40,6 +40,7 @@ from .models import (
     ArWsSceneActivated,
     ArWsSecurityMode,
     ArWsTelemetryBrief,
+    BleProvisionRequest,
     BluetoothPowerRequest,
     CreateTimerRequest,
     CreateTodoRequest,
@@ -72,8 +73,10 @@ from .drivers import wifi as wifi_mod
 from .drivers import bluetooth as bt_mod
 from .drivers import ec200u_sensor as ec_mod
 from .drivers import real_weather as weather_mod
+from .drivers import dslamp_ble as dslamp_ble_mod
 from .drivers.bluetooth import BluetoothError
 from .drivers.wifi import WifiError
+from .drivers.dslamp_ble import DslampBleError
 
 
 # State persistence path is configurable so tests can use /tmp.
@@ -99,6 +102,7 @@ wifi = wifi_mod.driver_from_env()
 bluetooth = bt_mod.driver_from_env()
 ec200u = ec_mod.driver_from_env()
 real_weather = weather_mod.driver_from_env()
+dslamp_ble = dslamp_ble_mod.driver_from_env()
 
 
 @asynccontextmanager
@@ -115,6 +119,7 @@ async def lifespan(app: FastAPI):
     await xiaomi.start(broadcast)
     await wifi.start(broadcast)
     await bluetooth.start(broadcast)
+    await dslamp_ble.start(broadcast)
     await ec200u.start(broadcast)
     await real_weather.start(store)
     try:
@@ -122,6 +127,7 @@ async def lifespan(app: FastAPI):
     finally:
         await real_weather.stop()
         await ec200u.stop()
+        await dslamp_ble.stop()
         await bluetooth.stop()
         await wifi.stop()
         await xiaomi.stop()
@@ -539,6 +545,61 @@ async def bt_disconnect(mac: str):
     except BluetoothError as e:
         raise HTTPException(status_code=502, detail=str(e))
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# DSLamp BLE endpoints — board is the BLE central (bleak), for Wi-Fi
+# provisioning + pre-network direct control of DSLamp-* lamps.
+# ---------------------------------------------------------------------------
+
+@app.get("/api/ble/scan")
+async def ble_scan():
+    try:
+        return {"devices": await dslamp_ble.scan()}
+    except DslampBleError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/ble/{addr}/connect")
+async def ble_connect(addr: str):
+    try:
+        return {"ok": True, "state": await dslamp_ble.connect(addr)}
+    except DslampBleError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/ble/{addr}/disconnect")
+async def ble_disconnect(addr: str):
+    try:
+        await dslamp_ble.disconnect(addr)
+    except DslampBleError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"ok": True}
+
+
+@app.post("/api/ble/{addr}/provision")
+async def ble_provision(addr: str, body: BleProvisionRequest):
+    try:
+        return await dslamp_ble.provision(addr, body.ssid, body.password)
+    except DslampBleError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/ble/{addr}/cmd")
+async def ble_cmd(addr: str, body: dict):
+    try:
+        await dslamp_ble.send_cmd(addr, body)
+    except DslampBleError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"ok": True}
+
+
+@app.get("/api/ble/{addr}/state")
+async def ble_state(addr: str):
+    st = dslamp_ble.state(addr)
+    if st is None:
+        raise HTTPException(status_code=404, detail="lamp not connected")
+    return {"addr": addr, "state": st}
 
 
 # ---------------------------------------------------------------------------

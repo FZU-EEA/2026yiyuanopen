@@ -94,6 +94,12 @@ jobs:
             adb shell input tap 945 2080 || true
             sleep 3
             adb exec-out screencap -p > monitor.png
+            adb shell input tap 882 160 || true
+            sleep 3
+            adb exec-out screencap -p > provision-scan.png
+            adb shell input tap 540 360 || true
+            sleep 1
+            adb exec-out screencap -p > provision-form.png
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots

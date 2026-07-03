@@ -36,6 +36,14 @@ data class UiState(
     val monitorStatus: String = "未连接",
     val powerHistory: List<Double> = emptyList(),   // 总功率滚动(给曲线)
     val heartHistory: List<Double> = emptyList(),    // 心率滚动
+    // BLE 配网(板子当 BLE 主机)
+    val bleScanning: Boolean = false,
+    val bleDevices: List<BleDevice> = emptyList(),
+    val bleSelected: String? = null,                 // 选中的灯 addr
+    val bleLampWifi: Boolean = false,
+    val bleLampMqtt: Boolean = false,
+    val bleProvisioning: Boolean = false,
+    val bleProvisionMsg: String = "",
 )
 
 private const val HIST = 60
@@ -189,6 +197,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         s.copy(rooms = s.rooms.map { r -> r.copy(devices = r.devices.map { if (it.id == id) f(it) else it }) })
     }
 
+    // ---------------- BLE 配网(触发 REST,结果经 WS 回推;演示模式本地造数据) ----------------
+    fun bleScan() {
+        _ui.update { it.copy(bleScanning = true, bleDevices = emptyList()) }
+        if (_ui.value.demoMode) {
+            viewModelScope.launch {
+                delay(1200)
+                _ui.update { it.copy(bleScanning = false, bleDevices = DemoData.bleDevices()) }
+            }
+            return
+        }
+        viewModelScope.launch { report(client.bleScan()) }
+    }
+    fun bleSelect(addr: String) {
+        _ui.update { it.copy(bleSelected = addr, bleLampWifi = false, bleLampMqtt = false, bleProvisionMsg = "") }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.bleConnect(addr)) }
+    }
+    fun bleProvision(ssid: String, password: String) {
+        val addr = _ui.value.bleSelected ?: return
+        _ui.update { it.copy(bleProvisioning = true, bleProvisionMsg = "写入 Wi-Fi 凭据…") }
+        if (_ui.value.demoMode) {
+            viewModelScope.launch {
+                delay(900); _ui.update { it.copy(bleLampWifi = true, bleProvisionMsg = "Wi-Fi 已连接") }
+                delay(900); _ui.update { it.copy(bleProvisioning = false, bleLampMqtt = true, bleProvisionMsg = "配网完成") }
+            }
+            return
+        }
+        viewModelScope.launch { report(client.bleProvision(addr, ssid, password)) }
+    }
+    fun bleReset() = _ui.update {
+        it.copy(bleSelected = null, bleProvisioning = false, bleProvisionMsg = "",
+            bleLampWifi = false, bleLampMqtt = false)
+    }
+
     // ---------------- WS 事件并入状态 ----------------
     private fun applyEvent(ev: WsEvent) = _ui.update { s ->
         when (ev) {
@@ -217,6 +259,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             is WsEvent.AsrUpdate -> s.copy(asr = ev.text)
             is WsEvent.RadarUpdate -> s.copy(radar = RadarState(ev.connected, ev.targets, "WS"))
+            is WsEvent.BleScanResult -> s.copy(
+                bleScanning = ev.scanning,
+                bleDevices = if (ev.scanning) s.bleDevices else ev.devices)
+            is WsEvent.BleLampState ->
+                if (ev.addr == s.bleSelected) s.copy(bleLampWifi = ev.wifi, bleLampMqtt = ev.mqtt) else s
+            is WsEvent.BleProvisionStatus -> s.copy(
+                bleProvisioning = ev.state !in setOf("done", "error", "timeout"),
+                bleProvisionMsg = ev.message)
         }
     }
 }

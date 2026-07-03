@@ -77,6 +77,15 @@ data class FamilyMember(
     val role: String = "",
 )
 
+/** BLE 配网:板子扫到的一盏 DSLamp(GET /api/ble/scan)。 */
+@Serializable
+data class BleDevice(
+    val addr: String,
+    val name: String = "",
+    val rssi: Int = 0,
+    val suffix: String = "",
+)
+
 /** GET /api/state 的全量快照(只取 app 用到的字段,其余忽略)。 */
 @Serializable
 data class Snapshot(

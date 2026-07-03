@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Sensors
@@ -41,6 +42,7 @@ import com.yiyuan.smarthome.ui.DevicesScreen
 import com.yiyuan.smarthome.ui.GlassSurface
 import com.yiyuan.smarthome.ui.LocalHazeState
 import com.yiyuan.smarthome.ui.MonitorScreen
+import com.yiyuan.smarthome.ui.ProvisioningSheet
 import com.yiyuan.smarthome.ui.RadarScreen
 import com.yiyuan.smarthome.ui.SensorScreen
 import com.yiyuan.smarthome.ui.Tok
@@ -70,6 +72,7 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
     LaunchedEffect(Unit) { if (startDemo && !ui.demoMode) vm.toggleDemo() }
     var tab by remember { mutableStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
+    var showProvision by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.events.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(tab, ui.demoMode) {        // 只在监控页拉视频流,离开即停省流量
@@ -104,6 +107,9 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
                         actions = {
                             TopStatusPill(ui.demoMode, ui.connected)
                             Spacer(Modifier.width(8.dp))
+                            IconButton(onClick = { showProvision = true }) {
+                                Icon(Icons.Filled.Bluetooth, "蓝牙配网", tint = Tok.Text2)
+                            }
                             IconButton(onClick = { showSettings = true }) {
                                 Icon(Icons.Filled.Settings, "设置", tint = Tok.Text2)
                             }
@@ -161,6 +167,7 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
     }
 
     if (showSettings) ServerSettingsDialog(vm, ui.demoMode, onDismiss = { showSettings = false })
+    if (showProvision) ProvisioningSheet(ui, vm, onDismiss = { showProvision = false })
 }
 
 /** 顶栏状态胶囊:演示(橙) / 在线(绿) / 离线(红)。 */

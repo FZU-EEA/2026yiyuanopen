@@ -118,4 +118,10 @@ object DemoData {
             obj = listOf(LidarObj("car", c1x, c1y), LidarObj("ebike", c2x, c2y), LidarObj("truck", c3x, c3y))
         )
     }
+
+    /** 演示用假 BLE 扫描结果(两盏 DSLamp)。 */
+    fun bleDevices(): List<BleDevice> = listOf(
+        BleDevice("58:E6:C5:14:F3:02", "DSLamp-FFFE14", -58, "FFFE14"),
+        BleDevice("58:E6:C5:0A:2B:77", "DSLamp-0A2B77", -76, "0A2B77"),
+    )
 }
