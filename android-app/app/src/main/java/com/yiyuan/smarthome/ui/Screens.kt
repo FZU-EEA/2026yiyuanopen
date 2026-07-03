@@ -662,9 +662,11 @@ fun RadarScreen(ui: UiState) {
                             }
                             drawPath(path, Color(0xFF2A3547), style = Stroke(1.dp.toPx()))
                             val lbl = proj(0f, mtr.toFloat(), zg)
-                            drawText(tm, "${mtr}m",
-                                topLeft = Offset(lbl.x + 3.dp.toPx(), lbl.y - 12.dp.toPx()),
-                                style = TextStyle(color = Color(0x4DFFFFFF), fontSize = 9.sp))
+                            val tlx = lbl.x + 3.dp.toPx(); val tly = lbl.y - 12.dp.toPx()
+                            // 旋转时标签会转出画布,topLeft 越界会让 drawText 算出负的 maxWidth 崩溃 → 出界就不画
+                            if (tlx in 0f..(size.width - 28.dp.toPx()) && tly in 0f..(size.height - 14.dp.toPx()))
+                                drawText(tm, "${mtr}m", topLeft = Offset(tlx, tly),
+                                    style = TextStyle(color = Color(0x4DFFFFFF), fontSize = 9.sp))
                         }
                         // 点云:客户端解出的 xyz,按高度分 8 层上色(必要时降采样保帧率)
                         val cloud = f?.cloud
@@ -970,8 +972,10 @@ fun MmwaveScreen(ui: UiState) {
                         }
                         drawPath(p, Color(0xFF274060), style = Stroke(0.8.dp.toPx()))
                         val lbl = proj(0f, r.toFloat())
-                        drawText(tm, "${r}m", topLeft = Offset(lbl.x + 2.dp.toPx(), lbl.y - 7.dp.toPx()),
-                            style = TextStyle(color = Color(0x805B7AA8), fontSize = 8.sp))
+                        val tx = lbl.x + 2.dp.toPx(); val ty = lbl.y - 7.dp.toPx()
+                        if (tx in 0f..(size.width - 22.dp.toPx()) && ty in 0f..(size.height - 12.dp.toPx()))
+                            drawText(tm, "${r}m", topLeft = Offset(tx, ty),
+                                style = TextStyle(color = Color(0x805B7AA8), fontSize = 8.sp))
                     }
                     // 角度线 ±60° 每 20°
                     var deg = -MMW_FOV
@@ -1013,10 +1017,11 @@ fun MmwaveScreen(ui: UiState) {
                         drawCircle(col.copy(alpha = 0.22f), 16.dp.toPx(), o)
                         drawCircle(col, 8.dp.toPx(), o)
                         drawCircle(Color.White, 8.dp.toPx(), o, style = Stroke(1.5.dp.toPx()))
-                        drawText(tm, "#${t.id}",
-                            topLeft = Offset(o.x + 10.dp.toPx(), o.y - 20.dp.toPx()),
-                            style = TextStyle(color = if (t.inside) Color.White else Color(0xFFAAAAAA),
-                                fontSize = 14.sp, fontWeight = FontWeight.Bold))
+                        val ltx = o.x + 10.dp.toPx(); val lty = o.y - 20.dp.toPx()
+                        if (ltx in 0f..(size.width - 30.dp.toPx()) && lty in 0f..(size.height - 16.dp.toPx()))
+                            drawText(tm, "#${t.id}", topLeft = Offset(ltx, lty),
+                                style = TextStyle(color = if (t.inside) Color.White else Color(0xFFAAAAAA),
+                                    fontSize = 14.sp, fontWeight = FontWeight.Bold))
                     }
                 }
                 Surface(shape = RoundedCornerShape(6.dp), color = Color(0x66000000),
