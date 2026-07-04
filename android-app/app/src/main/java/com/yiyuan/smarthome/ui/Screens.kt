@@ -950,8 +950,8 @@ fun PresenceScreen(ui: UiState) {
             GlassSurface(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
                 Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        if (ui.presenceOnline) "云端在线,但没有传感器上报
-检查 XIAO 是否连上 WiFi(天线!)" else "等待传感器数据…",
+                        if (ui.presenceOnline) "云端在线,但没有传感器上报\n检查 XIAO 是否连上 WiFi(天线!)"
+                        else "等待传感器数据…",
                         fontSize = 13.sp, color = Tok.Text3, lineHeight = 20.sp)
                 }
             }
