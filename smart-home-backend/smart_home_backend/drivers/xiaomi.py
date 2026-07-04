@@ -21,12 +21,42 @@ import asyncio
 import json
 import logging
 import os
+import socket
 from dataclasses import dataclass
 from typing import Any, Optional
 
 from . import Broadcast
 
 log = logging.getLogger(__name__)
+
+
+def _mac_for_ip(ip: str) -> Optional[str]:
+    """Look up an IP's MAC in the kernel ARP table (device must be online)."""
+    try:
+        with open("/proc/net/arp") as f:
+            for line in f.readlines()[1:]:
+                cols = line.split()
+                if len(cols) >= 4 and cols[0] == ip and cols[3] != "00:00:00:00:00:00":
+                    return cols[3].lower()
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _send_wol(mac: str, subnet: str) -> bool:
+    """Broadcast a Wake-on-LAN magic packet for `mac` on the LAN."""
+    try:
+        packet = b"\xff" * 6 + bytes.fromhex(mac.replace(":", "").replace("-", "")) * 16
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for bcast in ("255.255.255.255", f"{subnet}.255"):
+            for port in (9, 7):
+                s.sendto(packet, (bcast, port))
+        s.close()
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("WoL send failed for %s: %s", mac, e)
+        return False
 
 # model -> (siid, piid) for the boolean on/off property.
 # Verified live against the account before shipping; extend as more
@@ -101,6 +131,10 @@ class XiaomiDriver:
     def __init__(self) -> None:
         self._devices: dict[str, XiaomiDevice] = {}
         self._tv_ips: dict[str, str] = {}   # did -> "ip:6095" for reachable TVs
+        self._macs_path = os.environ.get(
+            "MI_TV_MACS_PATH", "/opt/smart-home-backend/.mi_tv_macs.json"
+        )
+        self._tv_macs: dict[str, str] = self._load_macs()  # did -> mac (persisted)
         self._lock = asyncio.Lock()
         self._broadcast: Optional[Broadcast] = None
         self._session: Any = None
@@ -222,13 +256,21 @@ class XiaomiDriver:
 
         await asyncio.gather(*(probe(f"{TV_SUBNET}.{i}") for i in range(1, 255)))
         tv_ips: dict[str, str] = {}
+        macs_changed = False
         for dev in tv_devs:
             addr = found.get(dev.name)
             dev.on = addr is not None      # reachable via 6095 == powered on
-            dev.controllable = addr is not None
+            # controllable if reachable now, OR we know its MAC (can WoL on)
+            dev.controllable = addr is not None or dev.did in self._tv_macs
             if addr:
                 tv_ips[dev.did] = addr
+                mac = _mac_for_ip(addr.split(":")[0])   # capture MAC while online
+                if mac and self._tv_macs.get(dev.did) != mac:
+                    self._tv_macs[dev.did] = mac
+                    macs_changed = True
         self._tv_ips = tv_ips
+        if macs_changed:
+            self._save_macs()
 
     async def _tv_key(self, did: str, keycode: str) -> bool:
         addr = self._tv_ips.get(did)
@@ -284,9 +326,15 @@ class XiaomiDriver:
                     await self._push_update()
                     return True
                 return False
-            # not reachable (off): 6095 can't wake it (needs remote / WoL)
-            log.info("xiaomi: TV %s is off — can't power on over LAN (6095 down)", did)
-            return False
+            # not reachable (off)
+            if want:                            # power ON via Wake-on-LAN
+                mac = self._tv_macs.get(did)
+                if mac and _send_wol(mac, TV_SUBNET):
+                    log.info("xiaomi: WoL magic packet sent to TV %s (%s)", did, mac)
+                    return True                 # wakes in a few s; on-state refreshes next scan
+                log.info("xiaomi: TV %s off, no known MAC for WoL", did)
+                return False
+            return False                        # want off, already off
         # MIoT-controllable devices (plug etc.).
         spec = POWER_SPEC.get(dev.model)
         if spec is None:
@@ -330,6 +378,20 @@ class XiaomiDriver:
         return False
 
     # -- internals -------------------------------------------------------
+
+    def _load_macs(self) -> dict[str, str]:
+        try:
+            with open(self._macs_path) as f:
+                return json.load(f)
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def _save_macs(self) -> None:
+        try:
+            with open(self._macs_path, "w") as f:
+                json.dump(self._tv_macs, f)
+        except Exception as e:  # noqa: BLE001
+            log.warning("xiaomi: save tv macs failed: %s", e)
 
     async def _push_update(self) -> None:
         if self._broadcast is None:
