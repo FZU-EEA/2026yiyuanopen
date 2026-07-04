@@ -140,6 +140,18 @@ data class LampInfo(
     val mqtt: Boolean = false,
 )
 
+/** 米家设备(MIoT 云 + 小米电视 6095 局域网,后端 /api/xiaomi + xiaomi_update)。 */
+data class XiaomiDevice(
+    val did: String,
+    val name: String = "",
+    val type: String = "",            // plug|tv|speaker|ac|router|phone|band|light|fan|other
+    val on: Boolean = false,
+    val value: Float = 0f,
+    val valueLabel: String = "",
+    val remote: Boolean = false,      // 支持遥控按键(电视/显示器)
+    val controllable: Boolean = false, // 可开关/控制(否则只读状态)
+)
+
 /** 毫米波雷达(E54-24LD12D)走廊人员目标:笛卡尔坐标(米),稳定 id 由后端就近匹配给出。 */
 data class MmwaveTarget(
     val id: Int,

@@ -50,6 +50,10 @@ data class UiState(
     val mmwaveTrails: Map<Int, List<MmwaveTarget>> = emptyMap(),  // 每 id 的轨迹拖尾
     // DSLamp 台灯(MQTT)
     val lamps: List<LampInfo> = emptyList(),
+    // 米家设备(MIoT 云 + 电视 6095)
+    val xiaomi: List<XiaomiDevice> = emptyList(),
+    // 连接方式:true=云端中转(114:8080,任意网络);false=局域网直连(板子 IP)
+    val cloudMode: Boolean = true,
 )
 
 private const val HIST = 60
@@ -85,13 +89,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("yiyuan_cfg", Context.MODE_PRIVATE)
 
     init {
-        // 读回上次保存的配置(IP/端口/令牌只填一次)
+        // 读回上次保存的配置(IP/端口/令牌/basic-auth 只填一次;默认云端中转)
         client.host = prefs.getString("host", client.host) ?: client.host
         client.port = prefs.getInt("port", client.port)
         client.token = prefs.getString("token", client.token) ?: client.token
+        client.basicUser = prefs.getString("buser", client.basicUser) ?: client.basicUser
+        client.basicPass = prefs.getString("bpass", client.basicPass) ?: client.basicPass
         lidarClient.host = prefs.getString("lhost", lidarClient.host) ?: lidarClient.host
         lidarClient.port = prefs.getInt("lport", lidarClient.port)
         monitorPort = prefs.getInt("mport", monitorPort)
+        _ui.update { it.copy(cloudMode = client.basicUser.isNotBlank()) }
         connect()
     }
 
@@ -99,6 +106,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         client.host = host.trim(); client.port = port; client.token = token.trim()
         prefs.edit().putString("host", client.host).putInt("port", client.port)
             .putString("token", client.token).apply()
+        connect()
+    }
+
+    /** 切换连接方式:云端中转(公网,带 basic-auth) vs 局域网直连(板子 IP,无鉴权)。 */
+    fun setCloudMode(cloud: Boolean) {
+        if (cloud) {
+            client.host = "114.66.31.212"; client.port = 8080
+            client.basicUser = "admin"; client.basicPass = "SmartHome2026"
+        } else {
+            client.host = "192.168.3.199"; client.port = 8765
+            client.basicUser = ""; client.basicPass = ""
+        }
+        prefs.edit().putString("host", client.host).putInt("port", client.port)
+            .putString("buser", client.basicUser).putString("bpass", client.basicPass).apply()
+        _ui.update { it.copy(cloudMode = cloud) }
         connect()
     }
 
@@ -136,7 +158,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(statusLine = "连接 ${client.host}:${client.port} …") }
                 try { client.connect().collect { ev ->
                     applyEvent(ev)
-                    if (ev is WsEvent.Connected) refreshLamps()   // 补拉在线台灯
+                    if (ev is WsEvent.Connected) { refreshLamps(); refreshXiaomi() }  // 补拉台灯/米家
                 } } catch (_: Throwable) {}
                 _ui.update { it.copy(connected = false, statusLine = "断开,5s 后重连…") }
                 delay(5000)
@@ -289,6 +311,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 mmwave = ev.targets,
                 mmwaveTrails = appendTrails(s.mmwaveTrails, ev.targets))
             is WsEvent.LampsUpdate -> s.copy(lamps = ev.lamps)
+            is WsEvent.XiaomiUpdate -> s.copy(xiaomi = ev.devices)
         }
     }
 
@@ -320,6 +343,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         mutateLamp(suffix) { it.copy(effect = effect, power = effect != "off") }
         if (_ui.value.demoMode) return
         viewModelScope.launch { report(client.lampSetEffect(suffix, effect)) }
+    }
+
+    // ---------------- 米家设备(MIoT 云 + 电视 6095,乐观更新) ----------------
+    fun refreshXiaomi() {
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { val d = client.fetchXiaomi(); _ui.update { it.copy(xiaomi = d) } }
+    }
+    fun xiaomiToggle(did: String) {
+        val on = !(_ui.value.xiaomi.firstOrNull { it.did == did }?.on ?: false)
+        _ui.update { s -> s.copy(xiaomi = s.xiaomi.map { if (it.did == did) it.copy(on = on) else it }) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.xiaomiSetPower(did, on)) }
+    }
+    /** 电视/显示器遥控按键(key_up/…/key_power/…);后端经 6095 下发。 */
+    fun xiaomiKey(did: String, key: String) {
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.xiaomiAction(did, key)) }
     }
 
     /** 把当前目标追加进各 id 的轨迹拖尾(限长);消失的 id 自动移除。 */
