@@ -35,12 +35,18 @@ POWER_SPEC: dict[str, tuple[int, int]] = {
     "cuco.plug.v3": (2, 1),          # 米家智能插座3 — 开关(已实测)
 }
 
-# Allowed remote-key actions for `remote=True` devices (TV etc.).
-REMOTE_KEYS = {
-    "key_up", "key_down", "key_left", "key_right",
-    "key_ok", "key_back", "key_power",
-    "key_vol_up", "key_vol_down", "key_menu", "key_home",
+# Remote-key -> Xiaomi TV 6095 LAN keycode (short lowercase names).
+KEY6095 = {
+    "key_up": "up", "key_down": "down", "key_left": "left", "key_right": "right",
+    "key_ok": "enter", "key_back": "back", "key_power": "power",
+    "key_vol_up": "volumeup", "key_vol_down": "volumedown",
+    "key_menu": "menu", "key_home": "home",
 }
+REMOTE_KEYS = set(KEY6095)
+
+# LAN subnet to scan for Xiaomi TV/monitor control port 6095.
+TV_SUBNET = os.environ.get("MI_TV_SUBNET", "192.168.3")
+TV_PORT = 6095
 
 
 def _kind_of(model: str) -> str:
@@ -94,6 +100,7 @@ class XiaomiDevice:
 class XiaomiDriver:
     def __init__(self) -> None:
         self._devices: dict[str, XiaomiDevice] = {}
+        self._tv_ips: dict[str, str] = {}   # did -> "ip:6095" for reachable TVs
         self._lock = asyncio.Lock()
         self._broadcast: Optional[Broadcast] = None
         self._session: Any = None
@@ -170,7 +177,7 @@ class XiaomiDriver:
                     controllable=bool(spec),
                 )
             self._devices = newmap
-        # Read live on/off for controllable devices.
+        # Read live on/off for MIoT-controllable devices (plug etc.).
         for did, dev in list(self._devices.items()):
             spec = POWER_SPEC.get(dev.model)
             if not spec:
@@ -181,7 +188,61 @@ class XiaomiDriver:
                     dev.on = bool(vals[0])
             except Exception as e:  # noqa: BLE001
                 log.debug("xiaomi read %s failed: %s", did, e)
+        # Discover TVs/monitors reachable on the LAN via the 6095 remote API,
+        # match them to cloud devices by name → makes them controllable +
+        # `on` reflects LAN reachability (6095 is only up while the TV is on).
+        await self._scan_tvs()
         await self._push_update()
+
+    async def _scan_tvs(self) -> None:
+        """Scan the LAN for Xiaomi TV/monitor 6095 control ports, match to
+        cloud TV devices by device name, cache their IPs and mark them on."""
+        tv_devs = [d for d in self._devices.values() if d.kind == "tv"]
+        if not tv_devs:
+            return
+        found: dict[str, str] = {}  # devicename -> ip:port
+
+        async def probe(ip: str) -> None:
+            try:
+                fut = asyncio.open_connection(ip, TV_PORT)
+                r, w = await asyncio.wait_for(fut, timeout=1.0)
+                w.close()
+            except Exception:  # noqa: BLE001
+                return
+            try:
+                async with self._session.get(
+                    f"http://{ip}:{TV_PORT}/request?action=isalive", timeout=3
+                ) as resp:
+                    j = json.loads(await resp.text())
+                name = (j.get("data") or {}).get("devicename")
+                if name:
+                    found[name] = f"{ip}:{TV_PORT}"
+            except Exception:  # noqa: BLE001
+                return
+
+        await asyncio.gather(*(probe(f"{TV_SUBNET}.{i}") for i in range(1, 255)))
+        tv_ips: dict[str, str] = {}
+        for dev in tv_devs:
+            addr = found.get(dev.name)
+            dev.on = addr is not None      # reachable via 6095 == powered on
+            dev.controllable = addr is not None
+            if addr:
+                tv_ips[dev.did] = addr
+        self._tv_ips = tv_ips
+
+    async def _tv_key(self, did: str, keycode: str) -> bool:
+        addr = self._tv_ips.get(did)
+        if not addr:
+            return False
+        try:
+            async with self._session.get(
+                f"http://{addr}/controller?action=keyevent&keycode={keycode}", timeout=3
+            ) as resp:
+                j = json.loads(await resp.text())
+            return j.get("msg") == "success"
+        except Exception as e:  # noqa: BLE001
+            log.warning("xiaomi tv key %s %s failed: %s", did, keycode, e)
+            return False
 
     # -- read surface ----------------------------------------------------
 
@@ -210,6 +271,23 @@ class XiaomiDriver:
         if prop != "power":
             log.info("xiaomi: prop %r not yet writable on real device %s", prop, did)
             return False
+        want = bool(value)
+        # TV / monitor: control over the 6095 LAN remote API.
+        if dev.kind == "tv":
+            if did in self._tv_ips:            # currently on / reachable
+                if want:
+                    return True                # already on — nothing to do
+                if await self._tv_key(did, "power"):   # power keyevent -> off
+                    async with self._lock:
+                        dev.on = False
+                    self._tv_ips.pop(did, None)
+                    await self._push_update()
+                    return True
+                return False
+            # not reachable (off): 6095 can't wake it (needs remote / WoL)
+            log.info("xiaomi: TV %s is off — can't power on over LAN (6095 down)", did)
+            return False
+        # MIoT-controllable devices (plug etc.).
         spec = POWER_SPEC.get(dev.model)
         if spec is None:
             log.info("xiaomi: %s (%s) has no known on/off spec — not controllable", did, dev.model)
@@ -218,12 +296,12 @@ class XiaomiDriver:
             return False
         siid, piid = spec
         try:
-            await self._svc.miot_set_props(did, [(siid, piid, bool(value))])
+            await self._svc.miot_set_props(did, [(siid, piid, want)])
         except Exception as e:  # noqa: BLE001
             log.warning("xiaomi set power %s failed: %s", did, e)
             return False
         async with self._lock:
-            dev.on = bool(value)
+            dev.on = want
         await self._push_update()
         return True
 
@@ -237,10 +315,19 @@ class XiaomiDriver:
         dev = self._devices.get(did)
         if dev is None or key not in REMOTE_KEYS:
             return False
-        # Remote-key forwarding (TV etc.) via MIoT is model-specific and
-        # not wired yet — logged so the surface stays stable.
-        log.info("xiaomi remote %s %s (not forwarded yet)", did, key)
-        return True
+        # TV / monitor: forward the remote key over the 6095 LAN API.
+        if did in self._tv_ips:
+            keycode = KEY6095.get(key)
+            if keycode and await self._tv_key(did, keycode):
+                if key == "key_power":            # power toggles it off
+                    async with self._lock:
+                        dev.on = False
+                    self._tv_ips.pop(did, None)
+                await self._push_update()
+                return True
+            return False
+        log.info("xiaomi remote %s %s — device not reachable on LAN", did, key)
+        return False
 
     # -- internals -------------------------------------------------------
 
