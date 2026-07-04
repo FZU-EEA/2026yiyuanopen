@@ -1,32 +1,69 @@
-"""Xiaomi (米家 / MIoT) driver.
+"""Xiaomi (米家 / MIoT) driver — REAL cloud control.
 
-Direct port of smart-home-slint/src/xiaomi.rs (173 lines) PLUS the
-in-memory mock from smart-home-slint/tools/fake-xiaomi-bridge.py.
+Logs in to Xiaomi cloud via `miservice` using a cached token
+(`MI_TOKEN_PATH`, default /opt/smart-home-backend/.mi_token.json) that
+holds a browser-extracted `passToken` (+ auto-fetched serviceToken).
+That bypasses Xiaomi's headless-login risk control / 2FA entirely.
 
-Phase 8 absorbs both:
-- The UI no longer talks to a separate bridge process on :8088.
-- The :8088 fake bridge can be retired; this module IS the bridge.
+It then lists the account's real devices and controls the ones whose
+on/off MIoT property is known (`POWER_SPEC`). Everything keeps the same
+surface the UI expects (`list_devices`, `get_prop`, `set_prop`,
+`action`) — the 米家 tab and REST endpoints are unchanged.
 
-A production MIoT client (cloud or LAN protocol) drops in behind the
-same surface (`list_devices`, `get_prop`, `set_prop`, `action`)
-without touching the REST API or the UI binary.
+If no token is present or login fails, the driver stays idle with an
+empty device list (it never invents fake devices).
 
-WS frame
---------
-`{"type": "xiaomi_update", "devices": [...]}` whenever a device's
-state mutates.
+WS frame: `{"type": "xiaomi_update", "devices": [...]}` on any change.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-from dataclasses import dataclass, field, asdict
+import os
+from dataclasses import dataclass
 from typing import Any, Optional
 
 from . import Broadcast
 
 log = logging.getLogger(__name__)
+
+# model -> (siid, piid) for the boolean on/off property.
+# Verified live against the account before shipping; extend as more
+# device models are confirmed controllable.
+POWER_SPEC: dict[str, tuple[int, int]] = {
+    "cuco.plug.v3": (2, 1),          # 米家智能插座3 — 开关(已实测)
+}
+
+# Allowed remote-key actions for `remote=True` devices (TV etc.).
+REMOTE_KEYS = {
+    "key_up", "key_down", "key_left", "key_right",
+    "key_ok", "key_back", "key_power",
+    "key_vol_up", "key_vol_down", "key_menu", "key_home",
+}
+
+
+def _kind_of(model: str) -> str:
+    m = model.lower()
+    if "plug" in m:
+        return "plug"
+    if "tv" in m or "display" in m or "monitor" in m:
+        return "tv"
+    if "speaker" in m:
+        return "speaker"
+    if "aircond" in m or "aircon" in m:
+        return "ac"
+    if "router" in m or "miwifi" in m:
+        return "router"
+    if "phone" in m:
+        return "phone"
+    if "bracelet" in m or "band" in m or "watch" in m:
+        return "band"
+    if "light" in m:
+        return "light"
+    if "fan" in m:
+        return "fan"
+    return "other"
 
 
 @dataclass
@@ -38,10 +75,10 @@ class XiaomiDevice:
     value: float = 0.0
     value_label: str = ""
     remote: bool = False
+    model: str = ""            # MIoT model (for control mapping)
+    controllable: bool = False  # has a known on/off spec
 
     def to_dict(self) -> dict:
-        # Keep the wire shape Rust expected: `type` not `kind`,
-        # `valueLabel` not `value_label`.
         return {
             "did": self.did,
             "name": self.name,
@@ -50,72 +87,101 @@ class XiaomiDevice:
             "value": self.value,
             "valueLabel": self.value_label,
             "remote": self.remote,
+            "controllable": self.controllable,
         }
 
 
-# Mock device table — the same set the old fake-xiaomi-bridge.py used,
-# so the UI's 米家 tab behaves identically without any bridge process.
-def _default_devices() -> dict[str, XiaomiDevice]:
-    return {
-        "lumi.light.001": XiaomiDevice(
-            did="lumi.light.001",
-            name="客厅吸顶灯",
-            kind="light",
-            on=True,
-            value=80.0,
-            value_label="亮度 80%",
-        ),
-        "zhimi.fan.002": XiaomiDevice(
-            did="zhimi.fan.002",
-            name="卧室风扇",
-            kind="fan",
-            on=False,
-            value=0.0,
-            value_label="",
-        ),
-        "xiaomi.tv.245": XiaomiDevice(
-            did="xiaomi.tv.245",
-            name="红米电视 (客厅)",
-            kind="tv",
-            on=True,
-            value=25.0,
-            value_label="音量 25%",
-            remote=True,
-        ),
-        "chuangmi.plug.003": XiaomiDevice(
-            did="chuangmi.plug.003",
-            name="智能插座",
-            kind="plug",
-            on=True,
-            value=0.0,
-            value_label="12 W",
-        ),
-    }
-
-
-# Allowed remote-key actions for `remote=True` devices.
-REMOTE_KEYS = {
-    "key_up", "key_down", "key_left", "key_right",
-    "key_ok", "key_back", "key_power",
-    "key_vol_up", "key_vol_down", "key_menu", "key_home",
-}
-
-
 class XiaomiDriver:
-    def __init__(self):
-        self._devices: dict[str, XiaomiDevice] = _default_devices()
+    def __init__(self) -> None:
+        self._devices: dict[str, XiaomiDevice] = {}
         self._lock = asyncio.Lock()
         self._broadcast: Optional[Broadcast] = None
+        self._session: Any = None
+        self._svc: Any = None
+        self._task: Optional[asyncio.Task] = None
+        self._user = os.environ.get("MI_USER", "")
+        self._pass = os.environ.get("MI_PASS", "")
+        self._region = os.environ.get("MI_REGION", "cn")
+        self._token_path = os.environ.get(
+            "MI_TOKEN_PATH", "/opt/smart-home-backend/.mi_token.json"
+        )
 
     # -- lifecycle -------------------------------------------------------
 
     async def start(self, broadcast: Broadcast) -> None:
         self._broadcast = broadcast
-        # No background task — driver is request-driven. A production
-        # MIoT cloud client would spawn a websocket/poll task here.
+        if not os.path.exists(self._token_path):
+            log.warning("xiaomi: no token at %s — driver idle (extract passToken to enable)", self._token_path)
+            return
+        self._task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
-        pass
+        if self._task:
+            self._task.cancel()
+        if self._session:
+            try:
+                await self._session.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    async def _run(self) -> None:
+        try:
+            import aiohttp
+            from miservice import MiAccount, MiIOService
+        except Exception as e:  # noqa: BLE001
+            log.warning("xiaomi: miservice/aiohttp unavailable: %s", e)
+            return
+        self._session = aiohttp.ClientSession()
+        acc = MiAccount(self._session, self._user or "x", self._pass or "x", self._token_path)
+        self._svc = MiIOService(acc, self._region)
+        first = True
+        while True:
+            try:
+                await self._refresh()
+                if first:
+                    log.info("xiaomi: %d real devices online", len(self._devices))
+                    first = False
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                log.warning("xiaomi refresh failed: %s", e)
+            await asyncio.sleep(30)
+
+    # -- cloud sync ------------------------------------------------------
+
+    async def _refresh(self) -> None:
+        devs = await self._svc.device_list()
+        async with self._lock:
+            newmap: dict[str, XiaomiDevice] = {}
+            for d in (devs or []):
+                did = str(d.get("did"))
+                model = str(d.get("model", ""))
+                spec = POWER_SPEC.get(model)
+                prev = self._devices.get(did)
+                newmap[did] = XiaomiDevice(
+                    did=did,
+                    name=str(d.get("name", "")) or did,
+                    kind=_kind_of(model),
+                    on=prev.on if prev else False,
+                    value=prev.value if prev else 0.0,
+                    value_label=prev.value_label if prev else "",
+                    remote=_kind_of(model) == "tv",
+                    model=model,
+                    controllable=bool(spec),
+                )
+            self._devices = newmap
+        # Read live on/off for controllable devices.
+        for did, dev in list(self._devices.items()):
+            spec = POWER_SPEC.get(dev.model)
+            if not spec:
+                continue
+            try:
+                vals = await self._svc.miot_get_props(did, [spec])
+                if vals and vals[0] is not None:
+                    dev.on = bool(vals[0])
+            except Exception as e:  # noqa: BLE001
+                log.debug("xiaomi read %s failed: %s", did, e)
+        await self._push_update()
 
     # -- read surface ----------------------------------------------------
 
@@ -126,38 +192,38 @@ class XiaomiDriver:
         dev = self._devices.get(did)
         if dev is None:
             return None
-        if prop == "power":
-            return dev.on
-        if prop == "value":
-            return dev.value
-        if prop == "valueLabel" or prop == "value_label":
-            return dev.value_label
-        if prop == "name":
-            return dev.name
-        if prop == "type":
-            return dev.kind
-        # Unknown prop — surface None so callers handle it.
-        return None
+        return {
+            "power": dev.on,
+            "value": dev.value,
+            "valueLabel": dev.value_label,
+            "value_label": dev.value_label,
+            "name": dev.name,
+            "type": dev.kind,
+        }.get(prop)
 
     # -- write surface ---------------------------------------------------
 
     async def set_prop(self, did: str, prop: str, value: Any) -> bool:
+        dev = self._devices.get(did)
+        if dev is None:
+            return False
+        if prop != "power":
+            log.info("xiaomi: prop %r not yet writable on real device %s", prop, did)
+            return False
+        spec = POWER_SPEC.get(dev.model)
+        if spec is None:
+            log.info("xiaomi: %s (%s) has no known on/off spec — not controllable", did, dev.model)
+            return False
+        if self._svc is None:
+            return False
+        siid, piid = spec
+        try:
+            await self._svc.miot_set_props(did, [(siid, piid, bool(value))])
+        except Exception as e:  # noqa: BLE001
+            log.warning("xiaomi set power %s failed: %s", did, e)
+            return False
         async with self._lock:
-            dev = self._devices.get(did)
-            if dev is None:
-                return False
-            if prop == "power":
-                dev.on = bool(value)
-            elif prop == "value":
-                try:
-                    dev.value = float(value) if value is not None else 0.0
-                except (TypeError, ValueError):
-                    dev.value = 0.0
-            elif prop == "valueLabel" or prop == "value_label":
-                dev.value_label = str(value or "")
-            else:
-                log.warning("xiaomi: unknown prop %r on %s", prop, did)
-                return False
+            dev.on = bool(value)
         await self._push_update()
         return True
 
@@ -168,13 +234,12 @@ class XiaomiDriver:
         return await self.set_prop(did, "value", value)
 
     async def action(self, did: str, key: str) -> bool:
-        if did not in self._devices:
+        dev = self._devices.get(did)
+        if dev is None or key not in REMOTE_KEYS:
             return False
-        if key not in REMOTE_KEYS:
-            log.warning("xiaomi: unknown remote key %r", key)
-            return False
-        log.info("xiaomi remote %s %s", did, key)
-        # Real bridge would forward this to the device. Mock logs only.
+        # Remote-key forwarding (TV etc.) via MIoT is model-specific and
+        # not wired yet — logged so the surface stays stable.
+        log.info("xiaomi remote %s %s (not forwarded yet)", did, key)
         return True
 
     # -- internals -------------------------------------------------------
@@ -182,10 +247,7 @@ class XiaomiDriver:
     async def _push_update(self) -> None:
         if self._broadcast is None:
             return
-        payload = {
-            "type": "xiaomi_update",
-            "devices": self.list_devices(),
-        }
+        payload = {"type": "xiaomi_update", "devices": self.list_devices()}
         try:
             await self._broadcast(json.dumps(payload))
         except Exception as e:  # noqa: BLE001

@@ -1,0 +1,5 @@
+
+# Xiaomi 令牌(含 passToken,严禁提交)
+.mi_token.json
+mi_token.json
+*.mi_token.json
