@@ -74,15 +74,15 @@ jobs:
             sleep 1
             adb shell input tap 240 1500 || true
             sleep 1
-            adb shell input tap 324 2080 || true
+            adb shell input tap 270 2080 || true
             sleep 1
-            adb shell input tap 108 2080 || true
+            adb shell input tap 90 2080 || true
             sleep 5
             adb pull /sdcard/anim.mp4 anim.mp4 || true
-            adb shell input tap 324 2080 || true
+            adb shell input tap 270 2080 || true
             sleep 3
             adb exec-out screencap -p > sensors.png
-            adb shell input tap 540 2080 || true
+            adb shell input tap 450 2080 || true
             sleep 3
             adb exec-out screencap -p > radar.png
             adb shell input swipe 300 720 760 720 400 || true
@@ -91,12 +91,15 @@ jobs:
             adb shell input swipe 540 900 540 480 400 || true
             sleep 1
             adb exec-out screencap -p > radar-tilt.png
-            adb shell input tap 756 2080 || true
+            adb shell input tap 630 2080 || true
             sleep 3
             adb exec-out screencap -p > monitor.png
-            adb shell input tap 972 2080 || true
+            adb shell input tap 810 2080 || true
             sleep 4
             adb exec-out screencap -p > mmwave.png
+            adb shell input tap 990 2080 || true
+            sleep 2
+            adb exec-out screencap -p > presence.png
             adb shell input tap 882 160 || true
             sleep 3
             adb exec-out screencap -p > provision-scan.png
@@ -105,7 +108,7 @@ jobs:
             adb exec-out screencap -p > provision-form.png
             adb shell input keyevent 4 || true
             sleep 1
-            adb shell input tap 108 2080 || true
+            adb shell input tap 90 2080 || true
             sleep 2
             adb shell input swipe 540 1950 540 480 450 || true
             sleep 1
@@ -113,27 +116,10 @@ jobs:
             adb shell input tap 540 510 || true
             sleep 2
             adb exec-out screencap -p > lamp-control.png
-            # ---- 雷达页崩溃复现:非 demo,LidarClient 拉公网 8095 真实点云 ----
-            adb logcat -c || true
-            adb shell am force-stop com.yiyuan.smarthome || true
-            adb shell am start -n com.yiyuan.smarthome/.MainActivity || true
-            sleep 6
-            adb shell input tap 540 2080 || true   # 雷达 tab (index 2)
-            sleep 9                                 # 等 LidarClient 从 8095 拉到真实帧
-            adb exec-out screencap -p > radar-real.png
-            adb shell input swipe 300 800 760 820 200 || true   # 拖动旋转
-            adb shell input swipe 700 700 300 900 200 || true
-            adb shell input swipe 400 900 800 700 150 || true
-            adb shell input swipe 540 600 540 1000 150 || true
-            sleep 2
-            adb exec-out screencap -p > radar-after-drag.png
-            adb logcat -d -b crash > radar-crash.txt 2>&1 || true
-            adb logcat -d -t 500 *:E > radar-logcat.txt 2>&1 || true
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots
           path: |
             *.png
             *.mp4
-            *.txt
           if-no-files-found: warn

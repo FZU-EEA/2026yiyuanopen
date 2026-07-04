@@ -1203,6 +1203,11 @@ fn init_bottom_nav(ui: &AppWindow) {
             name: SharedString::from("毫米波"),
             icon_char: glyph(icon_char("wifi_tethering")),
         },
+        BottomNavItem {
+            id: SharedString::from("presence"),
+            name: SharedString::from("在场"),
+            icon_char: glyph(icon_char("person")),
+        },
         // ---- 米家 (Xiaomi) — fixed entry, registered exactly once. ----
         BottomNavItem {
             id: SharedString::from("xiaomi"),
@@ -3166,6 +3171,35 @@ fn main() -> anyhow::Result<()> {
                             if let Some(ui) = ui_weak2.upgrade() {
                                 ui.set_mmwave_targets(ModelRc::new(VecModel::from(rows)));
                                 ui.set_mmwave_online(true);
+                            }
+                        });
+                        continue;
+                    }
+                    WsEvent::Presence(sensors) => {
+                        let rows: Vec<PresenceData> = sensors.iter().map(|s| {
+                            let label = match s.state {
+                                1 => "运动",
+                                2 => "静止",
+                                3 => "运动 + 静止",
+                                _ => "无人",
+                            };
+                            PresenceData {
+                                id: SharedString::from(s.id.as_str()),
+                                present: s.present,
+                                state_label: SharedString::from(label),
+                                mv_cm: s.mv_cm as i32,
+                                mv_e: s.mv_e as i32,
+                                st_cm: s.st_cm as i32,
+                                st_e: s.st_e as i32,
+                                mv_frac: (s.mv_cm as f32 / 450.0).clamp(0.0, 1.0),
+                                st_frac: (s.st_cm as f32 / 450.0).clamp(0.0, 1.0),
+                            }
+                        }).collect();
+                        let ui_weak2 = ui_weak.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak2.upgrade() {
+                                ui.set_presence_sensors(ModelRc::new(VecModel::from(rows)));
+                                ui.set_presence_online(true);
                             }
                         });
                         continue;

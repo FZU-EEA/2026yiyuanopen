@@ -20,7 +20,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::models::{
     BleLampState, BleScanEnvelope, BleStatus, BluetoothDevicesEnvelope,
-    BluetoothStatus, Ec200uReading, LampsEnvelope, MmwaveTarget, State,
+    BluetoothStatus, Ec200uReading, LampsEnvelope, MmwaveTarget, PresenceSensor, State,
     WifiNetworksEnvelope, WifiStatus, XiaomiDevicesEnvelope,
 };
 
@@ -51,6 +51,8 @@ pub enum WsEvent {
     AsrChanged,
     /// 毫米波雷达走廊人员目标(带稳定 id),payload 直接在 WS 帧里。
     Mmwave(Vec<MmwaveTarget>),
+    /// 人体存在传感器(12B)状态,payload 直接在 WS 帧里。
+    Presence(Vec<PresenceSensor>),
 }
 
 #[derive(Clone)]
@@ -554,6 +556,12 @@ fn classify_ws_text(t: &str) -> WsEvent {
             "bluetooth_status_update" => WsEvent::BluetoothChanged,
             "ec_metrics_update" => WsEvent::EcMetricsChanged,
             "asr_update" => WsEvent::AsrChanged,
+            "presence_update" => {
+                let sensors = v.get("sensors")
+                    .and_then(|t| serde_json::from_value(t.clone()).ok())
+                    .unwrap_or_default();
+                WsEvent::Presence(sensors)
+            }
             "mmwave_update" => {
                 let targets = v.get("targets")
                     .and_then(|t| serde_json::from_value(t.clone()).ok())

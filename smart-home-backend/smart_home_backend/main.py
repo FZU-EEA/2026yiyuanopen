@@ -75,6 +75,7 @@ from .drivers import ec200u_sensor as ec_mod
 from .drivers import real_weather as weather_mod
 from .drivers import dslamp_ble as dslamp_ble_mod
 from .drivers import radar_mmwave as radar_mod
+from .drivers import presence_12b as presence_mod
 from .drivers.bluetooth import BluetoothError
 from .drivers.wifi import WifiError
 from .drivers.dslamp_ble import DslampBleError
@@ -105,6 +106,7 @@ ec200u = ec_mod.driver_from_env()
 real_weather = weather_mod.driver_from_env()
 dslamp_ble = dslamp_ble_mod.driver_from_env()
 radar = radar_mod.driver_from_env()
+presence = presence_mod.driver_from_env()
 
 
 @asynccontextmanager
@@ -124,11 +126,13 @@ async def lifespan(app: FastAPI):
     await dslamp_ble.start(broadcast)
     await ec200u.start(broadcast)
     await radar.start(broadcast)
+    await presence.start(broadcast)
     await real_weather.start(store)
     try:
         yield
     finally:
         await real_weather.stop()
+        await presence.stop()
         await radar.stop()
         await ec200u.stop()
         await dslamp_ble.stop()
@@ -624,6 +628,15 @@ async def sensor_ec200u():
 # 毫米波雷达(E54-24LD12D 走廊人员定位) — 订阅云端 broker 的 radar/+/frame,
 # 前端经 WS(mmwave_update)实时渲染;此 REST 给一个当前快照。
 # ---------------------------------------------------------------------------
+
+@app.get("/api/presence")
+async def presence_sensors():
+    return {
+        "broker": presence.broker,
+        "status": presence.status,
+        "sensors": presence.latest_sensors(),
+    }
+
 
 @app.get("/api/radar/mmwave")
 async def radar_mmwave():

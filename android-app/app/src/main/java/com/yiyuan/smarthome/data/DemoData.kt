@@ -67,7 +67,8 @@ object DemoData {
             ),
             lidar = lidarFrame(0.0),
             lamps = lamps(),
-            xiaomi = xiaomiDevices(),
+            presenceOnline = true,
+            presence = presenceSensors(0.0),
             powerHistory = List(40) { 600.0 + 400 * kotlin.math.sin(it / 5.0) + (it % 7) * 30 },
             heartHistory = List(40) { 72.0 + 6 * kotlin.math.sin(it / 4.0) },
         )
@@ -127,14 +128,13 @@ object DemoData {
             color = listOf(135, 206, 235), brightness = 0.5f, effect = "static", wifi = true, mqtt = true),
     )
 
-    /** 演示用米家真实设备(插座可控 + 电视可遥控 + 若干只读)。 */
-    fun xiaomiDevices(): List<XiaomiDevice> = listOf(
-        XiaomiDevice("781037707", "米家智能插座3", "plug", on = true, controllable = true),
-        XiaomiDevice("903459707", "REDMI G Pro 27U", "tv", on = true, remote = true, controllable = true),
-        XiaomiDevice("803471708", "小米电视S55 Mini LED", "tv", on = false, remote = true, controllable = true),
-        XiaomiDevice("543514677", "小米小爱音箱 Play", "speaker", on = true),
-        XiaomiDevice("ir.1882", "空调", "ac", on = false),
-        XiaomiDevice("miwifi.1", "老周的路由器", "router", on = true),
+    /** 演示用假人体存在传感器:距离随 t 缓慢摆动。 */
+    fun presenceSensors(t: Double): List<PresenceInfo> = listOf(
+        PresenceInfo(
+            id = "75B340", present = true, state = 3,
+            mvCm = (250 + 120 * sin(t * 0.5)).toInt(), mvE = 100,
+            stCm = (150 + 40 * sin(t * 0.3)).toInt(), stE = (80 + 20 * sin(t * 0.7)).toInt(),
+        ),
     )
 
     /** 演示用假 BLE 扫描结果(两盏 DSLamp)。 */

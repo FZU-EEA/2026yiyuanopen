@@ -140,18 +140,6 @@ data class LampInfo(
     val mqtt: Boolean = false,
 )
 
-/** 米家设备(MIoT 云 + 小米电视 6095 局域网,后端 /api/xiaomi + xiaomi_update)。 */
-data class XiaomiDevice(
-    val did: String,
-    val name: String = "",
-    val type: String = "",            // plug|tv|speaker|ac|router|phone|band|light|fan|other
-    val on: Boolean = false,
-    val value: Float = 0f,
-    val valueLabel: String = "",
-    val remote: Boolean = false,      // 支持遥控按键(电视/显示器)
-    val controllable: Boolean = false, // 可开关/控制(否则只读状态)
-)
-
 /** 毫米波雷达(E54-24LD12D)走廊人员目标:笛卡尔坐标(米),稳定 id 由后端就近匹配给出。 */
 data class MmwaveTarget(
     val id: Int,
@@ -159,6 +147,17 @@ data class MmwaveTarget(
     val y: Float,           // 离墙(朝走廊内为正)米
     val v: Float,           // 速度 m/s(靠近为负)
     val inside: Boolean = true,  // 是否在手册有效探测范围内
+)
+
+/** 人体存在传感器(E54-24LD12B,后端 presence_update / GET /api/presence 的 sensors 项)。 */
+data class PresenceInfo(
+    val id: String,
+    val present: Boolean = false,
+    val state: Int = 0,      // 0=无人 1=运动 2=静止 3=运动+静止
+    val mvCm: Int = 0,       // 运动目标距离 cm(0.2~4.5m)
+    val mvE: Int = 0,        // 运动能量 0~100
+    val stCm: Int = 0,       // 静止目标距离 cm
+    val stE: Int = 0,        // 静止能量 0~100
 )
 
 /** LiDAR 检测框(云端 /frame.json 的 obj 项):类别 + BEV 坐标(米)。 */
