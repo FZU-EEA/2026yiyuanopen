@@ -50,6 +50,9 @@ data class UiState(
     val mmwaveTrails: Map<Int, List<MmwaveTarget>> = emptyMap(),  // 每 id 的轨迹拖尾
     val presenceOnline: Boolean = false,
     val presence: List<PresenceInfo> = emptyList(),
+    // EC200U 云控制(TTS / 报警 / 配置)
+    val ecConfig: EcConfig? = null,
+    val ecAlert: EcAlertConfig? = null,
     // DSLamp 台灯(MQTT)
     val lamps: List<LampInfo> = emptyList(),
 )
@@ -60,6 +63,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val client = SmartHomeClient()
     val lidarClient = LidarClient()
+    val ecCloud = EcCloudClient()
     private val monitorClient = MjpegClient()
     @Volatile var monitorPort = 8093     // 板子 MJPEG 端口(8093人脸摄像头实时 / 8090物体检测)
 
@@ -93,6 +97,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         client.token = prefs.getString("token", client.token) ?: client.token
         lidarClient.host = prefs.getString("lhost", lidarClient.host) ?: lidarClient.host
         lidarClient.port = prefs.getInt("lport", lidarClient.port)
+        ecCloud.host = prefs.getString("echost", ecCloud.host) ?: ecCloud.host
+        ecCloud.port = prefs.getInt("ecport", ecCloud.port)
         monitorPort = prefs.getInt("mport", monitorPort)
         connect()
     }
@@ -141,6 +147,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 try { client.connect().collect { ev ->
                     applyEvent(ev)
                     if (ev is WsEvent.Connected) refreshLamps()   // 补拉在线台灯
+                    if (ev is WsEvent.Connected) refreshEcCloud()   // 补拉 EC 云配置
                 } } catch (_: Throwable) {}
                 _ui.update { it.copy(connected = false, statusLine = "断开,5s 后重连…") }
                 delay(5000)
@@ -162,6 +169,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("lhost", lidarClient.host).putInt("lport", lidarClient.port).apply()
         lidarJob?.cancel(); lidarJob = null
         if (!_ui.value.demoMode) startLidar()
+    }
+
+    // ---------------- EC200U 云控制(TTS / 报警 / 配置,直连云 5000) ----------------
+    fun refreshEcCloud() {
+        if (_ui.value.demoMode) return
+        viewModelScope.launch {
+            val cfg = ecCloud.fetchConfig()
+            val alert = ecCloud.fetchAlert()
+            _ui.update { it.copy(ecConfig = cfg ?: it.ecConfig, ecAlert = alert ?: it.ecAlert) }
+        }
+    }
+
+    fun ecTts(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        viewModelScope.launch {
+            val code = ecCloud.tts(t)
+            _events.tryEmit(if (code in 200..299) "已下发语音播报" else "语音下发失败(设备离线?)")
+        }
+    }
+
+    fun ecSetPhone(number: String) {
+        _ui.update { it.copy(ecConfig = (it.ecConfig ?: EcConfig()).copy(phoneNumber = number.trim())) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(ecCloud.setPhone(number.trim())) }
+    }
+
+    fun ecSetEmergency(number: String) {
+        _ui.update { it.copy(ecConfig = (it.ecConfig ?: EcConfig()).copy(emergencyPhone = number.trim())) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(ecCloud.setEmergency(number.trim())) }
+    }
+
+    fun ecSetThreshold(value: Double) {
+        _ui.update { s ->
+            s.copy(ecConfig = (s.ecConfig ?: EcConfig()).copy(threshold = value),
+                   ecAlert = (s.ecAlert ?: EcAlertConfig()).copy(threshold = value))
+        }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(ecCloud.setAlertThreshold(value)) }
+    }
+
+    fun ecSetAlertEnabled(on: Boolean) {
+        _ui.update { it.copy(ecAlert = (it.ecAlert ?: EcAlertConfig()).copy(enabled = on)) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(ecCloud.setAlertEnabled(on)) }
+    }
+
+    fun ecCall(number: String) {
+        val n = number.trim()
+        if (n.isEmpty()) return
+        viewModelScope.launch {
+            val code = ecCloud.call(n)
+            _events.tryEmit(if (code in 200..299) "已发起呼叫 $n" else "呼叫失败(设备离线?)")
+        }
+    }
+
+    fun setEcServer(host: String, port: Int) {
+        ecCloud.host = host.trim(); ecCloud.port = port
+        prefs.edit().putString("echost", ecCloud.host).putInt("ecport", ecCloud.port).apply()
+        refreshEcCloud()
     }
 
     // ---------------- 监控(板子 MJPEG 视频流) ----------------

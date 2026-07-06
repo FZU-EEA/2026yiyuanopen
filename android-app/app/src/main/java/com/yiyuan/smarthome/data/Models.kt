@@ -149,6 +149,20 @@ data class MmwaveTarget(
     val inside: Boolean = true,  // 是否在手册有效探测范围内
 )
 
+/** EC200U 设备配置(云 5000 /device/config):常用电话 / 紧急电话 / 碰撞阈值。 */
+data class EcConfig(
+    val phoneNumber: String = "",
+    val emergencyPhone: String = "",
+    val threshold: Double = 25.0,
+)
+
+/** EC200U 碰撞报警配置(云 5000 /alert/config):开关 / 阈值 / 报警号码。 */
+data class EcAlertConfig(
+    val enabled: Boolean = false,
+    val threshold: Double = 25.0,
+    val number: String = "",
+)
+
 /** 人体存在传感器(E54-24LD12B,后端 presence_update / GET /api/presence 的 sensors 项)。 */
 data class PresenceInfo(
     val id: String,

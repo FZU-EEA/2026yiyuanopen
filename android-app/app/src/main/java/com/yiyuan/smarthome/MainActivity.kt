@@ -165,7 +165,7 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
                     Crossfade(targetState = tab, animationSpec = tween(220), label = "tab") { t ->
                         when (t) {
                             0 -> DevicesScreen(ui, vm)
-                            1 -> SensorScreen(ui)
+                            1 -> SensorScreen(ui, vm)
                             2 -> RadarScreen(ui)
                             3 -> MonitorScreen(ui, vm)
                             4 -> MmwaveScreen(ui)
@@ -207,6 +207,8 @@ private fun ServerSettingsDialog(vm: AppViewModel, demoMode: Boolean, onDismiss:
     var token by remember { mutableStateOf(vm.client.token) }
     var lidarHost by remember { mutableStateOf(vm.lidarClient.host) }
     var lidarPort by remember { mutableStateOf(vm.lidarClient.port.toString()) }
+    var ecHost by remember { mutableStateOf(vm.ecCloud.host) }
+    var ecPort by remember { mutableStateOf(vm.ecCloud.port.toString()) }
     var monPort by remember { mutableStateOf(vm.monitorPort.toString()) }
     val numKb = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number)
     AlertDialog(
@@ -234,12 +236,16 @@ private fun ServerSettingsDialog(vm: AppViewModel, demoMode: Boolean, onDismiss:
                 OutlinedTextField(lidarHost, { lidarHost = it }, label = { Text("LiDAR 云 IP") }, singleLine = true)
                 OutlinedTextField(lidarPort, { lidarPort = it }, label = { Text("LiDAR 端口(默认 8095)") },
                     keyboardOptions = numKb, singleLine = true)
+                OutlinedTextField(ecHost, { ecHost = it }, label = { Text("EC200U 云 IP") }, singleLine = true)
+                OutlinedTextField(ecPort, { ecPort = it }, label = { Text("EC200U 云端口(默认 5000)") },
+                    keyboardOptions = numKb, singleLine = true)
             }
         },
         confirmButton = {
             TextButton(onClick = {
                 vm.setServer(host, port.toIntOrNull() ?: 8765, token)
                 vm.setLidarServer(lidarHost, lidarPort.toIntOrNull() ?: 8095)
+                vm.setEcServer(ecHost, ecPort.toIntOrNull() ?: 5000)
                 vm.changeMonitorPort(monPort.toIntOrNull() ?: 8093)
                 onDismiss()
             }) { Text("保存") }

@@ -54,6 +54,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.text.input.KeyboardType
 import com.yiyuan.smarthome.AppViewModel
 import com.yiyuan.smarthome.UiState
 import com.yiyuan.smarthome.data.DeviceState
@@ -445,9 +451,11 @@ private fun PowerHero(ui: UiState) {
 /* ═══════════════════ 传感器 EC200U ═══════════════════ */
 
 @Composable
-fun SensorScreen(ui: UiState) {
+fun SensorScreen(ui: UiState, vm: AppViewModel) {
     val m = ui.ec200u
     if (m == null && !ui.connected) { Loading(ui.statusLine); return }
+    var showMap by remember { mutableStateOf(false) }
+    if (showMap) MapDialog(vm.ecCloud.mapUrl()) { showMap = false }
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -458,6 +466,9 @@ fun SensorScreen(ui: UiState) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row { StatusChip(ui.ec200uHasData, "EC200U · 在线", "EC200U · 暂无数据") }
         }
+        item(span = { GridItemSpan(maxLineSpan) }) { MapEntryCard(m?.lat, m?.lon, m?.fix) { showMap = true } }
+        item(span = { GridItemSpan(maxLineSpan) }) { TtsCard(vm) }
+        item(span = { GridItemSpan(maxLineSpan) }) { AlarmCard(ui, vm) }
         if (ui.asr.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
             GlassSurface(shape = Tile) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -509,7 +520,7 @@ fun SensorScreen(ui: UiState) {
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                GpsCard(m.lat, m.lon, m.alt, m.sats, m.fix, m.spd, m.utc)
+                GpsCard(m.lat, m.lon, m.alt, m.sats, m.fix, m.spd, m.utc) { showMap = true }
             }
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("环境数据") }
             item { MetricTile(Icons.Default.Thermostat, Tok.Orange, "温度", m.temp?.f1(), "°C") }
@@ -522,8 +533,8 @@ fun SensorScreen(ui: UiState) {
 
 @Composable
 private fun GpsCard(lat: Double?, lon: Double?, alt: Double?, sats: Int?, fix: String?,
-                    spd: Double?, utc: String?) {
-    GlassSurface(shape = Tile) {
+                    spd: Double?, utc: String?, onMap: () -> Unit) {
+    GlassSurface(shape = Tile, onClick = onMap) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(32.dp).background(Tok.BlueTint, RoundedCornerShape(10.dp)),
@@ -561,6 +572,152 @@ private fun GpsField(label: String, value: String?, modifier: Modifier = Modifie
         Spacer(Modifier.height(2.dp))
         Text(value ?: "—", fontSize = 15.sp, fontWeight = FontWeight.Medium,
             color = Tok.Text1, style = Tnum)
+    }
+}
+
+/* ── EC200U 地图入口 + 全屏地图(嵌云端 /map:高德中文瓦片 + 实时位置 + 轨迹) ── */
+@Composable
+private fun MapEntryCard(lat: Double?, lon: Double?, fix: String?, onOpen: () -> Unit) {
+    val located = lat != null && lon != null && (fix == "3D" || fix == "2D")
+    GlassSurface(shape = Tile, onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).background(Tok.Blue, RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Map, null, Modifier.size(24.dp), tint = Color.White)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("位置地图", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                Text(
+                    if (located) "实时位置 %.5f, %.5f · 点击查看轨迹".format(lat, lon)
+                    else "点击打开地图 · 查看历史轨迹",
+                    fontSize = 12.sp, color = Tok.Text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Default.ChevronRight, null, Modifier.size(22.dp), tint = Tok.Text3)
+        }
+    }
+}
+
+@Composable
+private fun MapDialog(url: String, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = Color.Black) {
+            Box(Modifier.fillMaxSize()) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            webViewClient = WebViewClient()
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.loadWithOverviewMode = true
+                            settings.useWideViewPort = true
+                            loadUrl(url)
+                        }
+                    },
+                    onRelease = { it.destroy() })
+                FilledIconButton(onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .statusBarsPadding().padding(12.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.55f))) {
+                    Icon(Icons.Default.Close, "关闭", tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+/* ── EC200U 语音播报(TTS 下发到设备喇叭) ── */
+@Composable
+private fun TtsCard(vm: AppViewModel) {
+    var text by remember { mutableStateOf("") }
+    GlassSurface(shape = Tile, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(32.dp).background(Color(0xFFEDE7FF), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.VolumeUp, null, Modifier.size(17.dp), tint = Color(0xFF7E57C2))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text("语音播报", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Tok.Text1)
+                Spacer(Modifier.weight(1f))
+                Text("下发到设备喇叭", fontSize = 11.sp, color = Tok.Text3)
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = text, onValueChange = { if (it.length <= 200) text = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("输入要播报的文字…") },
+                    singleLine = true, shape = RoundedCornerShape(14.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                FilledIconButton(
+                    onClick = { vm.ecTts(text); text = "" },
+                    enabled = text.isNotBlank(),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF7E57C2))) {
+                    Icon(Icons.Default.Send, "发送", tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+/* ── EC200U 碰撞报警设置(开关 + 阈值 + 紧急电话) ── */
+@Composable
+private fun AlarmCard(ui: UiState, vm: AppViewModel) {
+    val alert = ui.ecAlert
+    val cfg = ui.ecConfig
+    GlassSurface(shape = Tile, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(32.dp).background(Color(0xFFFFEBE6), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Warning, null, Modifier.size(17.dp), tint = Tok.Red)
+                }
+                Spacer(Modifier.width(10.dp))
+                Text("碰撞报警", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Tok.Text1)
+                Spacer(Modifier.weight(1f))
+                Switch(checked = alert?.enabled ?: false,
+                    onCheckedChange = { vm.ecSetAlertEnabled(it) })
+            }
+            Spacer(Modifier.height(6.dp))
+            val thr = alert?.threshold ?: cfg?.threshold ?: 25.0
+            var thrLocal by remember(thr) { mutableStateOf(thr.toFloat()) }
+            Text("触发阈值 ${"%.1f".format(thrLocal)} g", fontSize = 13.sp, color = Tok.Text2, style = Tnum)
+            Slider(value = thrLocal.coerceIn(5f, 60f), onValueChange = { thrLocal = it },
+                onValueChangeFinished = { vm.ecSetThreshold(thrLocal.toDouble()) },
+                valueRange = 5f..60f)
+            Spacer(Modifier.height(8.dp))
+            PhoneRow("紧急电话", cfg?.emergencyPhone ?: alert?.number ?: "",
+                onSave = { vm.ecSetEmergency(it) }, onCall = { vm.ecCall(it) })
+            Spacer(Modifier.height(10.dp))
+            PhoneRow("常用电话", cfg?.phoneNumber ?: "",
+                onSave = { vm.ecSetPhone(it) }, onCall = { vm.ecCall(it) })
+        }
+    }
+}
+
+@Composable
+private fun PhoneRow(label: String, value: String, onSave: (String) -> Unit, onCall: (String) -> Unit) {
+    var num by remember(value) { mutableStateOf(value) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = num, onValueChange = { num = it.filter { c -> c.isDigit() || c == '+' } },
+            modifier = Modifier.weight(1f),
+            label = { Text(label, fontSize = 12.sp) },
+            singleLine = true, shape = RoundedCornerShape(14.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+        )
+        Spacer(Modifier.width(8.dp))
+        TextButton(onClick = { onSave(num) }, enabled = num != value) { Text("保存") }
+        FilledIconButton(onClick = { onCall(num) }, enabled = num.isNotBlank(),
+            modifier = Modifier.size(40.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Tok.Green)) {
+            Icon(Icons.Default.Call, "拨打", Modifier.size(18.dp), tint = Color.White)
+        }
     }
 }
 

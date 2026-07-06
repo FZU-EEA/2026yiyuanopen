@@ -69,6 +69,8 @@ object DemoData {
             lamps = lamps(),
             presenceOnline = true,
             presence = presenceSensors(0.0),
+            ecConfig = EcConfig(phoneNumber = "13800138000", emergencyPhone = "120", threshold = 25.0),
+            ecAlert = EcAlertConfig(enabled = true, threshold = 25.0, number = "120"),
             powerHistory = List(40) { 600.0 + 400 * kotlin.math.sin(it / 5.0) + (it % 7) * 30 },
             heartHistory = List(40) { 72.0 + 6 * kotlin.math.sin(it / 4.0) },
         )
