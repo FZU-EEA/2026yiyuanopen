@@ -53,6 +53,8 @@ export const api = {
 
   // ---- DSLamp / MQTT lights ----  (all POST; rgb is [r,g,b] 0-255, brightness 0..1)
   listLamps:       ()                 => req('GET',  '/lamps'),
+  getMmwave:       ()                 => req('GET',  '/radar/mmwave'),
+  getPresence:     ()                 => req('GET',  '/presence'),
   lampPower:       (sfx, on)          => req('POST', `/lamps/${encodeURIComponent(sfx)}/power`, { on }),
   lampBrightness:  (sfx, value)       => req('POST', `/lamps/${encodeURIComponent(sfx)}/brightness`, { value }),
   lampColor:       (sfx, rgb)         => req('POST', `/lamps/${encodeURIComponent(sfx)}/color`, { rgb }),

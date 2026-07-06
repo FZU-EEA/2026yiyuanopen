@@ -76,6 +76,8 @@ class Store extends Emitter {
     this.btDevices = [];     // scan results
     this.btPairedDevices = [];
     this.ec = { has_data: false, latest: {}, asr: '' };
+    this.mmwave = { online: false, targets: [] };
+    this.presence = { online: false, sensors: [] };
   }
 
   // ---------- lookups ----------
@@ -108,6 +110,7 @@ class Store extends Emitter {
       // refresh the phase-8 slices that aren't in the snapshot.
       this.refreshLamps(); this.refreshXiaomi();
       this.refreshWifi();  this.refreshBluetooth(); this.refreshEc();
+      this.refreshMmwave(); this.refreshPresence();
     };
     ws.onmessage = (e) => { this._onFrame(e.data); };
     ws.onclose = () => { this._setConn('closed'); this._scheduleReconnect(); };
@@ -163,6 +166,12 @@ class Store extends Emitter {
       case 'xiaomi_update':         this.refreshXiaomi(); break;
       case 'wifi_status_update':    this.refreshWifi(); break;
       case 'bluetooth_status_update': this.refreshBluetooth(); break;
+      case 'mmwave_update':
+        this.mmwave = { online: f.status === 'online', targets: f.targets || [] };
+        this.emit('mmwave'); break;
+      case 'presence_update':
+        this.presence = { online: f.status === 'online', sensors: f.sensors || [] };
+        this.emit('presence'); break;
       case 'ec_metrics_update':     this.refreshEc(); break;
       case 'asr_update':
         if (typeof f.text === 'string') { this.ec = { ...this.ec, asr: f.text }; this.emit('ec'); }
@@ -266,6 +275,8 @@ class Store extends Emitter {
 
   // ---------- REST refreshers for phase-8 slices ----------
   async refreshLamps()   { try { this.lamps = await api.listLamps(); this.emit('lamps'); } catch (e) { /* offline */ } }
+  async refreshMmwave()  { try { const r = await api.getMmwave(); this.mmwave = { online: r.status === 'online', targets: r.targets || [] }; this.emit('mmwave'); } catch (e) {} }
+  async refreshPresence(){ try { const r = await api.getPresence(); this.presence = { online: r.status === 'online', sensors: r.sensors || [] }; this.emit('presence'); } catch (e) {} }
   async refreshXiaomi()  { try { this.xiaomi = await api.listXiaomi(); this.emit('xiaomi'); } catch (e) {} }
   async refreshWifi()    { try { this.wifi = await api.wifiStatus(); this.emit('wifi'); } catch (e) {} }
   async refreshBluetooth(){ try { this.bt = await api.btStatus(); this.emit('bluetooth'); } catch (e) {} }

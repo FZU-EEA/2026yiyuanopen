@@ -18,6 +18,8 @@ const TABS = [
   { id: 'media',    label: '音乐',   icon: 'music' },
   { id: 'voice',    label: '语音',   icon: 'mic' },
   { id: 'security', label: '安防',   icon: 'shield' },
+  { id: 'sense',    label: '感知',   icon: 'activity' },
+  { id: 'lidar',    label: '点云',   icon: 'grid' },
   { id: 'network',  label: '网络',   icon: 'wifi' },
   { id: 'camera',   label: '摄像头', icon: 'camera' },
   { id: 'more',     label: '更多',   icon: 'settings' },
