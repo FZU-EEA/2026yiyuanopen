@@ -65,6 +65,9 @@ import com.yiyuan.smarthome.data.DeviceState
 import com.yiyuan.smarthome.data.LampInfo
 import com.yiyuan.smarthome.data.XiaomiDevice
 import kotlin.math.cos
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -1340,6 +1343,42 @@ private fun PresenceBar(label: String, cm: Int, energy: Int, color: Color) {
     }
 }
 
+/* 光斑灯条:毫米波目标 → 虚拟 WS2812 灯条上的高斯光斑(移植 humanthere_2812 渲染)。
+   y=左右偏→灯条位置;|x|=深度→近窄亮暖(红)、远宽暗冷(蓝);多目标亮度叠加。 */
+@Composable
+private fun MmwaveLightStrip(targets: List<MmwaveTarget>) {
+    GlassSurface(shape = RoundedCornerShape(20.dp), level = GlassLevel.Dark, modifier = Modifier.fillMaxWidth()) {
+        Canvas(Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 14.dp, vertical = 12.dp)) {
+            val n = 120
+            val buf = Array(n) { floatArrayOf(0f, 0f, 0f) }
+            targets.forEach { t ->
+                val pos = (t.y / 4f).coerceIn(0f, 1f)                 // Y_SPAN=4
+                val close = 1f - (abs(t.x) / 5f).coerceIn(0f, 1f)     // PY_MAX=5
+                val c = pos * (n - 1)
+                val sigma = 2.5f + (20f - 2.5f) * (1f - close)        // 近窄远宽(灯)
+                val amp = 0.45f + (1f - 0.45f) * close
+                val hue = (((240f + (0f - 240f) * close) % 360f) + 360f) % 360f
+                val hc = Color.hsv(hue, 1f, 1f)
+                val cr = hc.red * 255f; val cg = hc.green * 255f; val cb = hc.blue * 255f
+                val inv = 1f / (2f * sigma * sigma)
+                val lo = max(0, (c - 3f * sigma).toInt()); val hi = min(n, (c + 3f * sigma).toInt() + 1)
+                for (i in lo until hi) {
+                    val d = i - c; val g = exp(-d * d * inv) * amp
+                    buf[i][0] += cr * g; buf[i][1] += cg * g; buf[i][2] += cb * g
+                }
+            }
+            val gap = 1.5.dp.toPx(); val cw = (size.width - (n - 1) * gap) / n
+            val ch = size.height * 0.72f; val cyc = size.height / 2f; val rad = CornerRadius(1.5.dp.toPx())
+            for (i in 0 until n) {
+                val r = min(255f, buf[i][0]); val g = min(255f, buf[i][1]); val b = min(255f, buf[i][2])
+                val color = if (r + g + b > 8f) Color(r / 255f, g / 255f, b / 255f) else Color(0xFF141C24)
+                drawRoundRect(color, topLeft = Offset(i * (cw + gap), cyc - ch / 2f),
+                    size = Size(cw, ch), cornerRadius = rad)
+            }
+        }
+    }
+}
+
 @Composable
 fun MmwaveScreen(ui: UiState) {
     val tm = rememberTextMeasurer()
@@ -1435,6 +1474,14 @@ fun MmwaveScreen(ui: UiState) {
                         color = Color(0x80FFFFFF), fontSize = 13.sp, modifier = Modifier.align(Alignment.Center))
             }
         }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("光斑灯条 · HUMANTHERE", fontSize = 12.sp, color = Tok.Text2)
+            Spacer(Modifier.weight(1f))
+            Text("近暖窄 · 远冷宽", fontSize = 10.sp, color = Tok.Text3)
+        }
+        Spacer(Modifier.height(8.dp))
+        MmwaveLightStrip(targets)
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("检测到的人", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
