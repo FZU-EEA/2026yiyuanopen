@@ -97,6 +97,13 @@ jobs:
             adb shell input tap 810 2080 || true
             sleep 4
             adb exec-out screencap -p > mmwave.png
+            adb shell input tap 905 373 || true
+            sleep 1
+            adb shell input tap 700 720 || true
+            sleep 1
+            adb exec-out screencap -p > mmwave-sim.png
+            adb shell input tap 905 373 || true
+            sleep 1
             adb shell input tap 990 2080 || true
             sleep 2
             adb exec-out screencap -p > presence.png
@@ -119,9 +126,6 @@ jobs:
             adb shell am start -S -n com.yiyuan.smarthome/.MainActivity --ez demo true --ez remote true || true
             sleep 4
             adb exec-out screencap -p > mmwave-remote.png
-            adb shell am start -S -n com.yiyuan.smarthome/.MainActivity --ez demo true --ez sim true || true
-            sleep 4
-            adb exec-out screencap -p > mmwave-sim.png
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots
