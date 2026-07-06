@@ -26,7 +26,7 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -63,6 +63,7 @@ import com.yiyuan.smarthome.AppViewModel
 import com.yiyuan.smarthome.UiState
 import com.yiyuan.smarthome.data.DeviceState
 import com.yiyuan.smarthome.data.LampInfo
+import com.yiyuan.smarthome.data.XiaomiDevice
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -77,6 +78,7 @@ private val Tnum = TextStyle(fontFeatureSettings = "tnum")   // 表格数字,实
 fun DevicesScreen(ui: UiState, vm: AppViewModel) {
     var sheetId by remember { mutableStateOf<String?>(null) }
     var lampSuffix by remember { mutableStateOf<String?>(null) }
+    var xiaomiDid by remember { mutableStateOf<String?>(null) }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
@@ -180,6 +182,15 @@ fun DevicesScreen(ui: UiState, vm: AppViewModel) {
             }
         }
 
+        if (ui.xiaomi.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                SectionTitle("米家")
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ui.xiaomi.forEach { dev -> XiaomiCard(dev, vm) { xiaomiDid = dev.did } }
+                }
+            }
+        }
+
         ui.rooms.forEach { room ->
             item(span = { GridItemSpan(maxLineSpan) }) {
                 val t = ui.telemetry[room.id]
@@ -206,6 +217,12 @@ fun DevicesScreen(ui: UiState, vm: AppViewModel) {
     if (lamp != null) {
         ModalBottomSheet(onDismissRequest = { lampSuffix = null }, containerColor = Tok.Card) {
             LampDetail(lamp, vm)
+        }
+    }
+    val mi = xiaomiDid?.let { id -> ui.xiaomi.find { it.did == id } }
+    if (mi != null) {
+        ModalBottomSheet(onDismissRequest = { xiaomiDid = null }, containerColor = Tok.Card) {
+            XiaomiDetail(mi, vm)
         }
     }
 }
@@ -292,6 +309,128 @@ private fun LampDetail(lamp: LampInfo, vm: AppViewModel) {
                         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
+        }
+    }
+}
+
+private fun xiaomiIcon(type: String): ImageVector = when (type) {
+    "plug" -> Icons.Default.Power
+    "tv" -> Icons.Default.Tv
+    "speaker" -> Icons.Default.Speaker
+    "ac" -> Icons.Default.AcUnit
+    "router" -> Icons.Default.Router
+    "phone" -> Icons.Default.Smartphone
+    "band" -> Icons.Default.Watch
+    "light" -> Icons.Default.Lightbulb
+    "fan" -> Icons.Default.Air
+    else -> Icons.Default.DeviceHub
+}
+
+private fun xiaomiTypeName(t: String) = when (t) {
+    "plug" -> "插座"; "tv" -> "电视/显示器"; "speaker" -> "音箱"; "ac" -> "空调"
+    "router" -> "路由器"; "phone" -> "手机"; "band" -> "手环"; "light" -> "灯"; "fan" -> "风扇"; else -> "设备"
+}
+
+/** 设备页里的一台米家设备卡:插座直接开关,电视点开遥控,其余只读状态。 */
+@Composable
+private fun XiaomiCard(dev: XiaomiDevice, vm: AppViewModel, onOpen: () -> Unit) {
+    val tint = if (dev.on) Tok.Blue else Tok.Text3
+    GlassSurface(onClick = if (dev.controllable) onOpen else null, shape = Tile,
+        modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).background(
+                if (dev.on) tint.copy(alpha = 0.16f) else Tok.IconOffBg, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(xiaomiIcon(dev.type), null, Modifier.size(22.dp), tint = tint)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(dev.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    color = Tok.Text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    buildString {
+                        append(xiaomiTypeName(dev.type))
+                        append(if (dev.controllable) (if (dev.on) " · 开" else " · 关") else " · 只读")
+                        if (dev.valueLabel.isNotBlank()) append(" · ${dev.valueLabel}")
+                    },
+                    fontSize = 12.sp, color = Tok.Text3)
+            }
+            when {
+                dev.type == "plug" && dev.controllable ->
+                    Switch(checked = dev.on, onCheckedChange = { vm.xiaomiToggle(dev.did) })
+                dev.type == "tv" && dev.controllable ->
+                    Icon(Icons.Default.SettingsRemote, null, Modifier.size(22.dp), tint = Tok.Text2)
+                else -> {}
+            }
+        }
+    }
+}
+
+/** 米家控制面板:电源开关(插座 MIoT / 电视 6095+WoL)+ 电视遥控键盘。 */
+@Composable
+private fun XiaomiDetail(dev: XiaomiDevice, vm: AppViewModel) {
+    Column(Modifier.padding(24.dp, 0.dp, 24.dp, 32.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).background(if (dev.on) Tok.BlueTint else Tok.IconOffBg, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(xiaomiIcon(dev.type), null, Modifier.size(24.dp), tint = if (dev.on) Tok.Blue else Tok.Text3)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(dev.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                Text(xiaomiTypeName(dev.type) + (if (dev.on) " · 开机" else " · 关机"),
+                    fontSize = 13.sp, color = if (dev.on) Tok.GreenText else Tok.Text3)
+            }
+            Switch(dev.on, { vm.xiaomiToggle(dev.did) })
+        }
+        if (dev.type == "tv" && dev.remote) {
+            Spacer(Modifier.height(20.dp))
+            Text("遥控", fontSize = 13.sp, color = Tok.Text2)
+            Spacer(Modifier.height(10.dp))
+            TvRemote(dev.did, vm)
+        }
+    }
+}
+
+/** 电视/显示器方向遥控键盘(经后端 6095 下发)。 */
+@Composable
+private fun TvRemote(did: String, vm: AppViewModel) {
+    @Composable
+    fun keyBox(icon: ImageVector, key: String, tint: Color = Tok.Text1, bg: Color = Color.White.copy(alpha = 0.55f)) {
+        Box(Modifier.size(56.dp)
+            .then(pressScale(CircleShape) { vm.xiaomiKey(did, key) })
+            .background(bg, CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(24.dp), tint = tint)
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 方向 + OK 十字
+        keyBox(Icons.Default.KeyboardArrowUp, "key_up")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            keyBox(Icons.Default.KeyboardArrowLeft, "key_left")
+            Box(Modifier.size(56.dp)
+                .then(pressScale(CircleShape) { vm.xiaomiKey(did, "key_ok") })
+                .background(Tok.BlueTint, CircleShape), contentAlignment = Alignment.Center) {
+                Text("OK", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A5FCC))
+            }
+            keyBox(Icons.Default.KeyboardArrowRight, "key_right")
+        }
+        keyBox(Icons.Default.KeyboardArrowDown, "key_down")
+        Spacer(Modifier.height(4.dp))
+        // 返回 / 主页 / 菜单
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            keyBox(Icons.AutoMirrored.Filled.ArrowBack, "key_back")
+            keyBox(Icons.Default.Home, "key_home")
+            keyBox(Icons.Default.Menu, "key_menu")
+        }
+        // 音量- / 电源 / 音量+
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            keyBox(Icons.AutoMirrored.Filled.VolumeDown, "key_vol_down")
+            keyBox(Icons.Default.PowerSettingsNew, "key_power",
+                tint = Color.White, bg = Color(0xFFE5484D))
+            keyBox(Icons.AutoMirrored.Filled.VolumeUp, "key_vol_up")
         }
     }
 }

@@ -210,6 +210,7 @@ private fun ServerSettingsDialog(vm: AppViewModel, demoMode: Boolean, onDismiss:
     var ecHost by remember { mutableStateOf(vm.ecCloud.host) }
     var ecPort by remember { mutableStateOf(vm.ecCloud.port.toString()) }
     var monPort by remember { mutableStateOf(vm.monitorPort.toString()) }
+    var cloud by remember { mutableStateOf(vm.client.basicUser.isNotBlank()) }
     val numKb = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -227,10 +228,23 @@ private fun ServerSettingsDialog(vm: AppViewModel, demoMode: Boolean, onDismiss:
                     Switch(demoMode, { vm.toggleDemo() })
                 }
                 HorizontalDivider(color = Tok.Divider)
-                OutlinedTextField(host, { host = it }, label = { Text("板子 IP") }, singleLine = true)
-                OutlinedTextField(port, { port = it }, label = { Text("端口(部署 8765)") },
-                    keyboardOptions = numKb, singleLine = true)
-                OutlinedTextField(token, { token = it }, label = { Text("Token(同局域网可留空)") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("云端中转", fontSize = 15.sp, color = Tok.Text1)
+                        Text(if (cloud) "经 114 云服务器,任意网络可用" else "关闭则局域网直连板子",
+                            fontSize = 12.sp, color = Tok.Text3)
+                    }
+                    Switch(cloud, {
+                        cloud = it; vm.setCloudMode(it)
+                        host = vm.client.host; port = vm.client.port.toString()
+                    })
+                }
+                if (!cloud) {
+                    OutlinedTextField(host, { host = it }, label = { Text("板子 IP") }, singleLine = true)
+                    OutlinedTextField(port, { port = it }, label = { Text("端口(部署 8765)") },
+                        keyboardOptions = numKb, singleLine = true)
+                    OutlinedTextField(token, { token = it }, label = { Text("Token(同局域网可留空)") }, singleLine = true)
+                }
                 OutlinedTextField(monPort, { monPort = it }, label = { Text("监控视频端口(8093人脸/8090物体)") },
                     keyboardOptions = numKb, singleLine = true)
                 OutlinedTextField(lidarHost, { lidarHost = it }, label = { Text("LiDAR 云 IP") }, singleLine = true)
@@ -243,7 +257,8 @@ private fun ServerSettingsDialog(vm: AppViewModel, demoMode: Boolean, onDismiss:
         },
         confirmButton = {
             TextButton(onClick = {
-                vm.setServer(host, port.toIntOrNull() ?: 8765, token)
+                // 云端中转由上面的开关即时应用;仅局域网直连时用手填的 IP/端口
+                if (!cloud) vm.setServer(host, port.toIntOrNull() ?: 8765, token)
                 vm.setLidarServer(lidarHost, lidarPort.toIntOrNull() ?: 8095)
                 vm.setEcServer(ecHost, ecPort.toIntOrNull() ?: 5000)
                 vm.changeMonitorPort(monPort.toIntOrNull() ?: 8093)
