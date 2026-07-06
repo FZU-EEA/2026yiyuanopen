@@ -63,6 +63,7 @@ import com.yiyuan.smarthome.AppViewModel
 import com.yiyuan.smarthome.UiState
 import com.yiyuan.smarthome.data.DeviceState
 import com.yiyuan.smarthome.data.LampInfo
+import com.yiyuan.smarthome.data.MmwaveTarget
 import com.yiyuan.smarthome.data.XiaomiDevice
 import kotlin.math.cos
 import kotlin.math.abs
