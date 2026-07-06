@@ -471,7 +471,15 @@ export class LightsView extends View {
 // =====================================================================
 // XIAOMI (米家)
 // =====================================================================
-const XIAOMI_KEYS = ['power','up','down','left','right','ok','back','home','menu','vol_up','vol_down'];
+// 键名必须带 key_ 前缀,和后端驱动 REMOTE_KEYS / App 一致(否则报 unknown action)
+const XIAOMI_KEYS = [
+  { k: 'key_power', label: '电源' }, { k: 'key_home', label: '主页' },
+  { k: 'key_back', label: '返回' }, { k: 'key_menu', label: '菜单' },
+  { k: 'key_up', label: '▲' }, { k: 'key_down', label: '▼' },
+  { k: 'key_left', label: '◀' }, { k: 'key_right', label: '▶' },
+  { k: 'key_ok', label: 'OK' },
+  { k: 'key_vol_up', label: '音量 +' }, { k: 'key_vol_down', label: '音量 -' },
+];
 export class XiaomiView extends View {
   mount(el) { this.attach(el);this.bindRender(['xiaomi']); store.refreshXiaomi(); this.render(); }
   render() {
@@ -498,7 +506,7 @@ export class XiaomiView extends View {
     }
     if (d.remote) {
       const row = h('div.btn-row', { style: { marginTop: '10px' } });
-      XIAOMI_KEYS.forEach(k => row.appendChild(h('button.btn.sm', { text: k, onclick: () => act(() => api.xiaomiAction(d.did, k), '不支持此按键') })));
+      XIAOMI_KEYS.forEach(it => row.appendChild(h('button.btn.sm', { text: it.label, onclick: () => act(() => api.xiaomiAction(d.did, it.k), '不支持此按键') })));
       card.appendChild(row);
     }
     return card;
