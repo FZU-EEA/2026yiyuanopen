@@ -44,6 +44,7 @@ import com.yiyuan.smarthome.ui.AmbientBackground
 import com.yiyuan.smarthome.ui.AppTheme
 import com.yiyuan.smarthome.ui.DevicesScreen
 import com.yiyuan.smarthome.ui.GlassSurface
+import com.yiyuan.smarthome.ui.HumanThereRemoteScreen
 import com.yiyuan.smarthome.ui.LocalHazeState
 import com.yiyuan.smarthome.ui.MmwaveScreen
 import com.yiyuan.smarthome.ui.PresenceScreen
@@ -59,8 +60,9 @@ import dev.chrisbanes.haze.hazeSource
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val startDemo = intent.getBooleanExtra("demo", false)  // CI 预览:--ez demo true
-        setContent { AppTheme { AppRoot(startDemo = startDemo) } }
+        val startDemo = intent.getBooleanExtra("demo", false)    // CI 预览:--ez demo true
+        val startRemote = intent.getBooleanExtra("remote", false) // CI 预览:--ez remote true 直开光斑遥控
+        setContent { AppTheme { AppRoot(startDemo = startDemo, startRemote = startRemote) } }
     }
 }
 
@@ -73,10 +75,11 @@ private data class TabSpec(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
+fun AppRoot(startDemo: Boolean = false, startRemote: Boolean = false, vm: AppViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { if (startDemo && !ui.demoMode) vm.toggleDemo() }
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember { mutableStateOf(if (startRemote) 4 else 0) }
+    var showRemote by remember { mutableStateOf(startRemote) }
     var showSettings by remember { mutableStateOf(false) }
     var showProvision by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -168,12 +171,15 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
                             1 -> SensorScreen(ui, vm)
                             2 -> RadarScreen(ui)
                             3 -> MonitorScreen(ui, vm)
-                            4 -> MmwaveScreen(ui)
+                            4 -> MmwaveScreen(ui) { showRemote = true }
                             5 -> PresenceScreen(ui)
                         }
                     }
                 }
             }
+
+            // 全屏光斑遥控(盖住底栏),从毫米波页入口或 --ez remote true 打开
+            if (showRemote) HumanThereRemoteScreen(demo = ui.demoMode) { showRemote = false }
         }
     }
 

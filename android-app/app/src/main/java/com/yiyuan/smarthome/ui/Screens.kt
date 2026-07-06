@@ -1381,7 +1381,7 @@ private fun MmwaveLightStrip(targets: List<MmwaveTarget>) {
 }
 
 @Composable
-fun MmwaveScreen(ui: UiState) {
+fun MmwaveScreen(ui: UiState, onOpenRemote: () -> Unit = {}) {
     val tm = rememberTextMeasurer()
     val targets = ui.mmwave
     val trails = ui.mmwaveTrails
@@ -1483,6 +1483,23 @@ fun MmwaveScreen(ui: UiState) {
         }
         Spacer(Modifier.height(8.dp))
         MmwaveLightStrip(targets)
+        Spacer(Modifier.height(10.dp))
+        GlassSurface(shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().then(pressScale(RoundedCornerShape(16.dp)) { onOpenRemote() })) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp).background(Tok.Blue.copy(alpha = 0.14f), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Bluetooth, null, Modifier.size(18.dp), tint = Tok.Blue)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("手动遥控光斑条", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                    Text("触屏拖动模拟人的位置 · 蓝牙直连实体灯条", fontSize = 11.sp, color = Tok.Text3)
+                }
+                Icon(Icons.Filled.KeyboardArrowRight, null, tint = Tok.Text3)
+            }
+        }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("检测到的人", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
