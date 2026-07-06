@@ -132,6 +132,40 @@ impl Api {
         Ok(())
     }
 
+    // ---- EC200U 云控制(经板子后端 /api/ec/* 代理到云 5000) ----
+    pub async fn ec_tts(&self, text: &str) -> anyhow::Result<()> {
+        let url = format!("{}/api/ec/tts", self.base);
+        self.http.post(&url).json(&serde_json::json!({ "text": text }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn ec_set_alert_enabled(&self, on: bool) -> anyhow::Result<()> {
+        let url = format!("{}/api/ec/alert", self.base);
+        self.http.post(&url).json(&serde_json::json!({ "enabled": on }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    pub async fn ec_set_threshold(&self, v: f64) -> anyhow::Result<()> {
+        let url = format!("{}/api/ec/alert", self.base);
+        self.http.post(&url).json(&serde_json::json!({ "threshold": v }))
+            .send().await?.error_for_status()?;
+        Ok(())
+    }
+
+    /// 拉当前报警配置(enabled/threshold/number)供采集页显示。
+    pub async fn fetch_ec_alert(&self) -> anyhow::Result<(bool, f64, String)> {
+        let url = format!("{}/api/ec/alert", self.base);
+        let v: serde_json::Value =
+            self.http.get(&url).send().await?.error_for_status()?.json().await?;
+        Ok((
+            v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(false),
+            v.get("threshold").and_then(|x| x.as_f64()).unwrap_or(25.0),
+            v.get("number").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        ))
+    }
+
     /// Music transport command: play / pause / toggle / next / prev.
     pub async fn music_cmd(&self, command: &str) -> anyhow::Result<()> {
         let url = format!("{}/api/music/command", self.base);

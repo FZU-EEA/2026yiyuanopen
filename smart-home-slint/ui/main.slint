@@ -157,6 +157,13 @@ export component AppWindow inherits Window {
     in property <[EcMetric]> ec-metrics: [];
     in property <bool> ec-has-data: false;
     in property <string> asr-text: "";
+    // EC200U 控制(碰撞报警 + 语音播报,采集页触屏用;Rust 端调板子后端 /api/ec/*)
+    in property <bool> ec-alarm-on: false;
+    in property <float> ec-threshold: 25.0;
+    in property <string> ec-emergency: "";
+    callback ec-toggle-alarm(bool);
+    callback ec-set-threshold(float);
+    callback ec-tts(string);
     in property <string> music-title: "未在播放";
     in property <string> music-artist: "";
     in property <float> music-progress: 0.0;
@@ -1384,7 +1391,103 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                // Filler keeps the two cards anchored at top of the tab.
+                // EC200U 控制卡:碰撞报警(开关+灵敏度 stepper)+ 语音播报快捷短语(触屏免键盘)
+                GlassCard {
+                    vertical-stretch: 0;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 15px;
+                        // ── 碰撞报警行 ──
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Rectangle {
+                                width: 38px; height: 38px; border-radius: 11px;
+                                y: (parent.height - self.height) / 2;
+                                background: Theme.rose.with-alpha(0.16);
+                                Text {
+                                    text: "\u{e7f7}"; font-family: "Material Icons"; font-size: 19px;
+                                    color: Theme.rose; horizontal-alignment: center; vertical-alignment: center;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1; alignment: center; spacing: 2px;
+                                Text {
+                                    text: "碰撞报警"; font-size: 15px; font-weight: 700; color: Theme.text1;
+                                }
+                                Text {
+                                    text: root.ec-alarm-on
+                                        ? "撞击超过 \{round(root.ec-threshold)}g 拨打 " + (root.ec-emergency != "" ? root.ec-emergency : "紧急电话")
+                                        : "已关闭 · 打开后自动守护";
+                                    font-size: 11px; color: Theme.text3; overflow: elide;
+                                }
+                            }
+                            // pill 开关
+                            Rectangle {
+                                width: 52px; height: 30px; border-radius: 15px;
+                                y: (parent.height - self.height) / 2;
+                                background: root.ec-alarm-on ? Theme.rose : Theme.pill-off;
+                                animate background { duration: 200ms; }
+                                Rectangle {
+                                    width: 24px; height: 24px; border-radius: 12px; background: white;
+                                    y: 3px;
+                                    x: root.ec-alarm-on ? parent.width - self.width - 3px : 3px;
+                                    animate x { duration: 200ms; easing: ease-in-out; }
+                                }
+                                TouchArea { clicked => { root.ec-toggle-alarm(!root.ec-alarm-on); } }
+                            }
+                        }
+                        // ── 灵敏度 stepper ──
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: "触发灵敏度"; font-size: 13px; color: Theme.text2; vertical-alignment: center;
+                            }
+                            Rectangle { horizontal-stretch: 1; background: transparent; }
+                            Rectangle {
+                                width: 38px; height: 38px; border-radius: 10px; background: Theme.accent-soft;
+                                Text { text: "−"; font-size: 22px; color: Theme.accent;
+                                       horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.ec-set-threshold(max(5.0, root.ec-threshold - 5.0)); } }
+                            }
+                            Text {
+                                text: "\{round(root.ec-threshold)} g"; min-width: 58px;
+                                font-size: 17px; font-weight: 700; color: Theme.rose;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            Rectangle {
+                                width: 38px; height: 38px; border-radius: 10px; background: Theme.accent-soft;
+                                Text { text: "+"; font-size: 20px; color: Theme.accent;
+                                       horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.ec-set-threshold(min(60.0, root.ec-threshold + 5.0)); } }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.separator; }
+                        // ── 语音播报快捷短语 ──
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                width: 34px; height: 34px; border-radius: 10px;
+                                y: (parent.height - self.height) / 2;
+                                background: Theme.purple.with-alpha(0.16);
+                                Text { text: "\u{e3c9}"; font-family: "Material Icons"; font-size: 17px;
+                                       color: Theme.purple; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                            for phrase in ["我回来了", "该吃饭了", "注意安全", "有人在家吗"] : Rectangle {
+                                height: 34px; border-radius: 17px;
+                                y: (parent.height - self.height) / 2;
+                                background: Theme.purple.with-alpha(0.13);
+                                HorizontalLayout {
+                                    padding-left: 13px; padding-right: 13px;
+                                    Text { text: phrase; font-size: 12px; color: Theme.purple;
+                                           vertical-alignment: center; }
+                                }
+                                TouchArea { clicked => { root.ec-tts(phrase); } }
+                            }
+                        }
+                    }
+                }
+
+                // Filler keeps the cards anchored at top of the tab.
                 Rectangle { vertical-stretch: 1; background: transparent; }
             }
 

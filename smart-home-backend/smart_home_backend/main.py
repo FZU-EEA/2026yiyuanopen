@@ -15,6 +15,7 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -622,6 +623,46 @@ async def sensor_ec200u():
         "latest": ec200u.latest_metrics(),
         "asr": ec200u.asr_text(),
     }
+
+
+# --- EC200U 云控制代理(转发到 SENSOR_URL=云5000,供板子触屏/App 触达 TTS/报警/配置) ---
+async def _ec_cloud(method: str, path: str, json_body: dict | None = None):
+    url = f"{ec200u.base_url}{path}"
+    timeout = httpx.Timeout(connect=3.0, read=6.0, write=3.0, pool=3.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            r = await client.request(method, url, json=json_body)
+            try:
+                return r.json()
+            except Exception:  # noqa: BLE001
+                return {"ok": r.is_success, "status": r.status_code}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"EC 云服务不可达: {e}")
+
+
+@app.get("/api/ec/config")
+async def ec_get_config():
+    return await _ec_cloud("GET", "/device/config")
+
+
+@app.post("/api/ec/config")
+async def ec_set_config(body: dict):
+    return await _ec_cloud("POST", "/device/config", body)
+
+
+@app.get("/api/ec/alert")
+async def ec_get_alert():
+    return await _ec_cloud("GET", "/alert/config")
+
+
+@app.post("/api/ec/alert")
+async def ec_set_alert(body: dict):
+    return await _ec_cloud("POST", "/alert/config", body)
+
+
+@app.post("/api/ec/tts")
+async def ec_tts(body: dict):
+    return await _ec_cloud("POST", "/tts", body)
 
 
 # ---------------------------------------------------------------------------

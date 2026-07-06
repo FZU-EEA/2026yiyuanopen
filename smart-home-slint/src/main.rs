@@ -1600,6 +1600,26 @@ fn refresh_ec200u(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWin
     });
 }
 
+/// 拉 EC200U 碰撞报警配置(enabled/threshold/emergency)→ 采集页控制卡。
+fn refresh_ec_alarm(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
+        let (enabled, threshold, number) = match api.fetch_ec_alert().await {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::debug!("/api/ec/alert: {}", e);
+                return;
+            }
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_ec_alarm_on(enabled);
+                ui.set_ec_threshold(threshold as f32);
+                ui.set_ec_emergency(SharedString::from(number.as_str()));
+            }
+        });
+    });
+}
+
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -1725,6 +1745,45 @@ fn main() -> anyhow::Result<()> {
                         let _ = api.set_family_presence(&id, !m.present).await;
                     }
                 }
+            });
+        });
+    }
+    {
+        let api = api.clone();
+        let h = rt_handle.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_ec_toggle_alarm(move |on| {
+            let api = api.clone();
+            let h2 = h.clone();
+            let ui_weak = ui_weak.clone();
+            h.spawn(async move {
+                let _ = api.ec_set_alert_enabled(on).await;
+                refresh_ec_alarm(h2, api, ui_weak);
+            });
+        });
+    }
+    {
+        let api = api.clone();
+        let h = rt_handle.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_ec_set_threshold(move |v| {
+            let api = api.clone();
+            let h2 = h.clone();
+            let ui_weak = ui_weak.clone();
+            h.spawn(async move {
+                let _ = api.ec_set_threshold(v as f64).await;
+                refresh_ec_alarm(h2, api, ui_weak);
+            });
+        });
+    }
+    {
+        let api = api.clone();
+        let h = rt_handle.clone();
+        ui.on_ec_tts(move |text| {
+            let api = api.clone();
+            let text = text.to_string();
+            h.spawn(async move {
+                let _ = api.ec_tts(&text).await;
             });
         });
     }
@@ -3131,6 +3190,7 @@ fn main() -> anyhow::Result<()> {
                     }
                     WsEvent::EcMetricsChanged | WsEvent::AsrChanged => {
                         refresh_ec200u(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
+                        refresh_ec_alarm(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
                         continue;
                     }
                     WsEvent::Mmwave(targets) => {
