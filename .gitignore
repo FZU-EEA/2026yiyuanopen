@@ -6,3 +6,6 @@ voice_ref/
 xiaozhi_ref/
 # webui local backend reference (pulled from board ad-hoc)
 webui/_backend_ref/
+
+push.log
+err.log

@@ -79,8 +79,10 @@ private data class TabSpec(
 fun AppRoot(startDemo: Boolean = false, startRemote: Boolean = false, startSim: Boolean = false,
             vm: AppViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { if (startDemo && !ui.demoMode) vm.toggleDemo() }
-    LaunchedEffect(Unit) { if (startSim) { vm.setMmwaveSim(true); vm.updateMmwaveSim(-1.2f, 3.0f) } }
+    LaunchedEffect(Unit) {
+        if (startDemo && !ui.demoMode) vm.toggleDemo()       // demo 先(toggleDemo 会整体重置 UiState)
+        if (startSim) { vm.setMmwaveSim(true); vm.updateMmwaveSim(-1.2f, 3.0f) }  // 再种模拟点,避免被重置
+    }
     var tab by remember { mutableStateOf(if (startRemote || startSim) 4 else 0) }
     var showRemote by remember { mutableStateOf(startRemote) }
     var showSettings by remember { mutableStateOf(false) }
