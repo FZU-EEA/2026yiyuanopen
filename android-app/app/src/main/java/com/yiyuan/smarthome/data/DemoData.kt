@@ -138,6 +138,8 @@ object DemoData {
             mvCm = (250 + 120 * sin(t * 0.5)).toInt(), mvE = 100,
             stCm = (150 + 40 * sin(t * 0.3)).toInt(), stE = (80 + 20 * sin(t * 0.7)).toInt(),
         ),
+    )
+
     /** 演示用米家真实设备(插座可控 + 电视可遥控 + 若干只读)。 */
     fun xiaomiDevices(): List<XiaomiDevice> = listOf(
         XiaomiDevice("781037707", "米家智能插座3", "plug", on = true, controllable = true),
