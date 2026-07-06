@@ -258,9 +258,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.demoMode || monitorJob?.isActive == true) return
         monitorJob = viewModelScope.launch {
             while (true) {
-                _ui.update { it.copy(monitorStatus = "连接 ${client.host}:$monitorPort …") }
+                // 云中转:走 nginx /cam 代理(→反向隧道→板子摄像头),带 basic-auth;
+                // 局域网直连:板子 IP + 摄像头端口(8093人脸/8090物体)。
+                val cloud = client.basicUser.isNotBlank()
+                val url = if (cloud) "http://${client.host}:${client.port}/cam/stream"
+                          else "http://${client.host}:$monitorPort/stream"
+                val auth = if (cloud) okhttp3.Credentials.basic(client.basicUser, client.basicPass) else null
+                val label = if (cloud) "云端摄像头" else "${client.host}:$monitorPort"
+                _ui.update { it.copy(monitorStatus = "连接 $label …") }
                 try {
-                    monitorClient.stream("http://${client.host}:$monitorPort/stream")
+                    monitorClient.stream(url, auth)
                         .collect { bmp -> _ui.update { it.copy(monitor = bmp, monitorStatus = "直播中") } }
                 } catch (_: Throwable) {}
                 _ui.update { it.copy(monitorStatus = "断开,3s 重连…") }
