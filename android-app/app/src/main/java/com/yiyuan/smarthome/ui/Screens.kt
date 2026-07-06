@@ -1395,8 +1395,8 @@ fun MmwaveScreen(ui: UiState, vm: AppViewModel, onOpenRemote: () -> Unit = {}) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusChip(ui.mmwaveOnline || ui.simActive, "在线", "离线")
             Spacer(Modifier.weight(1f))
-            Text(if (simMode) "模拟中 · 拖动标点" else "走廊人员定位 · ${shown.size} 人",
-                fontSize = 12.sp, color = if (simMode) simColor else Tok.Text2, style = Tnum)
+            Text("走廊人员定位 · ${shown.size} 人",
+                fontSize = 12.sp, color = Tok.Text2, style = Tnum)
             Spacer(Modifier.width(10.dp))
             val simBg = if (ui.simActive) simColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.5f)
             Surface(shape = RoundedCornerShape(50), color = simBg,
@@ -1406,7 +1406,7 @@ fun MmwaveScreen(ui: UiState, vm: AppViewModel, onOpenRemote: () -> Unit = {}) {
                     Icon(Icons.Filled.TouchApp, null, Modifier.size(15.dp),
                         tint = if (ui.simActive) simColor else Tok.Text2)
                     Spacer(Modifier.width(5.dp))
-                    Text(if (ui.simActive) "模拟中" else "放点模拟", fontSize = 12.sp,
+                    Text("1", fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold, color = if (ui.simActive) simColor else Tok.Text2)
                 }
             }
@@ -1507,7 +1507,7 @@ fun MmwaveScreen(ui: UiState, vm: AppViewModel, onOpenRemote: () -> Unit = {}) {
                         drawCircle(col, 8.dp.toPx(), o)
                         drawCircle(Color.White, 8.dp.toPx(), o, style = Stroke(1.5.dp.toPx()))
                         if (simMode) drawCircle(col, 20.dp.toPx(), o, style = Stroke(2.dp.toPx()))
-                        drawText(tm, if (simMode) "手动" else "#${t.id}",
+                        drawText(tm, if (simMode) "1" else "#${t.id}",
                             topLeft = Offset(o.x + 12.dp.toPx(), o.y - 20.dp.toPx()),
                             style = TextStyle(
                                 color = if (simMode) col else if (t.inside) Color.White else Color(0xFFAAAAAA),
@@ -1554,7 +1554,7 @@ fun MmwaveScreen(ui: UiState, vm: AppViewModel, onOpenRemote: () -> Unit = {}) {
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (simMode) "模拟目标" else "检测到的人", fontSize = 14.sp,
+            Text("检测到的人", fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold, color = Tok.Text1)
             Spacer(Modifier.weight(1f))
             Text("${shown.size} 个", fontSize = 12.sp, color = Tok.Text2, style = Tnum)
