@@ -62,7 +62,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val startDemo = intent.getBooleanExtra("demo", false)    // CI 预览:--ez demo true
         val startRemote = intent.getBooleanExtra("remote", false) // CI 预览:--ez remote true 直开光斑遥控
-        setContent { AppTheme { AppRoot(startDemo = startDemo, startRemote = startRemote) } }
+        val startSim = intent.getBooleanExtra("sim", false)       // CI 预览:--ez sim true 毫米波放点模拟
+        setContent { AppTheme { AppRoot(startDemo = startDemo, startRemote = startRemote, startSim = startSim) } }
     }
 }
 
@@ -75,10 +76,12 @@ private data class TabSpec(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppRoot(startDemo: Boolean = false, startRemote: Boolean = false, vm: AppViewModel = viewModel()) {
+fun AppRoot(startDemo: Boolean = false, startRemote: Boolean = false, startSim: Boolean = false,
+            vm: AppViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { if (startDemo && !ui.demoMode) vm.toggleDemo() }
-    var tab by remember { mutableStateOf(if (startRemote) 4 else 0) }
+    LaunchedEffect(Unit) { if (startSim) { vm.setMmwaveSim(true); vm.updateMmwaveSim(-1.2f, 3.0f) } }
+    var tab by remember { mutableStateOf(if (startRemote || startSim) 4 else 0) }
     var showRemote by remember { mutableStateOf(startRemote) }
     var showSettings by remember { mutableStateOf(false) }
     var showProvision by remember { mutableStateOf(false) }
@@ -171,7 +174,7 @@ fun AppRoot(startDemo: Boolean = false, startRemote: Boolean = false, vm: AppVie
                             1 -> SensorScreen(ui, vm)
                             2 -> RadarScreen(ui)
                             3 -> MonitorScreen(ui, vm)
-                            4 -> MmwaveScreen(ui) { showRemote = true }
+                            4 -> MmwaveScreen(ui, vm) { showRemote = true }
                             5 -> PresenceScreen(ui)
                         }
                     }

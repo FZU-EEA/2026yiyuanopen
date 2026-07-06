@@ -103,6 +103,14 @@ class SmartHomeClient(
     suspend fun setFamilyPresence(memberId: String, present: Boolean): Int =
         execCode(put("/api/family/$memberId/presence", """{"present":$present}"""))
 
+    /** 毫米波"放点模拟":把 App 雷达图上手动放的目标推给板子,板子广播 mmwave_update(web 同步)。 */
+    suspend fun postMmwaveSim(x: Float, y: Float, v: Float = 0f): Int =
+        execCode(postJson("/api/radar/mmwave/sim",
+            """{"active":true,"targets":[{"x":$x,"y":$y,"v":$v}]}"""))
+
+    suspend fun clearMmwaveSim(): Int =
+        execCode(postJson("/api/radar/mmwave/sim", """{"active":false}"""))
+
     // ---------------- BLE 配网(板子当 BLE 主机;结果经 WS 回推) ----------------
 
     /** 触发扫描(GET,服务端阻塞约 6s);设备列表经 WS ble_scan_result 回推。 */

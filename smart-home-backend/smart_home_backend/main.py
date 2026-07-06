@@ -688,6 +688,17 @@ async def radar_mmwave():
     }
 
 
+@app.post("/api/radar/mmwave/sim")
+async def radar_mmwave_sim(body: dict):
+    """App 在雷达图上放点/拖拽 → 模拟目标覆盖真实雷达并经 WS 广播,web 同步渲染。
+    body: {"active": true, "targets": [{"x","y","v"}]} 或 {"active": false} 停止模拟。"""
+    if not bool(body.get("active", True)):
+        await radar.clear_sim()
+        return {"ok": True, "active": False}
+    await radar.push_sim(body.get("targets") or [])
+    return {"ok": True, "active": True, "targets": radar.latest_targets()}
+
+
 # ---------------------------------------------------------------------------
 # WebSocket
 # ---------------------------------------------------------------------------

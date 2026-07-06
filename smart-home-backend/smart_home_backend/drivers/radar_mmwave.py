@@ -65,6 +65,8 @@ class RadarMmwaveDriver:
         self._broadcast: Optional[Broadcast] = None
         self._tracks: dict[int, dict] = {}   # id -> {x, y, v, t(monotonic)}
         self._next_id = 1
+        self._sim_until = 0.0                 # >now 时:用 App 手动模拟目标覆盖真实雷达
+        self._sim_targets: list[dict] = []
 
     # -- read API (给 REST) ----------------------------------------------
 
@@ -76,7 +78,12 @@ class RadarMmwaveDriver:
     def status(self) -> str:
         return self._status
 
+    def _sim_active(self) -> bool:
+        return time.monotonic() < self._sim_until
+
     def latest_targets(self) -> list[dict]:
+        if self._sim_active():
+            return list(self._sim_targets)
         now = time.monotonic()
         return [
             {"id": tid, "x": round(tr["x"], 2), "y": round(tr["y"], 2),
@@ -84,6 +91,27 @@ class RadarMmwaveDriver:
             for tid, tr in sorted(self._tracks.items())
             if now - tr["t"] <= HOLD
         ]
+
+    # -- 手动模拟(App 在雷达图上放点拖拽 → 覆盖真实雷达并广播,web 同步) -------
+
+    async def push_sim(self, targets: list[dict], ttl: float = 3.0) -> None:
+        """收到 App 模拟目标:压制真实雷达 ttl 秒,归一化后广播 sim 帧(带 inside)。"""
+        out: list[dict] = []
+        for i, t in enumerate(targets[:3], start=1):
+            try:
+                x = float(t.get("x", 0.0)); y = float(t.get("y", 0.0)); v = float(t.get("v", 0.0))
+            except (TypeError, ValueError):
+                continue
+            out.append({"id": int(t.get("id", i)), "x": round(x, 2), "y": round(y, 2),
+                        "v": round(v, 2), "inside": _in_coverage(x, y)})
+        self._sim_targets = out
+        self._sim_until = time.monotonic() + ttl
+        await self._push()
+
+    async def clear_sim(self) -> None:
+        self._sim_until = 0.0
+        self._sim_targets = []
+        await self._push()   # 恢复真实(或空)
 
     # -- lifecycle -------------------------------------------------------
 
@@ -136,6 +164,8 @@ class RadarMmwaveDriver:
             await self._set_status("connecting")
 
     async def _ingest(self, payload: bytes) -> None:
+        if self._sim_active():
+            return                              # 模拟进行中,忽略真实雷达帧
         s = payload.decode("utf-8", "ignore").strip()
         if s.startswith("$M,"):
             body = s[3:]
@@ -198,10 +228,12 @@ class RadarMmwaveDriver:
     async def _push(self) -> None:
         if self._broadcast is None:
             return
+        sim = self._sim_active()
         payload = {
             "type": "mmwave_update",
-            "status": self._status,
+            "status": "online" if sim else self._status,
             "targets": self.latest_targets(),
+            "sim": sim,
         }
         try:
             await self._broadcast(json.dumps(payload))

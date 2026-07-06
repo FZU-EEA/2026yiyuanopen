@@ -13,6 +13,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
@@ -1381,22 +1383,67 @@ private fun MmwaveLightStrip(targets: List<MmwaveTarget>) {
 }
 
 @Composable
-fun MmwaveScreen(ui: UiState, onOpenRemote: () -> Unit = {}) {
+fun MmwaveScreen(ui: UiState, vm: AppViewModel, onOpenRemote: () -> Unit = {}) {
     val tm = rememberTextMeasurer()
     val targets = ui.mmwave
     val trails = ui.mmwaveTrails
+    val simColor = Color(0xFFE84AC4)
+    val simMode = ui.simActive && ui.simTarget != null
+    val shown = if (simMode) listOf(ui.simTarget!!) else targets
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusChip(ui.mmwaveOnline, "在线", "离线")
+            StatusChip(ui.mmwaveOnline || ui.simActive, "在线", "离线")
             Spacer(Modifier.weight(1f))
-            Text("走廊人员定位 · ${targets.size} 人", fontSize = 12.sp, color = Tok.Text2, style = Tnum)
+            Text(if (simMode) "模拟中 · 拖动标点" else "走廊人员定位 · ${shown.size} 人",
+                fontSize = 12.sp, color = if (simMode) simColor else Tok.Text2, style = Tnum)
+            Spacer(Modifier.width(10.dp))
+            val simBg = if (ui.simActive) simColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.5f)
+            Surface(shape = RoundedCornerShape(50), color = simBg,
+                modifier = Modifier.then(pressScale(RoundedCornerShape(50)) { vm.setMmwaveSim(!ui.simActive) })) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.TouchApp, null, Modifier.size(15.dp),
+                        tint = if (ui.simActive) simColor else Tok.Text2)
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (ui.simActive) "模拟中" else "放点模拟", fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold, color = if (ui.simActive) simColor else Tok.Text2)
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
         GlassSurface(shape = RoundedCornerShape(24.dp), level = GlassLevel.Dark,
             modifier = Modifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().aspectRatio(1.12f)) {
-                Canvas(Modifier.fillMaxSize().padding(12.dp)) {
+                Canvas(Modifier.fillMaxSize().padding(12.dp)
+                    .pointerInput(ui.simActive) {                      // 拖拽放点(米)
+                        if (!ui.simActive) return@pointerInput
+                        val pd = 16.dp.toPx()
+                        val cx = size.width / 2f
+                        val pm = min((size.height - pd * 2) / MMW_MAXR,
+                            (size.width / 2f - pd) / (MMW_MAXR * sin(MMW_FOV * 0.017453f)))
+                        fun place(p: Offset) = vm.updateMmwaveSim(
+                            ((p.x - cx) / pm).coerceIn(-MMW_MAXR, MMW_MAXR),
+                            ((p.y - pd) / pm).coerceIn(0.05f, MMW_MAXR))
+                        detectDragGestures(
+                            onDragStart = { place(it) },
+                            onDrag = { c, _ -> place(c.position); c.consume() },
+                            onDragEnd = { vm.commitMmwaveSim() })
+                    }
+                    .pointerInput(ui.simActive) {                      // 点按放点
+                        if (!ui.simActive) return@pointerInput
+                        val pd = 16.dp.toPx()
+                        val cx = size.width / 2f
+                        val pm = min((size.height - pd * 2) / MMW_MAXR,
+                            (size.width / 2f - pd) / (MMW_MAXR * sin(MMW_FOV * 0.017453f)))
+                        detectTapGestures { p ->
+                            vm.updateMmwaveSim(
+                                ((p.x - cx) / pm).coerceIn(-MMW_MAXR, MMW_MAXR),
+                                ((p.y - pd) / pm).coerceIn(0.05f, MMW_MAXR))
+                            vm.commitMmwaveSim()
+                        }
+                    }
+                ) {
                     val pad = 16.dp.toPx()
                     val ox = size.width / 2f
                     val oy = pad                       // 传感器原点=顶部中央(墙在顶)
@@ -1441,8 +1488,8 @@ fun MmwaveScreen(ui: UiState, onOpenRemote: () -> Unit = {}) {
                     tri.lineTo(o0.x - 5.dp.toPx(), o0.y + 4.dp.toPx())
                     tri.lineTo(o0.x + 5.dp.toPx(), o0.y + 4.dp.toPx()); tri.close()
                     drawPath(tri, Color(0xFFF1C40F))
-                    // 轨迹拖尾
-                    trails.forEach { (id, hist) ->
+                    // 轨迹拖尾(模拟时隐藏)
+                    if (!simMode) trails.forEach { (id, hist) ->
                         if (hist.size >= 2) {
                             val p = Path(); var first = true
                             hist.forEach { h ->
@@ -1453,15 +1500,17 @@ fun MmwaveScreen(ui: UiState, onOpenRemote: () -> Unit = {}) {
                                 style = Stroke(1.6.dp.toPx()))
                         }
                     }
-                    // 目标点 + 编号
-                    targets.forEach { t ->
-                        val o = proj(t.x, t.y); val col = mmwColor(t.id, t.inside)
+                    // 目标点 + 编号(模拟目标用洋红 + 外环 + "手动")
+                    shown.forEach { t ->
+                        val o = proj(t.x, t.y); val col = if (simMode) simColor else mmwColor(t.id, t.inside)
                         drawCircle(col.copy(alpha = 0.22f), 16.dp.toPx(), o)
                         drawCircle(col, 8.dp.toPx(), o)
                         drawCircle(Color.White, 8.dp.toPx(), o, style = Stroke(1.5.dp.toPx()))
-                        drawText(tm, "#${t.id}",
-                            topLeft = Offset(o.x + 10.dp.toPx(), o.y - 20.dp.toPx()),
-                            style = TextStyle(color = if (t.inside) Color.White else Color(0xFFAAAAAA),
+                        if (simMode) drawCircle(col, 20.dp.toPx(), o, style = Stroke(2.dp.toPx()))
+                        drawText(tm, if (simMode) "手动" else "#${t.id}",
+                            topLeft = Offset(o.x + 12.dp.toPx(), o.y - 20.dp.toPx()),
+                            style = TextStyle(
+                                color = if (simMode) col else if (t.inside) Color.White else Color(0xFFAAAAAA),
                                 fontSize = 14.sp, fontWeight = FontWeight.Bold))
                     }
                 }
@@ -1470,7 +1519,10 @@ fun MmwaveScreen(ui: UiState, onOpenRemote: () -> Unit = {}) {
                     Text("走廊 · ±60° / 8m", fontSize = 10.sp, color = Color(0x99FFFFFF),
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
                 }
-                if (targets.isEmpty())
+                if (ui.simActive && ui.simTarget == null)
+                    Text("点按雷达图放置一个人 · 可拖动",
+                        color = Color(0xE6E84AC4), fontSize = 13.sp, modifier = Modifier.align(Alignment.Center))
+                else if (shown.isEmpty())
                     Text(if (ui.mmwaveOnline) "走廊无人" else "等待雷达数据…",
                         color = Color(0x80FFFFFF), fontSize = 13.sp, modifier = Modifier.align(Alignment.Center))
             }
@@ -1482,7 +1534,7 @@ fun MmwaveScreen(ui: UiState, onOpenRemote: () -> Unit = {}) {
             Text("近暖窄 · 远冷宽", fontSize = 10.sp, color = Tok.Text3)
         }
         Spacer(Modifier.height(8.dp))
-        MmwaveLightStrip(targets)
+        MmwaveLightStrip(shown)
         Spacer(Modifier.height(10.dp))
         GlassSurface(shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().then(pressScale(RoundedCornerShape(16.dp)) { onOpenRemote() })) {
@@ -1502,15 +1554,16 @@ fun MmwaveScreen(ui: UiState, onOpenRemote: () -> Unit = {}) {
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("检测到的人", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+            Text(if (simMode) "模拟目标" else "检测到的人", fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold, color = Tok.Text1)
             Spacer(Modifier.weight(1f))
-            Text("${targets.size} 个", fontSize = 12.sp, color = Tok.Text2, style = Tnum)
+            Text("${shown.size} 个", fontSize = 12.sp, color = Tok.Text2, style = Tnum)
         }
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 12.dp)) {
-            items(targets, key = { it.id }) { t ->
-                val col = mmwColor(t.id, t.inside)
+            items(shown, key = { it.id }) { t ->
+                val col = if (simMode) simColor else mmwColor(t.id, t.inside)
                 GlassSurface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {

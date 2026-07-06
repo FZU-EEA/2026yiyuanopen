@@ -48,6 +48,8 @@ data class UiState(
     val mmwaveOnline: Boolean = false,
     val mmwave: List<MmwaveTarget> = emptyList(),
     val mmwaveTrails: Map<Int, List<MmwaveTarget>> = emptyMap(),  // 每 id 的轨迹拖尾
+    val simActive: Boolean = false,               // 雷达图放点模拟(手动拖拽一个人)
+    val simTarget: MmwaveTarget? = null,          // 当前手动放的目标(米)
     val presenceOnline: Boolean = false,
     val presence: List<PresenceInfo> = emptyList(),
     // EC200U 云控制(TTS / 报警 / 配置)
@@ -299,6 +301,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { report(client.setDeviceValue(id, v)) }
     }
     fun activateScene(id: String) { if (!_ui.value.demoMode) viewModelScope.launch { report(client.activateScene(id)) } }
+
+    // ---------------- 毫米波"放点模拟"(雷达图手动放一个人并拖拽) ----------------
+    private var lastSimPostMs = 0L
+    fun setMmwaveSim(active: Boolean) {
+        _ui.update { it.copy(simActive = active, simTarget = if (active) it.simTarget else null) }
+        if (!active && !_ui.value.demoMode) viewModelScope.launch { client.clearMmwaveSim() }
+    }
+    /** 拖拽中调用:立即更新本地标点,节流(~11Hz)推给板子同步到 web。 */
+    fun updateMmwaveSim(x: Float, y: Float) {
+        _ui.update { it.copy(simActive = true, simTarget = MmwaveTarget(1, x, y, 0f)) }
+        if (_ui.value.demoMode) return
+        val now = System.currentTimeMillis()
+        if (now - lastSimPostMs < 90) return
+        lastSimPostMs = now
+        viewModelScope.launch { client.postMmwaveSim(x, y) }
+    }
+    /** 抬手时调用:确保最终位置一定同步(不受节流丢弃)。 */
+    fun commitMmwaveSim() {
+        val t = _ui.value.simTarget ?: return
+        if (_ui.value.demoMode) return
+        lastSimPostMs = System.currentTimeMillis()
+        viewModelScope.launch { client.postMmwaveSim(t.x, t.y) }
+    }
     fun setSecurityMode(m: String) {
         _ui.update { it.copy(securityMode = m) }
         if (_ui.value.demoMode) return
@@ -384,7 +409,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             is WsEvent.BleProvisionStatus -> s.copy(
                 bleProvisioning = ev.state !in setOf("done", "error", "timeout"),
                 bleProvisionMsg = ev.message)
-            is WsEvent.MmwaveUpdate -> s.copy(
+            is WsEvent.MmwaveUpdate -> if (s.simActive) s else s.copy(  // 模拟中忽略回声,本地放点为准
                 mmwaveOnline = ev.online,
                 mmwave = ev.targets,
                 mmwaveTrails = appendTrails(s.mmwaveTrails, ev.targets))
