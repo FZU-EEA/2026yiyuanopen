@@ -1167,12 +1167,45 @@ fn mmw_grid() -> String {
 }
 
 fn init_bottom_nav(ui: &AppWindow) {
+    // 底部只留 6 个主 tab(11→6):首页 / 安防 / 感知 / 采集 / 米家 / 更多。
+    // 「感知」把 雷达+毫米波+在场 收成一组(页顶分段控件切换);
+    // 「更多」弹层放 能耗/自动化/MQTT/设置。见 main.slint 的 changed 处理。
     let items: Vec<BottomNavItem> = vec![
         BottomNavItem {
             id: SharedString::from("home"),
             name: SharedString::from("首页"),
             icon_char: glyph(icon_char("home_outlined")),
         },
+        BottomNavItem {
+            id: SharedString::from("security"),
+            name: SharedString::from("安防"),
+            icon_char: glyph(icon_char("shield_outlined")),
+        },
+        BottomNavItem {
+            id: SharedString::from("sense"),
+            name: SharedString::from("感知"),
+            icon_char: glyph(icon_char("wifi_tethering")),
+        },
+        BottomNavItem {
+            id: SharedString::from("sensor"),
+            name: SharedString::from("采集"),
+            icon_char: glyph(icon_char("satellite_alt")),
+        },
+        BottomNavItem {
+            id: SharedString::from("xiaomi"),
+            name: SharedString::from("米家"),
+            icon_char: glyph(icon_char("devices_other_outlined")),
+        },
+        BottomNavItem {
+            id: SharedString::from("more"),
+            name: SharedString::from("更多"),
+            icon_char: glyph(icon_char("more_horiz")),
+        },
+    ];
+    ui.set_bottom_nav_items(ModelRc::new(VecModel::from(items)));
+
+    // 「更多」弹层里的 4 项。
+    let more: Vec<BottomNavItem> = vec![
         BottomNavItem {
             id: SharedString::from("energy"),
             name: SharedString::from("能耗"),
@@ -1184,43 +1217,6 @@ fn init_bottom_nav(ui: &AppWindow) {
             icon_char: glyph(icon_char("smart_toy_outlined")),
         },
         BottomNavItem {
-            id: SharedString::from("security"),
-            name: SharedString::from("安防"),
-            icon_char: glyph(icon_char("shield_outlined")),
-        },
-        BottomNavItem {
-            id: SharedString::from("sensor"),
-            name: SharedString::from("采集"),
-            icon_char: glyph(icon_char("satellite_alt")),
-        },
-        BottomNavItem {
-            id: SharedString::from("lidar"),
-            name: SharedString::from("雷达"),
-            icon_char: glyph(icon_char("blur_on")),
-        },
-        BottomNavItem {
-            id: SharedString::from("mmwave"),
-            name: SharedString::from("毫米波"),
-            icon_char: glyph(icon_char("wifi_tethering")),
-        },
-        BottomNavItem {
-            id: SharedString::from("presence"),
-            name: SharedString::from("在场"),
-            icon_char: glyph(icon_char("person")),
-        },
-        // ---- 米家 (Xiaomi) — fixed entry, registered exactly once. ----
-        BottomNavItem {
-            id: SharedString::from("xiaomi"),
-            name: SharedString::from("米家"),
-            icon_char: glyph(icon_char("devices_other_outlined")),
-        },
-        // >>> TEAM 4: insert the "MQTT" BottomNavItem HERE <<<
-        // ---- MQTT — fixed entry, registered exactly once (Team 4). ----
-        // Like the 米家 tab above, this is a static nav item declared
-        // once here. The MQTT discovery loop (`spawn_mqtt_listener`)
-        // only ever updates the `mqtt-*` model properties — it NEVER
-        // touches `bottom-nav-items`, so exactly one MQTT tab exists.
-        BottomNavItem {
             id: SharedString::from("mqtt"),
             name: SharedString::from("MQTT"),
             icon_char: glyph(icon_char("router")),
@@ -1231,7 +1227,7 @@ fn init_bottom_nav(ui: &AppWindow) {
             icon_char: glyph(icon_char("settings_outlined")),
         },
     ];
-    ui.set_bottom_nav_items(ModelRc::new(VecModel::from(items)));
+    ui.set_more_nav_items(ModelRc::new(VecModel::from(more)));
 }
 
 /// Map a Xiaomi device class to a Material-Icon glyph char.

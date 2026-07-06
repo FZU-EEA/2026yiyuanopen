@@ -32,6 +32,7 @@ import { EnergyPage, RoomBarData, DeviceUsageData } from "components/energy-page
 import { LockScreen, WeatherDayData } from "components/lock-screen.slint";
 import { DoorbellOverlay } from "components/doorbell-overlay.slint";
 import { BottomNavBar, BottomNavItem } from "components/bottom-nav-bar.slint";
+import { SenseTabs } from "components/sense-tabs.slint";
 import { AqAdviceBar } from "components/aq-advice-bar.slint";
 import { XiaomiPage, XiaomiDeviceData } from "components/xiaomi-page.slint";
 import { MqttPage, MqttLampData, MqttStripData } from "components/mqtt-page.slint";
@@ -174,6 +175,11 @@ export component AppWindow inherits Window {
 
     // Tabs
     in-out property <string> active-tab: "home";
+    // 「感知」分组:雷达/毫米波/在场 收在一个 tab 下,sense-sub 记住上次子页
+    in-out property <string> sense-sub: "lidar";
+    // 「更多」弹层(能耗/自动化/MQTT/设置)
+    in-out property <bool> show-more-sheet: false;
+    in property <[BottomNavItem]> more-nav-items: [];
 
     // ==== Batch 1 additions ====
     in property <[ActivityData]> activities: [];
@@ -1030,6 +1036,10 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     padding: 16px;
                     spacing: 8px;
+                    SenseTabs {
+                        active: "lidar";
+                        pick(id) => { root.sense-sub = id; root.tab-changed(id); }
+                    }
                     Text {
                         text: "雷达点云 · 实时 BEV";
                         color: white;
@@ -1123,6 +1133,10 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     padding: 14px;
                     spacing: 10px;
+                    SenseTabs {
+                        active: "mmwave";
+                        pick(id) => { root.sense-sub = id; root.tab-changed(id); }
+                    }
                     Text {
                         text: "毫米波雷达 · 走廊人员定位";
                         font-size: 16px; font-weight: 700; color: white;
@@ -1223,6 +1237,10 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     padding: 14px;
                     spacing: 12px;
+                    SenseTabs {
+                        active: "presence";
+                        pick(id) => { root.sense-sub = id; root.tab-changed(id); }
+                    }
                     Text {
                         text: "人体存在 · E54-24LD12B";
                         font-size: 16px; font-weight: 700; color: white;
@@ -1920,17 +1938,80 @@ export component AppWindow inherits Window {
         y: root.height - 64px - 16px;
         height: 64px;
         items: bottom-nav-items;
-        active-id: active-tab;
+        // 分组高亮:子页归到所属分组 tab 上高亮
+        active-id: (root.active-tab == "lidar" || root.active-tab == "mmwave" || root.active-tab == "presence")
+                ? "sense"
+                : (root.active-tab == "energy" || root.active-tab == "automations"
+                   || root.active-tab == "mqtt" || root.active-tab == "settings")
+                ? "more"
+                : root.active-tab;
         changed(id) => {
             // Auto-close the slide-in sidebar on any tab change so the
             // drawer doesn't linger across navigation.  Home tab ignores
             // this flag (always-resident), so it's a no-op there.
             root.sidebar-revealed = false;
-            root.tab-changed(id);
+            if (id == "sense") {
+                root.tab-changed(root.sense-sub);   // 进感知组 → 上次看的子页
+            } else if (id == "more") {
+                root.show-more-sheet = true;         // 更多 → 弹层
+            } else {
+                root.tab-changed(id);
+            }
         }
     }
 
     // ============ OVERLAYS ============
+    // 「更多」弹层:能耗 / 自动化 / MQTT / 设置(收进这里给底部导航减负)
+    if (show-more-sheet) : Rectangle {
+        x: 0; y: 0; width: root.width; height: root.height;
+        background: #00000099;
+        TouchArea { clicked => { root.show-more-sheet = false; } }
+        Rectangle {
+            width: 500px;
+            height: 220px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.glass-card;
+            border-radius: 28px;
+            border-width: 1px;
+            border-color: Theme.glass-stroke;
+            VerticalLayout {
+                padding: 22px;
+                spacing: 18px;
+                Text {
+                    text: "更多功能";
+                    font-size: 19px; font-weight: 700; color: Theme.text1;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    for it in root.more-nav-items : Rectangle {
+                        horizontal-stretch: 1;
+                        height: 104px;
+                        border-radius: 20px;
+                        background: touch.pressed ? Theme.bg3 : Theme.accent-soft;
+                        animate background { duration: Theme.motion-mid; }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 9px;
+                            Text {
+                                text: it.icon-char; font-family: "Material Icons"; font-size: 27px;
+                                color: Theme.accent; horizontal-alignment: center;
+                            }
+                            Text {
+                                text: it.name; font-size: 13px; font-weight: 600; color: Theme.text1;
+                                horizontal-alignment: center;
+                            }
+                        }
+                        touch := TouchArea {
+                            clicked => { root.show-more-sheet = false; root.tab-changed(it.id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Rectangle {
         x: 0;
         y: 0;
