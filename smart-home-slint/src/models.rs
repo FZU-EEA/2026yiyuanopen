@@ -450,6 +450,26 @@ pub struct MmwaveTarget {
     pub inside: bool,
 }
 
+/// 人体存在传感器(E54-24LD12B,后端 presence_update WS 帧的 sensors 项)。
+/// state: 0=无人 1=运动 2=静止 3=运动+静止;距离 cm,能量 0~100。
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct PresenceSensor {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub present: bool,
+    #[serde(default)]
+    pub state: i64,
+    #[serde(default)]
+    pub mv_cm: i64,
+    #[serde(default)]
+    pub mv_e: i64,
+    #[serde(default)]
+    pub st_cm: i64,
+    #[serde(default)]
+    pub st_e: i64,
+}
+
 /// `/api/bluetooth/status` body.
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct BluetoothStatus {

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -75,6 +76,7 @@ from .drivers import ec200u_sensor as ec_mod
 from .drivers import real_weather as weather_mod
 from .drivers import dslamp_ble as dslamp_ble_mod
 from .drivers import radar_mmwave as radar_mod
+from .drivers import presence_12b as presence_mod
 from .drivers.bluetooth import BluetoothError
 from .drivers.wifi import WifiError
 from .drivers.dslamp_ble import DslampBleError
@@ -105,6 +107,7 @@ ec200u = ec_mod.driver_from_env()
 real_weather = weather_mod.driver_from_env()
 dslamp_ble = dslamp_ble_mod.driver_from_env()
 radar = radar_mod.driver_from_env()
+presence = presence_mod.driver_from_env()
 
 
 @asynccontextmanager
@@ -124,11 +127,13 @@ async def lifespan(app: FastAPI):
     await dslamp_ble.start(broadcast)
     await ec200u.start(broadcast)
     await radar.start(broadcast)
+    await presence.start(broadcast)
     await real_weather.start(store)
     try:
         yield
     finally:
         await real_weather.stop()
+        await presence.stop()
         await radar.stop()
         await ec200u.stop()
         await dslamp_ble.stop()
@@ -620,10 +625,59 @@ async def sensor_ec200u():
     }
 
 
+# --- EC200U 云控制代理(转发到 SENSOR_URL=云5000,供板子触屏/App 触达 TTS/报警/配置) ---
+async def _ec_cloud(method: str, path: str, json_body: dict | None = None):
+    url = f"{ec200u.base_url}{path}"
+    timeout = httpx.Timeout(connect=3.0, read=6.0, write=3.0, pool=3.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            r = await client.request(method, url, json=json_body)
+            try:
+                return r.json()
+            except Exception:  # noqa: BLE001
+                return {"ok": r.is_success, "status": r.status_code}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"EC 云服务不可达: {e}")
+
+
+@app.get("/api/ec/config")
+async def ec_get_config():
+    return await _ec_cloud("GET", "/device/config")
+
+
+@app.post("/api/ec/config")
+async def ec_set_config(body: dict):
+    return await _ec_cloud("POST", "/device/config", body)
+
+
+@app.get("/api/ec/alert")
+async def ec_get_alert():
+    return await _ec_cloud("GET", "/alert/config")
+
+
+@app.post("/api/ec/alert")
+async def ec_set_alert(body: dict):
+    return await _ec_cloud("POST", "/alert/config", body)
+
+
+@app.post("/api/ec/tts")
+async def ec_tts(body: dict):
+    return await _ec_cloud("POST", "/tts", body)
+
+
 # ---------------------------------------------------------------------------
 # 毫米波雷达(E54-24LD12D 走廊人员定位) — 订阅云端 broker 的 radar/+/frame,
 # 前端经 WS(mmwave_update)实时渲染;此 REST 给一个当前快照。
 # ---------------------------------------------------------------------------
+
+@app.get("/api/presence")
+async def presence_sensors():
+    return {
+        "broker": presence.broker,
+        "status": presence.status,
+        "sensors": presence.latest_sensors(),
+    }
+
 
 @app.get("/api/radar/mmwave")
 async def radar_mmwave():
@@ -632,6 +686,17 @@ async def radar_mmwave():
         "status": radar.status,
         "targets": radar.latest_targets(),
     }
+
+
+@app.post("/api/radar/mmwave/sim")
+async def radar_mmwave_sim(body: dict):
+    """App 在雷达图上放点/拖拽 → 模拟目标覆盖真实雷达并经 WS 广播,web 同步渲染。
+    body: {"active": true, "targets": [{"x","y","v"}]} 或 {"active": false} 停止模拟。"""
+    if not bool(body.get("active", True)):
+        await radar.clear_sim()
+        return {"ok": True, "active": False}
+    await radar.push_sim(body.get("targets") or [])
+    return {"ok": True, "active": True, "targets": radar.latest_targets()}
 
 
 # ---------------------------------------------------------------------------

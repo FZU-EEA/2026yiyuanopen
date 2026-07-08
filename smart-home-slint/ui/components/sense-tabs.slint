@@ -1,0 +1,63 @@
+import { Theme } from "../theme.slint";
+
+// SenseTabs — 「感知」页顶部的分段控件(雷达 / 毫米波 / 在场)。
+// active 传入当前子页 id;点击发 pick(id)。宿主据此切换 active-tab。
+export component SenseTabs inherits Rectangle {
+    in property <string> active;
+    callback pick(string);
+
+    height: 48px;
+
+    HorizontalLayout {
+        alignment: center;
+        padding-top: 6px;
+        Rectangle {
+            width: 340px;
+            height: 40px;
+            border-radius: 20px;
+            background: Theme.pill-off;
+
+            HorizontalLayout {
+                padding: 3px;
+                spacing: 3px;
+
+                seg-lidar := Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 17px;
+                    background: root.active == "lidar" ? Theme.accent : transparent;
+                    animate background { duration: Theme.motion-mid; easing: Theme.standard-ease; }
+                    Text {
+                        text: "雷达"; font-size: 13px; font-weight: 700;
+                        color: root.active == "lidar" ? Theme.on-accent : Theme.text2;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { root.pick("lidar"); } }
+                }
+                seg-mmwave := Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 17px;
+                    background: root.active == "mmwave" ? Theme.accent : transparent;
+                    animate background { duration: Theme.motion-mid; easing: Theme.standard-ease; }
+                    Text {
+                        text: "毫米波"; font-size: 13px; font-weight: 700;
+                        color: root.active == "mmwave" ? Theme.on-accent : Theme.text2;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { root.pick("mmwave"); } }
+                }
+                seg-presence := Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 17px;
+                    background: root.active == "presence" ? Theme.accent : transparent;
+                    animate background { duration: Theme.motion-mid; easing: Theme.standard-ease; }
+                    Text {
+                        text: "在场"; font-size: 13px; font-weight: 700;
+                        color: root.active == "presence" ? Theme.on-accent : Theme.text2;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { root.pick("presence"); } }
+                }
+            }
+        }
+    }
+}

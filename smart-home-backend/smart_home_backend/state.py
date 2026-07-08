@@ -768,11 +768,15 @@ class StateStore:
     async def set_family_presence(
         self, member_id: str, present: bool,
     ) -> FamilyMember:
+        fire_scene: str | None = None       # 全家进/出翻转时联动的场景(锁外执行,避免自锁)
+        result: FamilyMember | None = None
         async with self._lock:
             for i, m in enumerate(self._family):
                 if m.id == member_id:
+                    before_any = any(fm.present for fm in self._family)
                     new_m = m.model_copy(update={"present": present})
                     self._family[i] = new_m
+                    after_any = any(fm.present for fm in self._family)
                     await self._broadcast(
                         WsFamilyUpdate(family=list(self._family))
                         .model_dump_json(by_alias=True)
@@ -784,8 +788,28 @@ class StateStore:
                         icon="person",
                     )
                     await self._broadcast_activity(ev)
-                    return new_m
-            raise KeyError(member_id)
+                    # 摄像头识别进/出 → 全家在场翻转时联动场景(受自动化开关控制):
+                    #   没人→有人(第一个人回家):回家场景 arrive_home
+                    #   有人→没人(最后一个人出门):离家场景 leave_home
+                    if not before_any and after_any and self._auto_on("arrive_home", True):
+                        fire_scene = "home"
+                    elif before_any and not after_any and self._auto_on("leave_home", True):
+                        fire_scene = "away"
+                    result = new_m
+                    break
+            if result is None:
+                raise KeyError(member_id)
+        if fire_scene:
+            try:
+                await self.activate_scene(fire_scene)
+            except Exception:  # noqa: BLE001  home/away 恒存在,防御性兜底
+                pass
+        return result
+
+    def _auto_on(self, auto_id: str, default: bool) -> bool:
+        """自动化开关状态;不存在则用 default(便于新逻辑在旧 state 上也生效)。"""
+        a = self._automation_index.get(auto_id)
+        return a.enabled if a is not None else default
 
     # -----------------------------------------------------------------
     # Mutations

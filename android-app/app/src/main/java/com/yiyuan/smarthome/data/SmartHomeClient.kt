@@ -43,18 +43,26 @@ sealed interface WsEvent {
     data class BleProvisionStatus(val addr: String, val state: String, val message: String) : WsEvent
     // 毫米波雷达(走廊人员定位):当前目标(带稳定 id)
     data class MmwaveUpdate(val online: Boolean, val targets: List<MmwaveTarget>) : WsEvent
+    // DSLamp 台灯(MQTT):在线灯 + 状态
+    data class LampsUpdate(val lamps: List<LampInfo>) : WsEvent
+    data class PresenceUpdate(val online: Boolean, val sensors: List<PresenceInfo>) : WsEvent
+    // 米家设备(MIoT 云 + 电视 6095):真实设备列表 + 状态
+    data class XiaomiUpdate(val devices: List<XiaomiDevice>) : WsEvent
     object Connected : WsEvent
     data class Disconnected(val reason: String) : WsEvent
 }
 
 /**
- * 连 RK3568 后端。host 形如 "192.168.3.199",port 部署是 8765(代码默认 8000)。
- * token 对应后端 AR_TOKEN,远程访问需要;同局域网直连一般留空即可。
+ * 连 RK3568 后端。默认走 **云端中转**(114.66.31.212:8080,公网可达,任意网络都能用):
+ * 板子经反向 SSH 隧道把 :8765 挂到云端,nginx 反代 /api/(含 WS)并加 basic-auth。
+ * 局域网直连则改 host=192.168.3.199 port=8765 并清空 basicUser(见 setServer)。
  */
 class SmartHomeClient(
-    @Volatile var host: String = "192.168.3.199",
-    @Volatile var port: Int = 8765,
+    @Volatile var host: String = "114.66.31.212",
+    @Volatile var port: Int = 8080,
     @Volatile var token: String = "",
+    @Volatile var basicUser: String = "admin",         // 云中转 nginx basic-auth 账号
+    @Volatile var basicPass: String = "SmartHome2026",  // 云中转 nginx basic-auth 密码
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val http = OkHttpClient.Builder()
@@ -66,8 +74,17 @@ class SmartHomeClient(
     private fun base() = "http://$host:$port"
     private val jsonMedia = "application/json".toMediaType()
 
-    private fun Request.Builder.auth(): Request.Builder =
-        if (token.isNotBlank()) header("Authorization", "Bearer $token") else this
+    /** 认证头:云中转优先 basic-auth,否则 AR_TOKEN Bearer,局域网直连则无。 */
+    private fun authHeader(): String = when {
+        basicUser.isNotBlank() -> okhttp3.Credentials.basic(basicUser, basicPass)
+        token.isNotBlank() -> "Bearer $token"
+        else -> ""
+    }
+
+    private fun Request.Builder.auth(): Request.Builder {
+        val h = authHeader()
+        return if (h.isNotBlank()) header("Authorization", h) else this
+    }
 
     // ---------------- 控制(REST,返回 HTTP 状态码;-1=网络错误) ----------------
 
@@ -85,6 +102,14 @@ class SmartHomeClient(
 
     suspend fun setFamilyPresence(memberId: String, present: Boolean): Int =
         execCode(put("/api/family/$memberId/presence", """{"present":$present}"""))
+
+    /** 毫米波"放点模拟":把 App 雷达图上手动放的目标推给板子,板子广播 mmwave_update(web 同步)。 */
+    suspend fun postMmwaveSim(x: Float, y: Float, v: Float = 0f): Int =
+        execCode(postJson("/api/radar/mmwave/sim",
+            """{"active":true,"targets":[{"x":$x,"y":$y,"v":$v}]}"""))
+
+    suspend fun clearMmwaveSim(): Int =
+        execCode(postJson("/api/radar/mmwave/sim", """{"active":false}"""))
 
     // ---------------- BLE 配网(板子当 BLE 主机;结果经 WS 回推) ----------------
 
@@ -131,8 +156,10 @@ class SmartHomeClient(
     fun connect(): Flow<WsEvent> = callbackFlow {
         val url = buildString {
             append("http://$host:$port/api/ws")
-            if (token.isNotBlank()) append("?token=$token")
+            if (basicUser.isBlank() && token.isNotBlank()) append("?token=$token")
         }
+        val reqB = Request.Builder().url(url)
+        authHeader().takeIf { it.isNotBlank() }?.let { reqB.header("Authorization", it) }
         val listener = object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 trySend(WsEvent.Connected)
@@ -149,7 +176,7 @@ class SmartHomeClient(
                 close()
             }
         }
-        val ws = http.newWebSocket(Request.Builder().url(url).build(), listener)
+        val ws = http.newWebSocket(reqB.build(), listener)
         awaitClose { ws.cancel() }
     }
 
@@ -227,7 +254,107 @@ class SmartHomeClient(
                 }
                 WsEvent.MmwaveUpdate(obj["status"]?.jsonPrimitive?.contentOrNull == "online", targets)
             }
+            "presence_update" -> {
+                val arr = obj["sensors"]?.jsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                val sensors = arr.map { el ->
+                    val o = el.jsonObject
+                    PresenceInfo(
+                        id = o["id"]?.jsonPrimitive?.contentOrNull ?: "?",
+                        present = o["present"]?.jsonPrimitive?.booleanOrNull ?: false,
+                        state = o["state"]?.jsonPrimitive?.intOrNull ?: 0,
+                        mvCm = o["mv_cm"]?.jsonPrimitive?.intOrNull ?: 0,
+                        mvE = o["mv_e"]?.jsonPrimitive?.intOrNull ?: 0,
+                        stCm = o["st_cm"]?.jsonPrimitive?.intOrNull ?: 0,
+                        stE = o["st_e"]?.jsonPrimitive?.intOrNull ?: 0,
+                    )
+                }
+                WsEvent.PresenceUpdate(obj["status"]?.jsonPrimitive?.contentOrNull == "online", sensors)
+            }
+            "lamps_update" -> {
+                val arr = obj["lamps"]?.jsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                WsEvent.LampsUpdate(arr.mapNotNull { parseLamp(it.jsonObject) })
+            }
+            "xiaomi_update" -> {
+                val arr = obj["devices"]?.jsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                WsEvent.XiaomiUpdate(arr.mapNotNull { parseXiaomi(it.jsonObject) })
+            }
             else -> null
         }
     }.getOrNull()
+
+    /** 解析一盏灯 {suffix, state:{...}}。 */
+    private fun parseLamp(o: JsonObject): LampInfo? {
+        val suffix = o["suffix"]?.jsonPrimitive?.contentOrNull ?: return null
+        val st = o["state"]?.jsonObject
+        val color = st?.get("color")?.jsonArray?.mapNotNull { it.jsonPrimitive.intOrNull } ?: listOf(135, 206, 235)
+        return LampInfo(
+            suffix = suffix,
+            name = st?.get("name")?.jsonPrimitive?.contentOrNull ?: "DSLamp-$suffix",
+            online = st?.get("online")?.jsonPrimitive?.booleanOrNull ?: true,
+            power = st?.get("power")?.jsonPrimitive?.booleanOrNull ?: false,
+            color = if (color.size >= 3) color.take(3) else listOf(135, 206, 235),
+            brightness = st?.get("brightness")?.jsonPrimitive?.floatOrNull ?: 0.3f,
+            effect = st?.get("effect")?.jsonPrimitive?.contentOrNull ?: "static",
+            wifi = st?.get("wifi")?.jsonPrimitive?.booleanOrNull ?: false,
+            mqtt = st?.get("mqtt")?.jsonPrimitive?.booleanOrNull ?: false,
+        )
+    }
+
+    /** 拉一次在线灯(启动/进设备页时,补 WS 可能 miss 的初始态)。 */
+    suspend fun fetchLamps(): List<LampInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            http.newCall(Request.Builder().url(base() + "/api/lamps").get().auth().build())
+                .execute().use { it.body?.string() }
+        }.getOrNull()?.let { body ->
+            runCatching {
+                val arr = json.parseToJsonElement(body).jsonObject["lamps"]?.jsonArray
+                arr?.mapNotNull { parseLamp(it.jsonObject) } ?: emptyList()
+            }.getOrNull()
+        } ?: emptyList()
+    }
+
+    // ---- DSLamp 台灯控制(MQTT via /api/lamps/*) ----
+    suspend fun lampSetPower(suffix: String, on: Boolean): Int =
+        execCode(postJson("/api/lamps/$suffix/power", """{"on":$on}"""))
+    suspend fun lampSetBrightness(suffix: String, value: Float): Int =
+        execCode(postJson("/api/lamps/$suffix/brightness", """{"value":$value}"""))
+    suspend fun lampSetColor(suffix: String, r: Int, g: Int, b: Int): Int =
+        execCode(postJson("/api/lamps/$suffix/color", """{"rgb":[$r,$g,$b]}"""))
+    suspend fun lampSetEffect(suffix: String, effect: String): Int =
+        execCode(postJson("/api/lamps/$suffix/effect", """{"effect":"$effect"}"""))
+
+    // ---- 米家设备(MIoT 云 + 电视 6095 via /api/xiaomi/*) ----
+    private fun parseXiaomi(o: JsonObject): XiaomiDevice? {
+        val did = o["did"]?.jsonPrimitive?.contentOrNull ?: return null
+        return XiaomiDevice(
+            did = did,
+            name = o["name"]?.jsonPrimitive?.contentOrNull ?: did,
+            type = o["type"]?.jsonPrimitive?.contentOrNull ?: "other",
+            on = o["on"]?.jsonPrimitive?.booleanOrNull ?: false,
+            value = o["value"]?.jsonPrimitive?.floatOrNull ?: 0f,
+            valueLabel = o["valueLabel"]?.jsonPrimitive?.contentOrNull ?: "",
+            remote = o["remote"]?.jsonPrimitive?.booleanOrNull ?: false,
+            controllable = o["controllable"]?.jsonPrimitive?.booleanOrNull ?: false,
+        )
+    }
+
+    suspend fun fetchXiaomi(): List<XiaomiDevice> = withContext(Dispatchers.IO) {
+        runCatching {
+            http.newCall(Request.Builder().url(base() + "/api/xiaomi/devices").get().auth().build())
+                .execute().use { it.body?.string() }
+        }.getOrNull()?.let { body ->
+            runCatching {
+                json.parseToJsonElement(body).jsonObject["devices"]?.jsonArray
+                    ?.mapNotNull { parseXiaomi(it.jsonObject) } ?: emptyList()
+            }.getOrNull()
+        } ?: emptyList()
+    }
+
+    /** 开关(插座走 MIoT,电视走 6095/WoL,后端自动区分)。 */
+    suspend fun xiaomiSetPower(did: String, on: Boolean): Int =
+        execCode(postJson("/api/xiaomi/$did/prop", """{"prop":"power","value":$on}"""))
+
+    /** 电视/显示器遥控按键(key_up/…/key_power/key_vol_up/…)。 */
+    suspend fun xiaomiAction(did: String, key: String): Int =
+        execCode(postJson("/api/xiaomi/$did/action", """{"action":"$key"}"""))
 }

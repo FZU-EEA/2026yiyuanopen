@@ -471,7 +471,15 @@ export class LightsView extends View {
 // =====================================================================
 // XIAOMI (米家)
 // =====================================================================
-const XIAOMI_KEYS = ['power','up','down','left','right','ok','back','home','menu','vol_up','vol_down'];
+// 键名必须带 key_ 前缀,和后端驱动 REMOTE_KEYS / App 一致(否则报 unknown action)
+const XIAOMI_KEYS = [
+  { k: 'key_power', label: '电源' }, { k: 'key_home', label: '主页' },
+  { k: 'key_back', label: '返回' }, { k: 'key_menu', label: '菜单' },
+  { k: 'key_up', label: '▲' }, { k: 'key_down', label: '▼' },
+  { k: 'key_left', label: '◀' }, { k: 'key_right', label: '▶' },
+  { k: 'key_ok', label: 'OK' },
+  { k: 'key_vol_up', label: '音量 +' }, { k: 'key_vol_down', label: '音量 -' },
+];
 export class XiaomiView extends View {
   mount(el) { this.attach(el);this.bindRender(['xiaomi']); store.refreshXiaomi(); this.render(); }
   render() {
@@ -498,7 +506,7 @@ export class XiaomiView extends View {
     }
     if (d.remote) {
       const row = h('div.btn-row', { style: { marginTop: '10px' } });
-      XIAOMI_KEYS.forEach(k => row.appendChild(h('button.btn.sm', { text: k, onclick: () => act(() => api.xiaomiAction(d.did, k), '不支持此按键') })));
+      XIAOMI_KEYS.forEach(it => row.appendChild(h('button.btn.sm', { text: it.label, onclick: () => act(() => api.xiaomiAction(d.did, it.k), '不支持此按键') })));
       card.appendChild(row);
     }
     return card;
@@ -927,6 +935,103 @@ export class VoiceView extends View {
   }
 }
 
+// =====================================================================
+// 感知 — 毫米波走廊雷达 + 人体存在(数据经板子 WS: mmwave_update / presence_update)
+// =====================================================================
+const MMW_MAXR = 8, MMW_FOV = 60;
+const MMW_COVERAGE = [[-60,3.3],[-45,4.7],[-30,5.8],[-15,7.0],[0,7.6],[15,7.0],[30,5.8],[45,4.7],[60,3.3]];
+
+function drawMmwave(cv, targets) {
+  const ctx = cv.getContext('2d'); const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  const ox = W / 2, oy = 22;
+  const ppm = Math.min((H - 44) / MMW_MAXR, (W / 2 - 22) / (MMW_MAXR * Math.sin(MMW_FOV * Math.PI / 180)));
+  const proj = (x, y) => [ox + x * ppm, oy + y * ppm];
+  // 距离环
+  ctx.strokeStyle = 'rgba(120,150,200,0.16)'; ctx.lineWidth = 1;
+  for (let r = 1; r <= 8; r++) {
+    ctx.beginPath();
+    for (let d = -60; d <= 60; d += 4) { const a = d * Math.PI / 180; const [px, py] = proj(r * Math.sin(a), r * Math.cos(a)); d === -60 ? ctx.moveTo(px, py) : ctx.lineTo(px, py); }
+    ctx.stroke();
+  }
+  // 角度线
+  for (let d = -60; d <= 60; d += 20) { const a = d * Math.PI / 180; const [px, py] = proj(8 * Math.sin(a), 8 * Math.cos(a)); ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(px, py); ctx.stroke(); }
+  // 手册有效范围多边形
+  ctx.strokeStyle = 'rgba(90,200,250,0.45)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ox, oy);
+  for (const [ang, r] of MMW_COVERAGE) { const a = ang * Math.PI / 180; const [px, py] = proj(r * Math.sin(a), r * Math.cos(a)); ctx.lineTo(px, py); }
+  ctx.closePath(); ctx.stroke();
+  // 原点
+  ctx.fillStyle = '#5ac8fa'; ctx.beginPath(); ctx.arc(ox, oy, 4, 0, 7); ctx.fill();
+  // 目标
+  for (const t of (targets || [])) {
+    const [px, py] = proj(t.x, t.y);
+    ctx.fillStyle = t.inside ? '#34c759' : '#8e8e93';
+    ctx.beginPath(); ctx.arc(px, py, 7, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = t.inside ? '#eafff0' : '#c8c8cc'; ctx.font = '700 12px system-ui,sans-serif';
+    ctx.fillText('#' + t.id, px + 10, py - 8);
+  }
+}
+
+function presenceCard(s) {
+  const label = ({ 1: '运动', 2: '静止', 3: '运动 + 静止' })[s.state] || '无人';
+  const bar = (name, cm, e, color) => h('div', { style: { marginTop: '8px' } }, [
+    h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--text2)' } },
+      [h('span', { text: name + ' ' + (cm || 0) + ' cm' }), h('span', { text: '能量 ' + (e || 0) })]),
+    h('div', { style: { height: '7px', borderRadius: '4px', background: 'var(--pill-off,#e9e9ef)', marginTop: '4px', overflow: 'hidden' } },
+      [h('div', { style: { height: '100%', width: Math.min(100, (cm || 0) / 450 * 100) + '%', background: color, borderRadius: '4px' } })]),
+  ]);
+  return h('div.card', { style: { padding: '16px', marginBottom: '10px' } }, [
+    h('div.row', {}, [
+      h('div', { style: { width: '42px', height: '42px', borderRadius: '12px', display: 'grid', placeItems: 'center', fontWeight: '700', color: '#fff', background: s.present ? '#34c759' : '#b0b6bf' }, text: s.present ? '有' : '无' }),
+      h('div.grow', { style: { marginLeft: '12px' } }, [
+        h('div.title', { text: (s.present ? '有人 · ' : '无人') + (s.present ? label : '') }),
+        h('div.sub', { text: '传感器 ' + s.id + ' · 0.2~4.5m' }),
+      ]),
+    ]),
+    bar('运动距离', s.mv_cm, s.mv_e, '#f0883e'),
+    bar('静止距离', s.st_cm, s.st_e, '#58a6ff'),
+  ]);
+}
+
+export class SenseView extends View {
+  mount(el) { this.attach(el); store.refreshMmwave(); store.refreshPresence(); this.render(); }
+  render() {
+    const el = this.el; clear(el);
+    el.appendChild(pageHead('感知', '毫米波走廊定位 · 人体存在', []));
+    const m = masonry([]);
+    const statusEl = h('div.sub', { style: { marginBottom: '8px' } });
+    const cv = h('canvas', { width: 640, height: 420, style: { width: '100%', display: 'block', borderRadius: '14px', background: '#0d1b2a' } });
+    m.appendChild(panel('毫米波雷达 · 走廊人员定位', h('div', {}, [statusEl, cv])));
+    const presBox = h('div');
+    m.appendChild(panel('人体存在 · E54-24LD12B', presBox));
+    el.appendChild(m);
+    const drawRadar = () => { const mw = store.mmwave || {}; drawMmwave(cv, mw.targets || []); statusEl.textContent = (mw.online ? '● 在线' : '○ 离线') + ' · ' + ((mw.targets || []).length) + ' 人'; };
+    const drawPres = () => { clear(presBox); const p = store.presence || {}; const ss = p.sensors || []; if (!ss.length) { presBox.appendChild(h('div.empty', { text: p.online ? '走廊无人' : '等待传感器数据' })); return; } ss.forEach(s => presBox.appendChild(presenceCard(s))); };
+    drawRadar(); drawPres();
+    this.sub('mmwave', drawRadar);   // ~20Hz 只重画 canvas,不重建 DOM
+    this.sub('presence', drawPres);
+  }
+}
+
+// =====================================================================
+// 点云 — 激光雷达 3D 点云(嵌云端 8095 检测页,nginx /lidar 代理)
+// =====================================================================
+export class LidarView extends View {
+  render() {
+    const el = this.el; clear(el);
+    el.appendChild(titleBar('激光雷达'));
+    const wrap = h('div.cam-wrap');
+    wrap.appendChild(h('iframe', { src: '/lidar/', style: { width: '100%', height: '72vh', border: '0', borderRadius: '14px', background: '#000', display: 'block' } }));
+    el.appendChild(wrap);
+    const actions = h('div.btn-row', { style: { marginTop: '12px' } });
+    actions.appendChild(h('button.btn', { html: ic('maximize', 16) + ' 全屏', onclick: () => { if (wrap.requestFullscreen) wrap.requestFullscreen(); } }));
+    actions.appendChild(h('button.btn', { html: ic('refresh', 16) + ' 刷新', onclick: () => this.render() }));
+    el.appendChild(actions);
+    el.appendChild(h('div.muted', { style: { marginTop: '10px', fontSize: '13px' }, text: 'RK3588 边缘检测点云(识别带框),经云端 8095 服务代理。' }));
+  }
+}
+
 // registry
 export const views = {
   home: () => new HomeView(),
@@ -936,6 +1041,8 @@ export const views = {
   media: () => new MediaView(),
   voice: () => new VoiceView(),
   security: () => new SecurityView(),
+  sense: () => new SenseView(),
+  lidar: () => new LidarView(),
   network: () => new NetworkView(),
   camera: () => new CameraView(),
   more: () => new MoreView(),

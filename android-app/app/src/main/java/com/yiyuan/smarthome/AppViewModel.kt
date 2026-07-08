@@ -48,6 +48,19 @@ data class UiState(
     val mmwaveOnline: Boolean = false,
     val mmwave: List<MmwaveTarget> = emptyList(),
     val mmwaveTrails: Map<Int, List<MmwaveTarget>> = emptyMap(),  // 每 id 的轨迹拖尾
+    val simActive: Boolean = false,               // 雷达图放点模拟(手动拖拽一个人)
+    val simTarget: MmwaveTarget? = null,          // 当前手动放的目标(米)
+    val presenceOnline: Boolean = false,
+    val presence: List<PresenceInfo> = emptyList(),
+    // EC200U 云控制(TTS / 报警 / 配置)
+    val ecConfig: EcConfig? = null,
+    val ecAlert: EcAlertConfig? = null,
+    // DSLamp 台灯(MQTT)
+    val lamps: List<LampInfo> = emptyList(),
+    // 米家设备(MIoT 云 + 电视 6095)
+    val xiaomi: List<XiaomiDevice> = emptyList(),
+    // 连接方式:true=云端中转(114:8080,任意网络);false=局域网直连(板子 IP)
+    val cloudMode: Boolean = true,
 )
 
 private const val HIST = 60
@@ -56,6 +69,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val client = SmartHomeClient()
     val lidarClient = LidarClient()
+    val ecCloud = EcCloudClient()
     private val monitorClient = MjpegClient()
     @Volatile var monitorPort = 8093     // 板子 MJPEG 端口(8093人脸摄像头实时 / 8090物体检测)
 
@@ -83,13 +97,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("yiyuan_cfg", Context.MODE_PRIVATE)
 
     init {
-        // 读回上次保存的配置(IP/端口/令牌只填一次)
+        // 读回上次保存的配置(IP/端口/令牌/basic-auth 只填一次;默认云端中转)
         client.host = prefs.getString("host", client.host) ?: client.host
         client.port = prefs.getInt("port", client.port)
         client.token = prefs.getString("token", client.token) ?: client.token
+        client.basicUser = prefs.getString("buser", client.basicUser) ?: client.basicUser
+        client.basicPass = prefs.getString("bpass", client.basicPass) ?: client.basicPass
         lidarClient.host = prefs.getString("lhost", lidarClient.host) ?: lidarClient.host
         lidarClient.port = prefs.getInt("lport", lidarClient.port)
+        ecCloud.host = prefs.getString("echost", ecCloud.host) ?: ecCloud.host
+        ecCloud.port = prefs.getInt("ecport", ecCloud.port)
         monitorPort = prefs.getInt("mport", monitorPort)
+        _ui.update { it.copy(cloudMode = client.basicUser.isNotBlank()) }
         connect()
     }
 
@@ -97,6 +116,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         client.host = host.trim(); client.port = port; client.token = token.trim()
         prefs.edit().putString("host", client.host).putInt("port", client.port)
             .putString("token", client.token).apply()
+        connect()
+    }
+
+    /** 切换连接方式:云端中转(公网,带 basic-auth) vs 局域网直连(板子 IP,无鉴权)。 */
+    fun setCloudMode(cloud: Boolean) {
+        if (cloud) {
+            client.host = "114.66.31.212"; client.port = 8080
+            client.basicUser = "admin"; client.basicPass = "SmartHome2026"
+        } else {
+            client.host = "192.168.3.199"; client.port = 8765
+            client.basicUser = ""; client.basicPass = ""
+        }
+        prefs.edit().putString("host", client.host).putInt("port", client.port)
+            .putString("buser", client.basicUser).putString("bpass", client.basicPass).apply()
+        _ui.update { it.copy(cloudMode = cloud) }
         connect()
     }
 
@@ -117,6 +151,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         mmwaveOnline = true,
                         mmwave = mm,
                         mmwaveTrails = appendTrails(s.mmwaveTrails, mm),
+                        presenceOnline = true,
+                        presence = DemoData.presenceSensors(t),
                         powerHistory = (s.powerHistory + (900 + 350 * sin(t))).takeLast(HIST),
                         heartHistory = (s.heartHistory + (74 + 6 * sin(t * 0.8))).takeLast(HIST),
                     )
@@ -132,7 +168,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         wsJob = viewModelScope.launch {
             while (true) {
                 _ui.update { it.copy(statusLine = "连接 ${client.host}:${client.port} …") }
-                try { client.connect().collect { applyEvent(it) } } catch (_: Throwable) {}
+                try { client.connect().collect { ev ->
+                    applyEvent(ev)
+                    if (ev is WsEvent.Connected) { refreshLamps(); refreshEcCloud(); refreshXiaomi() }  // 补拉台灯/EC/米家
+                } } catch (_: Throwable) {}
                 _ui.update { it.copy(connected = false, statusLine = "断开,5s 后重连…") }
                 delay(5000)
             }
@@ -146,6 +185,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun stopLidar() { lidarJob?.cancel(); lidarJob = null }
+
     fun setLidarServer(host: String, port: Int) {
         lidarClient.host = host.trim(); lidarClient.port = port
         prefs.edit().putString("lhost", lidarClient.host).putInt("lport", lidarClient.port).apply()
@@ -153,14 +194,82 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!_ui.value.demoMode) startLidar()
     }
 
+    // ---------------- EC200U 云控制(TTS / 报警 / 配置,直连云 5000) ----------------
+    fun refreshEcCloud() {
+        if (_ui.value.demoMode) return
+        viewModelScope.launch {
+            val cfg = ecCloud.fetchConfig()
+            val alert = ecCloud.fetchAlert()
+            _ui.update { it.copy(ecConfig = cfg ?: it.ecConfig, ecAlert = alert ?: it.ecAlert) }
+        }
+    }
+
+    fun ecTts(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        viewModelScope.launch {
+            val code = ecCloud.tts(t)
+            _events.tryEmit(if (code in 200..299) "已下发语音播报" else "语音下发失败(设备离线?)")
+        }
+    }
+
+    fun ecSetPhone(number: String) {
+        _ui.update { it.copy(ecConfig = (it.ecConfig ?: EcConfig()).copy(phoneNumber = number.trim())) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(ecCloud.setPhone(number.trim())) }
+    }
+
+    fun ecSetEmergency(number: String) {
+        _ui.update { it.copy(ecConfig = (it.ecConfig ?: EcConfig()).copy(emergencyPhone = number.trim())) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(ecCloud.setEmergency(number.trim())) }
+    }
+
+    fun ecSetThreshold(value: Double) {
+        _ui.update { s ->
+            s.copy(ecConfig = (s.ecConfig ?: EcConfig()).copy(threshold = value),
+                   ecAlert = (s.ecAlert ?: EcAlertConfig()).copy(threshold = value))
+        }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(ecCloud.setAlertThreshold(value)) }
+    }
+
+    fun ecSetAlertEnabled(on: Boolean) {
+        _ui.update { it.copy(ecAlert = (it.ecAlert ?: EcAlertConfig()).copy(enabled = on)) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(ecCloud.setAlertEnabled(on)) }
+    }
+
+    fun ecCall(number: String) {
+        val n = number.trim()
+        if (n.isEmpty()) return
+        viewModelScope.launch {
+            val code = ecCloud.call(n)
+            _events.tryEmit(if (code in 200..299) "已发起呼叫 $n" else "呼叫失败(设备离线?)")
+        }
+    }
+
+    fun setEcServer(host: String, port: Int) {
+        ecCloud.host = host.trim(); ecCloud.port = port
+        prefs.edit().putString("echost", ecCloud.host).putInt("ecport", ecCloud.port).apply()
+        refreshEcCloud()
+    }
+
     // ---------------- 监控(板子 MJPEG 视频流) ----------------
     fun startMonitor() {
         if (_ui.value.demoMode || monitorJob?.isActive == true) return
         monitorJob = viewModelScope.launch {
             while (true) {
-                _ui.update { it.copy(monitorStatus = "连接 ${client.host}:$monitorPort …") }
+                // 云中转:走 nginx /cam 代理(→反向隧道→板子摄像头),带 basic-auth;
+                // 局域网直连:板子 IP + 摄像头端口(8093人脸/8090物体)。
+                val cloud = client.basicUser.isNotBlank()
+                val url = if (cloud) "http://${client.host}:${client.port}/cam/stream"
+                          else "http://${client.host}:$monitorPort/stream"
+                val auth = if (cloud) okhttp3.Credentials.basic(client.basicUser, client.basicPass) else null
+                val label = if (cloud) "云端摄像头" else "${client.host}:$monitorPort"
+                _ui.update { it.copy(monitorStatus = "连接 $label …") }
                 try {
-                    monitorClient.stream("http://${client.host}:$monitorPort/stream")
+                    monitorClient.stream(url, auth)
                         .collect { bmp -> _ui.update { it.copy(monitor = bmp, monitorStatus = "直播中") } }
                 } catch (_: Throwable) {}
                 _ui.update { it.copy(monitorStatus = "断开,3s 重连…") }
@@ -192,6 +301,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { report(client.setDeviceValue(id, v)) }
     }
     fun activateScene(id: String) { if (!_ui.value.demoMode) viewModelScope.launch { report(client.activateScene(id)) } }
+
+    // ---------------- 毫米波"放点模拟"(雷达图手动放一个人并拖拽) ----------------
+    private var lastSimPostMs = 0L
+    fun setMmwaveSim(active: Boolean) {
+        _ui.update { it.copy(simActive = active, simTarget = if (active) it.simTarget else null) }
+        if (!active && !_ui.value.demoMode) viewModelScope.launch { client.clearMmwaveSim() }
+    }
+    /** 拖拽中调用:立即更新本地标点,节流(~11Hz)推给板子同步到 web。 */
+    fun updateMmwaveSim(x: Float, y: Float) {
+        _ui.update { it.copy(simActive = true, simTarget = MmwaveTarget(1, x, y, 0f)) }
+        if (_ui.value.demoMode) return
+        val now = System.currentTimeMillis()
+        if (now - lastSimPostMs < 90) return
+        lastSimPostMs = now
+        viewModelScope.launch { client.postMmwaveSim(x, y) }
+    }
+    /** 抬手时调用:确保最终位置一定同步(不受节流丢弃)。 */
+    fun commitMmwaveSim() {
+        val t = _ui.value.simTarget ?: return
+        if (_ui.value.demoMode) return
+        lastSimPostMs = System.currentTimeMillis()
+        viewModelScope.launch { client.postMmwaveSim(t.x, t.y) }
+    }
     fun setSecurityMode(m: String) {
         _ui.update { it.copy(securityMode = m) }
         if (_ui.value.demoMode) return
@@ -277,11 +409,63 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             is WsEvent.BleProvisionStatus -> s.copy(
                 bleProvisioning = ev.state !in setOf("done", "error", "timeout"),
                 bleProvisionMsg = ev.message)
-            is WsEvent.MmwaveUpdate -> s.copy(
+            is WsEvent.MmwaveUpdate -> if (s.simActive) s else s.copy(  // 模拟中忽略回声,本地放点为准
                 mmwaveOnline = ev.online,
                 mmwave = ev.targets,
                 mmwaveTrails = appendTrails(s.mmwaveTrails, ev.targets))
+            is WsEvent.LampsUpdate -> s.copy(lamps = ev.lamps)
+            is WsEvent.PresenceUpdate -> s.copy(
+                presenceOnline = ev.online,
+                presence = ev.sensors)
+            is WsEvent.XiaomiUpdate -> s.copy(xiaomi = ev.devices)
         }
+    }
+
+    // ---------------- DSLamp 台灯控制(乐观:先改本地,再 REST,WS 回推真值) ----------------
+    fun refreshLamps() {
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { val l = client.fetchLamps(); _ui.update { it.copy(lamps = l) } }
+    }
+    private fun mutateLamp(suffix: String, f: (LampInfo) -> LampInfo) = _ui.update { s ->
+        s.copy(lamps = s.lamps.map { if (it.suffix == suffix) f(it) else it })
+    }
+    fun lampToggle(suffix: String) {
+        val on = !( _ui.value.lamps.firstOrNull { it.suffix == suffix }?.power ?: false)
+        mutateLamp(suffix) { it.copy(power = on) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.lampSetPower(suffix, on)) }
+    }
+    fun lampBrightness(suffix: String, v: Float) {
+        mutateLamp(suffix) { it.copy(brightness = v, power = true) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.lampSetBrightness(suffix, v)) }
+    }
+    fun lampColor(suffix: String, r: Int, g: Int, b: Int) {
+        mutateLamp(suffix) { it.copy(color = listOf(r, g, b), effect = "static", power = true) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.lampSetColor(suffix, r, g, b)) }
+    }
+    fun lampEffect(suffix: String, effect: String) {
+        mutateLamp(suffix) { it.copy(effect = effect, power = effect != "off") }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.lampSetEffect(suffix, effect)) }
+    }
+
+    // ---------------- 米家设备(MIoT 云 + 电视 6095,乐观更新) ----------------
+    fun refreshXiaomi() {
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { val d = client.fetchXiaomi(); _ui.update { it.copy(xiaomi = d) } }
+    }
+    fun xiaomiToggle(did: String) {
+        val on = !(_ui.value.xiaomi.firstOrNull { it.did == did }?.on ?: false)
+        _ui.update { s -> s.copy(xiaomi = s.xiaomi.map { if (it.did == did) it.copy(on = on) else it }) }
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.xiaomiSetPower(did, on)) }
+    }
+    /** 电视/显示器遥控按键(key_up/…/key_power/…);后端经 6095 下发。 */
+    fun xiaomiKey(did: String, key: String) {
+        if (_ui.value.demoMode) return
+        viewModelScope.launch { report(client.xiaomiAction(did, key)) }
     }
 
     /** 把当前目标追加进各 id 的轨迹拖尾(限长);消失的 id 自动移除。 */

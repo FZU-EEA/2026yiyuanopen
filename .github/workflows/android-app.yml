@@ -74,15 +74,15 @@ jobs:
             sleep 1
             adb shell input tap 240 1500 || true
             sleep 1
-            adb shell input tap 324 2080 || true
+            adb shell input tap 270 2080 || true
             sleep 1
-            adb shell input tap 108 2080 || true
+            adb shell input tap 90 2080 || true
             sleep 5
             adb pull /sdcard/anim.mp4 anim.mp4 || true
-            adb shell input tap 324 2080 || true
+            adb shell input tap 270 2080 || true
             sleep 3
             adb exec-out screencap -p > sensors.png
-            adb shell input tap 540 2080 || true
+            adb shell input tap 450 2080 || true
             sleep 3
             adb exec-out screencap -p > radar.png
             adb shell input swipe 300 720 760 720 400 || true
@@ -91,18 +91,41 @@ jobs:
             adb shell input swipe 540 900 540 480 400 || true
             sleep 1
             adb exec-out screencap -p > radar-tilt.png
-            adb shell input tap 756 2080 || true
+            adb shell input tap 630 2080 || true
             sleep 3
             adb exec-out screencap -p > monitor.png
-            adb shell input tap 972 2080 || true
+            adb shell input tap 810 2080 || true
             sleep 4
             adb exec-out screencap -p > mmwave.png
+            adb shell input tap 905 373 || true
+            sleep 1
+            adb shell input tap 700 720 || true
+            sleep 1
+            adb exec-out screencap -p > mmwave-sim.png
+            adb shell input tap 905 373 || true
+            sleep 1
+            adb shell input tap 990 2080 || true
+            sleep 2
+            adb exec-out screencap -p > presence.png
             adb shell input tap 882 160 || true
             sleep 3
             adb exec-out screencap -p > provision-scan.png
             adb shell input tap 400 1820 || true
             sleep 1
             adb exec-out screencap -p > provision-form.png
+            adb shell input keyevent 4 || true
+            sleep 1
+            adb shell input tap 90 2080 || true
+            sleep 2
+            adb shell input swipe 540 1950 540 480 450 || true
+            sleep 1
+            adb exec-out screencap -p > lamp-card.png
+            adb shell input tap 540 510 || true
+            sleep 2
+            adb exec-out screencap -p > lamp-control.png
+            adb shell am start -S -n com.yiyuan.smarthome/.MainActivity --ez demo true --ez remote true || true
+            sleep 4
+            adb exec-out screencap -p > mmwave-remote.png
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots

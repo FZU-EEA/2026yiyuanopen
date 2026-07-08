@@ -13,6 +13,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
@@ -26,7 +28,7 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,10 +56,21 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.yiyuan.smarthome.AppViewModel
 import com.yiyuan.smarthome.UiState
 import com.yiyuan.smarthome.data.DeviceState
+import com.yiyuan.smarthome.data.LampInfo
+import com.yiyuan.smarthome.data.MmwaveTarget
+import com.yiyuan.smarthome.data.XiaomiDevice
 import kotlin.math.cos
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -70,6 +83,8 @@ private val Tnum = TextStyle(fontFeatureSettings = "tnum")   // 表格数字,实
 @Composable
 fun DevicesScreen(ui: UiState, vm: AppViewModel) {
     var sheetId by remember { mutableStateOf<String?>(null) }
+    var lampSuffix by remember { mutableStateOf<String?>(null) }
+    var xiaomiDid by remember { mutableStateOf<String?>(null) }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
@@ -164,6 +179,24 @@ fun DevicesScreen(ui: UiState, vm: AppViewModel) {
             }
         }
 
+        if (ui.lamps.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                SectionTitle("台灯")
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ui.lamps.forEach { lamp -> LampCard(lamp, vm) { lampSuffix = lamp.suffix } }
+                }
+            }
+        }
+
+        if (ui.xiaomi.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                SectionTitle("米家")
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ui.xiaomi.forEach { dev -> XiaomiCard(dev, vm) { xiaomiDid = dev.did } }
+                }
+            }
+        }
+
         ui.rooms.forEach { room ->
             item(span = { GridItemSpan(maxLineSpan) }) {
                 val t = ui.telemetry[room.id]
@@ -184,6 +217,226 @@ fun DevicesScreen(ui: UiState, vm: AppViewModel) {
     if (sheetDev != null) {
         ModalBottomSheet(onDismissRequest = { sheetId = null }, containerColor = Tok.Card) {
             DeviceDetail(sheetDev, vm)
+        }
+    }
+    val lamp = lampSuffix?.let { s -> ui.lamps.find { it.suffix == s } }
+    if (lamp != null) {
+        ModalBottomSheet(onDismissRequest = { lampSuffix = null }, containerColor = Tok.Card) {
+            LampDetail(lamp, vm)
+        }
+    }
+    val mi = xiaomiDid?.let { id -> ui.xiaomi.find { it.did == id } }
+    if (mi != null) {
+        ModalBottomSheet(onDismissRequest = { xiaomiDid = null }, containerColor = Tok.Card) {
+            XiaomiDetail(mi, vm)
+        }
+    }
+}
+
+private fun effectName(e: String) = when (e) {
+    "rainbow_cycle" -> "彩虹滚动"; "rainbow_chase" -> "彩虹流动"
+    "breath" -> "呼吸"; "off" -> "熄灭"; else -> "纯色"
+}
+
+/** 设备页里的一盏台灯卡:图标(当前色)+ 名字/状态 + 开关;点击打开控制面板。 */
+@Composable
+private fun LampCard(lamp: LampInfo, vm: AppViewModel, onOpen: () -> Unit) {
+    val c = Color(lamp.color.getOrElse(0){135}, lamp.color.getOrElse(1){206}, lamp.color.getOrElse(2){235})
+    GlassSurface(onClick = onOpen, shape = Tile, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).background(
+                if (lamp.power) c else Color.White.copy(alpha = 0.4f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Lightbulb, null, Modifier.size(22.dp),
+                    tint = if (lamp.power) Color.White else Tok.Text2)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(lamp.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    color = Tok.Text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    when { !lamp.online -> "离线"; !lamp.power -> "已关闭"
+                        else -> "${effectName(lamp.effect)} · 亮度 ${(lamp.brightness * 100).toInt()}%" },
+                    fontSize = 12.sp, color = Tok.Text3)
+            }
+            Switch(checked = lamp.power, onCheckedChange = { vm.lampToggle(lamp.suffix) })
+        }
+    }
+}
+
+/** 台灯控制面板(ModalBottomSheet 内容):开关 + 颜色预设 + 亮度 + 特效。 */
+@Composable
+private fun LampDetail(lamp: LampInfo, vm: AppViewModel) {
+    Column(Modifier.padding(24.dp, 0.dp, 24.dp, 32.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val c = Color(lamp.color.getOrElse(0){135}, lamp.color.getOrElse(1){206}, lamp.color.getOrElse(2){235})
+            Box(Modifier.size(44.dp).background(if (lamp.power) c else Tok.IconOffBg, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Lightbulb, null, Modifier.size(24.dp),
+                    tint = if (lamp.power) Color.White else Tok.Text3)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(lamp.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                Text(if (lamp.online) "在线 · MQTT 中转" else "离线",
+                    fontSize = 13.sp, color = if (lamp.online) Tok.GreenText else Tok.Text3)
+            }
+            Switch(lamp.power, { vm.lampToggle(lamp.suffix) })
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("颜色", fontSize = 13.sp, color = Tok.Text2)
+        Spacer(Modifier.height(8.dp))
+        val presets = listOf(
+            Triple(135, 206, 235), Triple(255, 255, 255), Triple(255, 209, 102), Triple(255, 100, 100),
+            Triple(100, 255, 150), Triple(167, 139, 250), Triple(251, 146, 60), Triple(30, 41, 59))
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            presets.forEach { (r, g, b) ->
+                Box(Modifier.weight(1f).aspectRatio(1f)
+                    .background(Color(r, g, b), RoundedCornerShape(10.dp))
+                    .then(pressScale(RoundedCornerShape(10.dp)) { vm.lampColor(lamp.suffix, r, g, b) }))
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        var bv by remember(lamp.suffix, lamp.brightness) { mutableStateOf(lamp.brightness) }
+        Text("亮度 ${(bv * 100).toInt()}%", fontSize = 13.sp, color = Tok.Text2)
+        Slider(value = bv.coerceIn(0f, 1f), onValueChange = { bv = it },
+            onValueChangeFinished = { vm.lampBrightness(lamp.suffix, bv) }, valueRange = 0f..1f)
+        Spacer(Modifier.height(12.dp))
+        Text("特效", fontSize = 13.sp, color = Tok.Text2)
+        Spacer(Modifier.height(8.dp))
+        val effects = listOf("static" to "纯色", "rainbow_cycle" to "彩虹滚动",
+            "rainbow_chase" to "彩虹流动", "breath" to "呼吸", "off" to "熄灭")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(effects) { (id, lab) ->
+                val sel = lamp.effect == id
+                GlassSurface(onClick = { vm.lampEffect(lamp.suffix, id) }, shape = RoundedCornerShape(50)) {
+                    Text(lab, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), fontSize = 13.sp,
+                        color = if (sel) Tok.Blue else Tok.Text2,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                }
+            }
+        }
+    }
+}
+
+private fun xiaomiIcon(type: String): ImageVector = when (type) {
+    "plug" -> Icons.Default.Power
+    "tv" -> Icons.Default.Tv
+    "speaker" -> Icons.Default.Speaker
+    "ac" -> Icons.Default.AcUnit
+    "router" -> Icons.Default.Router
+    "phone" -> Icons.Default.Smartphone
+    "band" -> Icons.Default.Watch
+    "light" -> Icons.Default.Lightbulb
+    "fan" -> Icons.Default.Air
+    else -> Icons.Default.DeviceHub
+}
+
+private fun xiaomiTypeName(t: String) = when (t) {
+    "plug" -> "插座"; "tv" -> "电视/显示器"; "speaker" -> "音箱"; "ac" -> "空调"
+    "router" -> "路由器"; "phone" -> "手机"; "band" -> "手环"; "light" -> "灯"; "fan" -> "风扇"; else -> "设备"
+}
+
+/** 设备页里的一台米家设备卡:插座直接开关,电视点开遥控,其余只读状态。 */
+@Composable
+private fun XiaomiCard(dev: XiaomiDevice, vm: AppViewModel, onOpen: () -> Unit) {
+    val tint = if (dev.on) Tok.Blue else Tok.Text3
+    GlassSurface(onClick = if (dev.controllable) onOpen else null, shape = Tile,
+        modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).background(
+                if (dev.on) tint.copy(alpha = 0.16f) else Tok.IconOffBg, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(xiaomiIcon(dev.type), null, Modifier.size(22.dp), tint = tint)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(dev.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    color = Tok.Text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    buildString {
+                        append(xiaomiTypeName(dev.type))
+                        append(if (dev.controllable) (if (dev.on) " · 开" else " · 关") else " · 只读")
+                        if (dev.valueLabel.isNotBlank()) append(" · ${dev.valueLabel}")
+                    },
+                    fontSize = 12.sp, color = Tok.Text3)
+            }
+            when {
+                dev.type == "plug" && dev.controllable ->
+                    Switch(checked = dev.on, onCheckedChange = { vm.xiaomiToggle(dev.did) })
+                dev.type == "tv" && dev.controllable ->
+                    Icon(Icons.Default.SettingsRemote, null, Modifier.size(22.dp), tint = Tok.Text2)
+                else -> {}
+            }
+        }
+    }
+}
+
+/** 米家控制面板:电源开关(插座 MIoT / 电视 6095+WoL)+ 电视遥控键盘。 */
+@Composable
+private fun XiaomiDetail(dev: XiaomiDevice, vm: AppViewModel) {
+    Column(Modifier.padding(24.dp, 0.dp, 24.dp, 32.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).background(if (dev.on) Tok.BlueTint else Tok.IconOffBg, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(xiaomiIcon(dev.type), null, Modifier.size(24.dp), tint = if (dev.on) Tok.Blue else Tok.Text3)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(dev.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                Text(xiaomiTypeName(dev.type) + (if (dev.on) " · 开机" else " · 关机"),
+                    fontSize = 13.sp, color = if (dev.on) Tok.GreenText else Tok.Text3)
+            }
+            Switch(dev.on, { vm.xiaomiToggle(dev.did) })
+        }
+        if (dev.type == "tv" && dev.remote) {
+            Spacer(Modifier.height(20.dp))
+            Text("遥控", fontSize = 13.sp, color = Tok.Text2)
+            Spacer(Modifier.height(10.dp))
+            TvRemote(dev.did, vm)
+        }
+    }
+}
+
+/** 电视/显示器方向遥控键盘(经后端 6095 下发)。 */
+@Composable
+private fun TvRemote(did: String, vm: AppViewModel) {
+    @Composable
+    fun keyBox(icon: ImageVector, key: String, tint: Color = Tok.Text1, bg: Color = Color.White.copy(alpha = 0.55f)) {
+        Box(Modifier.size(56.dp)
+            .then(pressScale(CircleShape) { vm.xiaomiKey(did, key) })
+            .background(bg, CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(24.dp), tint = tint)
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 方向 + OK 十字
+        keyBox(Icons.Default.KeyboardArrowUp, "key_up")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            keyBox(Icons.Default.KeyboardArrowLeft, "key_left")
+            Box(Modifier.size(56.dp)
+                .then(pressScale(CircleShape) { vm.xiaomiKey(did, "key_ok") })
+                .background(Tok.BlueTint, CircleShape), contentAlignment = Alignment.Center) {
+                Text("OK", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A5FCC))
+            }
+            keyBox(Icons.Default.KeyboardArrowRight, "key_right")
+        }
+        keyBox(Icons.Default.KeyboardArrowDown, "key_down")
+        Spacer(Modifier.height(4.dp))
+        // 返回 / 主页 / 菜单
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            keyBox(Icons.AutoMirrored.Filled.ArrowBack, "key_back")
+            keyBox(Icons.Default.Home, "key_home")
+            keyBox(Icons.Default.Menu, "key_menu")
+        }
+        // 音量- / 电源 / 音量+
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            keyBox(Icons.AutoMirrored.Filled.VolumeDown, "key_vol_down")
+            keyBox(Icons.Default.PowerSettingsNew, "key_power",
+                tint = Color.White, bg = Color(0xFFE5484D))
+            keyBox(Icons.AutoMirrored.Filled.VolumeUp, "key_vol_up")
         }
     }
 }
@@ -342,9 +595,11 @@ private fun PowerHero(ui: UiState) {
 /* ═══════════════════ 传感器 EC200U ═══════════════════ */
 
 @Composable
-fun SensorScreen(ui: UiState) {
+fun SensorScreen(ui: UiState, vm: AppViewModel) {
     val m = ui.ec200u
     if (m == null && !ui.connected) { Loading(ui.statusLine); return }
+    var showMap by remember { mutableStateOf(false) }
+    if (showMap) MapDialog(vm.ecCloud.mapUrl()) { showMap = false }
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -355,6 +610,9 @@ fun SensorScreen(ui: UiState) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row { StatusChip(ui.ec200uHasData, "EC200U · 在线", "EC200U · 暂无数据") }
         }
+        item(span = { GridItemSpan(maxLineSpan) }) { MapEntryCard(m?.lat, m?.lon, m?.fix) { showMap = true } }
+        item(span = { GridItemSpan(maxLineSpan) }) { TtsCard(vm) }
+        item(span = { GridItemSpan(maxLineSpan) }) { AlarmCard(ui, vm) }
         if (ui.asr.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
             GlassSurface(shape = Tile) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -406,7 +664,7 @@ fun SensorScreen(ui: UiState) {
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                GpsCard(m.lat, m.lon, m.alt, m.sats, m.fix, m.spd, m.utc)
+                GpsCard(m.lat, m.lon, m.alt, m.sats, m.fix, m.spd, m.utc) { showMap = true }
             }
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("环境数据") }
             item { MetricTile(Icons.Default.Thermostat, Tok.Orange, "温度", m.temp?.f1(), "°C") }
@@ -419,8 +677,8 @@ fun SensorScreen(ui: UiState) {
 
 @Composable
 private fun GpsCard(lat: Double?, lon: Double?, alt: Double?, sats: Int?, fix: String?,
-                    spd: Double?, utc: String?) {
-    GlassSurface(shape = Tile) {
+                    spd: Double?, utc: String?, onMap: () -> Unit) {
+    GlassSurface(shape = Tile, onClick = onMap) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(32.dp).background(Tok.BlueTint, RoundedCornerShape(10.dp)),
@@ -458,6 +716,192 @@ private fun GpsField(label: String, value: String?, modifier: Modifier = Modifie
         Spacer(Modifier.height(2.dp))
         Text(value ?: "—", fontSize = 15.sp, fontWeight = FontWeight.Medium,
             color = Tok.Text1, style = Tnum)
+    }
+}
+
+/* ── EC200U 地图入口 + 全屏地图(嵌云端 /map:高德中文瓦片 + 实时位置 + 轨迹) ── */
+@Composable
+private fun MapEntryCard(lat: Double?, lon: Double?, fix: String?, onOpen: () -> Unit) {
+    val located = lat != null && lon != null && (fix == "3D" || fix == "2D")
+    GlassSurface(shape = Tile, onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).background(Tok.Blue, RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Map, null, Modifier.size(24.dp), tint = Color.White)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("位置地图", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                Text(
+                    if (located) "实时位置 %.5f, %.5f · 点击查看轨迹".format(lat, lon)
+                    else "点击打开地图 · 查看历史轨迹",
+                    fontSize = 12.sp, color = Tok.Text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Default.ChevronRight, null, Modifier.size(22.dp), tint = Tok.Text3)
+        }
+    }
+}
+
+@Composable
+private fun MapDialog(url: String, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = Color.Black) {
+            Box(Modifier.fillMaxSize()) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            webViewClient = WebViewClient()
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.loadWithOverviewMode = true
+                            settings.useWideViewPort = true
+                            loadUrl(url)
+                        }
+                    },
+                    onRelease = { it.destroy() })
+                FilledIconButton(onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .statusBarsPadding().padding(12.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.55f))) {
+                    Icon(Icons.Default.Close, "关闭", tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+/* ── EC200U 语音播报(TTS 下发到设备喇叭) ── */
+@Composable
+private fun TtsCard(vm: AppViewModel) {
+    var text by remember { mutableStateOf("") }
+    val quick = listOf("我回来了", "该吃饭了", "有人在家吗", "注意安全", "我在这里")
+    GlassSurface(shape = Tile, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).background(
+                    Brush.linearGradient(listOf(Color(0xFFA78BFA), Color(0xFF7E57C2))),
+                    RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Campaign, null, Modifier.size(23.dp), tint = Color.White)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("语音播报", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                    Text("让设备开口说话 · 打字或点短语", fontSize = 12.sp, color = Tok.Text3)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(quick) { q ->
+                    Surface(shape = RoundedCornerShape(50), color = Color(0xFFF1ECFB),
+                        onClick = { vm.ecTts(q) }) {
+                        Text(q, Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
+                            fontSize = 13.sp, color = Color(0xFF6D4CB0), fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = text, onValueChange = { if (it.length <= 200) text = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("自定义播报内容…") },
+                    singleLine = true, shape = RoundedCornerShape(14.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                FilledIconButton(
+                    onClick = { vm.ecTts(text); text = "" },
+                    enabled = text.isNotBlank(),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF7E57C2))) {
+                    Icon(Icons.Default.Send, "发送", tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+/* ── EC200U 碰撞报警(超过阈值自动拨打紧急电话:开关 + 灵敏度 + 紧急联系人) ── */
+@Composable
+private fun AlarmCard(ui: UiState, vm: AppViewModel) {
+    val alert = ui.ecAlert
+    val cfg = ui.ecConfig
+    val on = alert?.enabled ?: false
+    val thr = alert?.threshold ?: cfg?.threshold ?: 25.0
+    GlassSurface(shape = Tile, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            // 彩色头条:开启=暖红渐变,关闭=灰
+            Row(Modifier.fillMaxWidth().background(
+                if (on) Brush.linearGradient(listOf(Color(0xFFFF7043), Color(0xFFFF5277)))
+                else Brush.linearGradient(listOf(Color(0xFFB0B6BF), Color(0xFF949AA3))))
+                .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Shield, null, Modifier.size(23.dp), tint = Color.White)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("碰撞报警", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(if (on) "撞击超过 ${"%.0f".format(thr)}g 自动拨打紧急电话" else "已关闭 · 打开后自动守护",
+                        fontSize = 12.sp, color = Color.White.copy(alpha = 0.92f))
+                }
+                Switch(checked = on, onCheckedChange = { vm.ecSetAlertEnabled(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = Color.White.copy(alpha = 0.45f),
+                        uncheckedThumbColor = Color.White,
+                        uncheckedTrackColor = Color.White.copy(alpha = 0.30f)))
+            }
+            Column(Modifier.padding(16.dp)) {
+                var thrLocal by remember(thr) { mutableStateOf(thr.toFloat()) }
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("触发灵敏度", fontSize = 13.sp, color = Tok.Text2)
+                    Spacer(Modifier.weight(1f))
+                    Text("${"%.0f".format(thrLocal)}", fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        color = Tok.Red, style = Tnum)
+                    Text(" g", fontSize = 13.sp, color = Tok.Text2, modifier = Modifier.padding(bottom = 3.dp))
+                }
+                Slider(value = thrLocal.coerceIn(5f, 60f), onValueChange = { thrLocal = it },
+                    onValueChangeFinished = { vm.ecSetThreshold(thrLocal.toDouble()) },
+                    valueRange = 5f..60f,
+                    colors = SliderDefaults.colors(thumbColor = Tok.Red, activeTrackColor = Tok.Red))
+                Row {
+                    Text("灵敏（轻碰即报）", fontSize = 11.sp, color = Tok.Text3)
+                    Spacer(Modifier.weight(1f))
+                    Text("迟钝（剧烈才报）", fontSize = 11.sp, color = Tok.Text3)
+                }
+                Spacer(Modifier.height(14.dp))
+                PhoneRow("紧急联系人", cfg?.emergencyPhone ?: alert?.number ?: "", Icons.Default.LocalHospital,
+                    onSave = { vm.ecSetEmergency(it) }, onCall = { vm.ecCall(it) })
+                Spacer(Modifier.height(10.dp))
+                PhoneRow("常用电话", cfg?.phoneNumber ?: "", Icons.Default.Person,
+                    onSave = { vm.ecSetPhone(it) }, onCall = { vm.ecCall(it) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneRow(label: String, value: String, icon: ImageVector,
+                     onSave: (String) -> Unit, onCall: (String) -> Unit) {
+    var num by remember(value) { mutableStateOf(value) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = num, onValueChange = { num = it.filter { c -> c.isDigit() || c == '+' } },
+            modifier = Modifier.weight(1f),
+            label = { Text(label, fontSize = 12.sp) },
+            leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = Tok.Text3) },
+            singleLine = true, shape = RoundedCornerShape(14.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+        )
+        Spacer(Modifier.width(8.dp))
+        TextButton(onClick = { onSave(num) }, enabled = num != value) { Text("保存") }
+        FilledIconButton(onClick = { onCall(num) }, enabled = num.isNotBlank(),
+            modifier = Modifier.size(40.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Tok.Green)) {
+            Icon(Icons.Default.Call, "拨打", Modifier.size(18.dp), tint = Color.White)
+        }
     }
 }
 
@@ -831,23 +1275,175 @@ private val MMW_COLORS = listOf(
 private fun mmwColor(id: Int, inside: Boolean) =
     if (inside) MMW_COLORS[(id - 1).mod(MMW_COLORS.size)] else Color(0xFF888888)
 
+/* ═══════════════════ 人体存在(E54-24LD12B) ═══════════════════ */
+
 @Composable
-fun MmwaveScreen(ui: UiState) {
-    val tm = rememberTextMeasurer()
-    val targets = ui.mmwave
-    val trails = ui.mmwaveTrails
+fun PresenceScreen(ui: UiState) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusChip(ui.mmwaveOnline, "在线", "离线")
+            StatusChip(ui.presenceOnline, "在线", "离线")
             Spacer(Modifier.weight(1f))
-            Text("走廊人员定位 · ${targets.size} 人", fontSize = 12.sp, color = Tok.Text2, style = Tnum)
+            Text("人体存在感应 · ${ui.presence.size} 个传感器", fontSize = 12.sp, color = Tok.Text2, style = Tnum)
+        }
+        Spacer(Modifier.height(12.dp))
+        if (ui.presence.isEmpty()) {
+            GlassSurface(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (ui.presenceOnline) "云端在线,但没有传感器上报\n检查 XIAO 是否连上 WiFi(天线!)"
+                        else "等待传感器数据…",
+                        fontSize = 13.sp, color = Tok.Text3, lineHeight = 20.sp)
+                }
+            }
+        }
+        ui.presence.forEach { s ->
+            val stateLabel = when (s.state) {
+                1 -> "运动"; 2 -> "静止"; 3 -> "运动 + 静止"; else -> "无人"
+            }
+            GlassSurface(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(52.dp).background(
+                            if (s.present) Tok.Green.copy(alpha = 0.9f) else Tok.IconOffBg, CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            Text(if (s.present) "有" else "无", fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (s.present) Color.White else Tok.Text3)
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column {
+                            Text(if (s.present) "有人 · $stateLabel" else "无人",
+                                fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                            Text("传感器 ${s.id} · 0.2~4.5m", fontSize = 12.sp, color = Tok.Text3)
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    PresenceBar("运动距离", s.mvCm, s.mvE, Color(0xFFF0883E))
+                    Spacer(Modifier.height(12.dp))
+                    PresenceBar("静止距离", s.stCm, s.stE, Tok.Blue)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun PresenceBar(label: String, cm: Int, energy: Int, color: Color) {
+    Column {
+        Row {
+            Text("$label $cm cm", fontSize = 13.sp, color = Tok.Text2, style = Tnum)
+            Spacer(Modifier.weight(1f))
+            Text("能量 $energy", fontSize = 12.sp, color = Tok.Text3, style = Tnum)
+        }
+        Spacer(Modifier.height(5.dp))
+        Box(Modifier.fillMaxWidth().height(8.dp)
+            .background(Tok.IconOffBg, RoundedCornerShape(4.dp))) {
+            Box(Modifier.fillMaxWidth((cm / 450f).coerceIn(0f, 1f)).height(8.dp)
+                .background(color, RoundedCornerShape(4.dp)))
+        }
+    }
+}
+
+/* 光斑灯条:毫米波目标 → 虚拟 WS2812 灯条上的高斯光斑(移植 humanthere_2812 渲染)。
+   y=左右偏→灯条位置;|x|=深度→近窄亮暖(红)、远宽暗冷(蓝);多目标亮度叠加。 */
+@Composable
+private fun MmwaveLightStrip(targets: List<MmwaveTarget>) {
+    GlassSurface(shape = RoundedCornerShape(20.dp), level = GlassLevel.Dark, modifier = Modifier.fillMaxWidth()) {
+        Canvas(Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 14.dp, vertical = 12.dp)) {
+            val n = 120
+            val buf = Array(n) { floatArrayOf(0f, 0f, 0f) }
+            targets.forEach { t ->
+                val pos = (t.y / 4f).coerceIn(0f, 1f)                 // Y_SPAN=4
+                val close = 1f - (abs(t.x) / 5f).coerceIn(0f, 1f)     // PY_MAX=5
+                val c = pos * (n - 1)
+                val sigma = 2.5f + (20f - 2.5f) * (1f - close)        // 近窄远宽(灯)
+                val amp = 0.45f + (1f - 0.45f) * close
+                val hue = (((240f + (0f - 240f) * close) % 360f) + 360f) % 360f
+                val hc = Color.hsv(hue, 1f, 1f)
+                val cr = hc.red * 255f; val cg = hc.green * 255f; val cb = hc.blue * 255f
+                val inv = 1f / (2f * sigma * sigma)
+                val lo = max(0, (c - 3f * sigma).toInt()); val hi = min(n, (c + 3f * sigma).toInt() + 1)
+                for (i in lo until hi) {
+                    val d = i - c; val g = exp(-d * d * inv) * amp
+                    buf[i][0] += cr * g; buf[i][1] += cg * g; buf[i][2] += cb * g
+                }
+            }
+            val gap = 1.5.dp.toPx(); val cw = (size.width - (n - 1) * gap) / n
+            val ch = size.height * 0.72f; val cyc = size.height / 2f; val rad = CornerRadius(1.5.dp.toPx())
+            for (i in 0 until n) {
+                val r = min(255f, buf[i][0]); val g = min(255f, buf[i][1]); val b = min(255f, buf[i][2])
+                val color = if (r + g + b > 8f) Color(r / 255f, g / 255f, b / 255f) else Color(0xFF141C24)
+                drawRoundRect(color, topLeft = Offset(i * (cw + gap), cyc - ch / 2f),
+                    size = Size(cw, ch), cornerRadius = rad)
+            }
+        }
+    }
+}
+
+@Composable
+fun MmwaveScreen(ui: UiState, vm: AppViewModel, onOpenRemote: () -> Unit = {}) {
+    val tm = rememberTextMeasurer()
+    val targets = ui.mmwave
+    val trails = ui.mmwaveTrails
+    val simColor = Color(0xFFE84AC4)
+    val simMode = ui.simActive && ui.simTarget != null
+    val shown = if (simMode) listOf(ui.simTarget!!) else targets
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusChip(ui.mmwaveOnline || ui.simActive, "在线", "离线")
+            Spacer(Modifier.weight(1f))
+            Text("走廊人员定位 · ${shown.size} 人",
+                fontSize = 12.sp, color = Tok.Text2, style = Tnum)
+            Spacer(Modifier.width(10.dp))
+            val simBg = if (ui.simActive) simColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.5f)
+            Surface(shape = RoundedCornerShape(50), color = simBg,
+                modifier = Modifier.then(pressScale(RoundedCornerShape(50)) { vm.setMmwaveSim(!ui.simActive) })) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.TouchApp, null, Modifier.size(15.dp),
+                        tint = if (ui.simActive) simColor else Tok.Text2)
+                    Spacer(Modifier.width(5.dp))
+                    Text("1", fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold, color = if (ui.simActive) simColor else Tok.Text2)
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
         GlassSurface(shape = RoundedCornerShape(24.dp), level = GlassLevel.Dark,
             modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().aspectRatio(1.35f)) {
-                Canvas(Modifier.fillMaxSize().padding(12.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1.12f)) {
+                Canvas(Modifier.fillMaxSize().padding(12.dp)
+                    .pointerInput(ui.simActive) {                      // 拖拽放点(米)
+                        if (!ui.simActive) return@pointerInput
+                        val pd = 16.dp.toPx()
+                        val cx = size.width / 2f
+                        val pm = min((size.height - pd * 2) / MMW_MAXR,
+                            (size.width / 2f - pd) / (MMW_MAXR * sin(MMW_FOV * 0.017453f)))
+                        fun place(p: Offset) = vm.updateMmwaveSim(
+                            ((p.x - cx) / pm).coerceIn(-MMW_MAXR, MMW_MAXR),
+                            ((p.y - pd) / pm).coerceIn(0.05f, MMW_MAXR))
+                        detectDragGestures(
+                            onDragStart = { place(it) },
+                            onDrag = { c, _ -> place(c.position); c.consume() },
+                            onDragEnd = { vm.commitMmwaveSim() })
+                    }
+                    .pointerInput(ui.simActive) {                      // 点按放点
+                        if (!ui.simActive) return@pointerInput
+                        val pd = 16.dp.toPx()
+                        val cx = size.width / 2f
+                        val pm = min((size.height - pd * 2) / MMW_MAXR,
+                            (size.width / 2f - pd) / (MMW_MAXR * sin(MMW_FOV * 0.017453f)))
+                        detectTapGestures { p ->
+                            vm.updateMmwaveSim(
+                                ((p.x - cx) / pm).coerceIn(-MMW_MAXR, MMW_MAXR),
+                                ((p.y - pd) / pm).coerceIn(0.05f, MMW_MAXR))
+                            vm.commitMmwaveSim()
+                        }
+                    }
+                ) {
                     val pad = 16.dp.toPx()
                     val ox = size.width / 2f
                     val oy = pad                       // 传感器原点=顶部中央(墙在顶)
@@ -892,8 +1488,8 @@ fun MmwaveScreen(ui: UiState) {
                     tri.lineTo(o0.x - 5.dp.toPx(), o0.y + 4.dp.toPx())
                     tri.lineTo(o0.x + 5.dp.toPx(), o0.y + 4.dp.toPx()); tri.close()
                     drawPath(tri, Color(0xFFF1C40F))
-                    // 轨迹拖尾
-                    trails.forEach { (id, hist) ->
+                    // 轨迹拖尾(模拟时隐藏)
+                    if (!simMode) trails.forEach { (id, hist) ->
                         if (hist.size >= 2) {
                             val p = Path(); var first = true
                             hist.forEach { h ->
@@ -904,16 +1500,18 @@ fun MmwaveScreen(ui: UiState) {
                                 style = Stroke(1.6.dp.toPx()))
                         }
                     }
-                    // 目标点 + 编号
-                    targets.forEach { t ->
-                        val o = proj(t.x, t.y); val col = mmwColor(t.id, t.inside)
-                        drawCircle(col.copy(alpha = 0.22f), 12.dp.toPx(), o)
-                        drawCircle(col, 6.dp.toPx(), o)
-                        drawCircle(Color.White, 6.dp.toPx(), o, style = Stroke(1.2.dp.toPx()))
-                        drawText(tm, "#${t.id}",
-                            topLeft = Offset(o.x + 8.dp.toPx(), o.y - 17.dp.toPx()),
-                            style = TextStyle(color = if (t.inside) Color.White else Color(0xFFAAAAAA),
-                                fontSize = 11.sp, fontWeight = FontWeight.Bold))
+                    // 目标点 + 编号(模拟目标用洋红 + 外环 + "手动")
+                    shown.forEach { t ->
+                        val o = proj(t.x, t.y); val col = if (simMode) simColor else mmwColor(t.id, t.inside)
+                        drawCircle(col.copy(alpha = 0.22f), 16.dp.toPx(), o)
+                        drawCircle(col, 8.dp.toPx(), o)
+                        drawCircle(Color.White, 8.dp.toPx(), o, style = Stroke(1.5.dp.toPx()))
+                        if (simMode) drawCircle(col, 20.dp.toPx(), o, style = Stroke(2.dp.toPx()))
+                        drawText(tm, if (simMode) "1" else "#${t.id}",
+                            topLeft = Offset(o.x + 12.dp.toPx(), o.y - 20.dp.toPx()),
+                            style = TextStyle(
+                                color = if (simMode) col else if (t.inside) Color.White else Color(0xFFAAAAAA),
+                                fontSize = 14.sp, fontWeight = FontWeight.Bold))
                     }
                 }
                 Surface(shape = RoundedCornerShape(6.dp), color = Color(0x66000000),
@@ -921,22 +1519,51 @@ fun MmwaveScreen(ui: UiState) {
                     Text("走廊 · ±60° / 8m", fontSize = 10.sp, color = Color(0x99FFFFFF),
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
                 }
-                if (targets.isEmpty())
+                if (ui.simActive && ui.simTarget == null)
+                    Text("点按雷达图放置一个人 · 可拖动",
+                        color = Color(0xE6E84AC4), fontSize = 13.sp, modifier = Modifier.align(Alignment.Center))
+                else if (shown.isEmpty())
                     Text(if (ui.mmwaveOnline) "走廊无人" else "等待雷达数据…",
                         color = Color(0x80FFFFFF), fontSize = 13.sp, modifier = Modifier.align(Alignment.Center))
             }
         }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("光斑灯条 · HUMANTHERE", fontSize = 12.sp, color = Tok.Text2)
+            Spacer(Modifier.weight(1f))
+            Text("近暖窄 · 远冷宽", fontSize = 10.sp, color = Tok.Text3)
+        }
+        Spacer(Modifier.height(8.dp))
+        MmwaveLightStrip(shown)
+        Spacer(Modifier.height(10.dp))
+        GlassSurface(shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().then(pressScale(RoundedCornerShape(16.dp)) { onOpenRemote() })) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp).background(Tok.Blue.copy(alpha = 0.14f), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Bluetooth, null, Modifier.size(18.dp), tint = Tok.Blue)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("手动遥控光斑条", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                    Text("触屏拖动模拟人的位置 · 蓝牙直连实体灯条", fontSize = 11.sp, color = Tok.Text3)
+                }
+                Icon(Icons.Filled.KeyboardArrowRight, null, tint = Tok.Text3)
+            }
+        }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("检测到的人", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+            Text("检测到的人", fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold, color = Tok.Text1)
             Spacer(Modifier.weight(1f))
-            Text("${targets.size} 个", fontSize = 12.sp, color = Tok.Text2, style = Tnum)
+            Text("${shown.size} 个", fontSize = 12.sp, color = Tok.Text2, style = Tnum)
         }
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 12.dp)) {
-            items(targets, key = { it.id }) { t ->
-                val col = mmwColor(t.id, t.inside)
+            items(shown, key = { it.id }) { t ->
+                val col = if (simMode) simColor else mmwColor(t.id, t.inside)
                 GlassSurface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {

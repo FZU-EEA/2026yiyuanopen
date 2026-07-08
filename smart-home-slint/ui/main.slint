@@ -32,6 +32,7 @@ import { EnergyPage, RoomBarData, DeviceUsageData } from "components/energy-page
 import { LockScreen, WeatherDayData } from "components/lock-screen.slint";
 import { DoorbellOverlay } from "components/doorbell-overlay.slint";
 import { BottomNavBar, BottomNavItem } from "components/bottom-nav-bar.slint";
+import { SenseTabs } from "components/sense-tabs.slint";
 import { AqAdviceBar } from "components/aq-advice-bar.slint";
 import { XiaomiPage, XiaomiDeviceData } from "components/xiaomi-page.slint";
 import { MqttPage, MqttLampData, MqttStripData } from "components/mqtt-page.slint";
@@ -114,6 +115,18 @@ export struct MmwaveTargetData {
     trail-commands: string,
 }
 
+export struct PresenceData {
+    id: string,
+    present: bool,
+    state-label: string,
+    mv-cm: int,
+    mv-e: int,
+    st-cm: int,
+    st-e: int,
+    mv-frac: float,
+    st-frac: float,
+}
+
 export component AppWindow inherits Window {
     title: "智能家居 · Smart Home";
     preferred-width: 1280px;
@@ -145,6 +158,13 @@ export component AppWindow inherits Window {
     in property <[EcMetric]> ec-metrics: [];
     in property <bool> ec-has-data: false;
     in property <string> asr-text: "";
+    // EC200U 控制(碰撞报警 + 语音播报,采集页触屏用;Rust 端调板子后端 /api/ec/*)
+    in property <bool> ec-alarm-on: false;
+    in property <float> ec-threshold: 25.0;
+    in property <string> ec-emergency: "";
+    callback ec-toggle-alarm(bool);
+    callback ec-set-threshold(float);
+    callback ec-tts(string);
     in property <string> music-title: "未在播放";
     in property <string> music-artist: "";
     in property <float> music-progress: 0.0;
@@ -155,6 +175,11 @@ export component AppWindow inherits Window {
 
     // Tabs
     in-out property <string> active-tab: "home";
+    // 「感知」分组:雷达/毫米波/在场 收在一个 tab 下,sense-sub 记住上次子页
+    in-out property <string> sense-sub: "lidar";
+    // 「更多」弹层(能耗/自动化/MQTT/设置)
+    in-out property <bool> show-more-sheet: false;
+    in property <[BottomNavItem]> more-nav-items: [];
 
     // ==== Batch 1 additions ====
     in property <[ActivityData]> activities: [];
@@ -264,6 +289,9 @@ export component AppWindow inherits Window {
     in property <[MmwaveTargetData]> mmwave-targets: [];
     in property <bool> mmwave-online: false;
     in property <string> mmwave-grid-commands;
+    // 人体存在传感器(12B): Rust 端 presence_update WS 帧灌入
+    in property <[PresenceData]> presence-sensors: [];
+    in property <bool> presence-online: false;
     // BEV gestures → Rust relays to lidar-bev /ctl (server re-projects).
     // pan args are per-event drag deltas as a fraction of the view box;
     // zoom is a range multiplier (<1 zoom-in, >1 zoom-out).
@@ -1008,6 +1036,10 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     padding: 16px;
                     spacing: 8px;
+                    SenseTabs {
+                        active: "lidar";
+                        pick(id) => { root.sense-sub = id; root.tab-changed(id); }
+                    }
                     Text {
                         text: "雷达点云 · 实时 BEV";
                         color: white;
@@ -1101,6 +1133,10 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     padding: 14px;
                     spacing: 10px;
+                    SenseTabs {
+                        active: "mmwave";
+                        pick(id) => { root.sense-sub = id; root.tab-changed(id); }
+                    }
                     Text {
                         text: "毫米波雷达 · 走廊人员定位";
                         font-size: 16px; font-weight: 700; color: white;
@@ -1116,23 +1152,23 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         alignment: center;
                         Rectangle {
-                            width: 360px; height: 270px;
+                            width: 640px; height: 480px;
                             background: #0d1b2a;
                             border-radius: 12px;
                             border-width: 1px; border-color: #1c2a3f;
                             clip: true;
                             // 静态网格(距离环 + 角度线 + 有效范围多边形)
                             Path {
-                                x: 0; y: 0; width: 360px; height: 270px;
+                                x: 0; y: 0; width: 640px; height: 480px;
                                 commands: root.mmwave-grid-commands;
-                                viewbox-width: 360; viewbox-height: 270;
+                                viewbox-width: 640; viewbox-height: 480;
                                 stroke: #274060; stroke-width: 1px; fill: transparent;
                             }
                             // 轨迹拖尾(每目标一条)
                             for t in root.mmwave-targets : Path {
-                                x: 0; y: 0; width: 360px; height: 270px;
+                                x: 0; y: 0; width: 640px; height: 480px;
                                 commands: t.trail-commands;
-                                viewbox-width: 360; viewbox-height: 270;
+                                viewbox-width: 640; viewbox-height: 480;
                                 stroke: t.col; stroke-width: 1.6px; fill: transparent;
                                 opacity: 0.55;
                             }
@@ -1154,7 +1190,7 @@ export component AppWindow inherits Window {
                                 color: t.inside ? white : #aaaaaa;
                             }
                             if (root.mmwave-targets.length == 0) : Text {
-                                x: 0; y: 0; width: 360px; height: 270px;
+                                x: 0; y: 0; width: 640px; height: 480px;
                                 horizontal-alignment: center; vertical-alignment: center;
                                 text: root.mmwave-online ? "走廊无人" : "等待雷达数据…";
                                 color: #5b7aa8; font-size: 13px;
@@ -1186,6 +1222,106 @@ export component AppWindow inherits Window {
                                 horizontal-stretch: 1;
                             }
                         }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+
+            // ============ 人体存在 / PRESENCE TAB ============
+            if (active-tab == "presence") : Rectangle {
+                property <float> mount-t: 0;
+                init => { mount-t = 1; }
+                animate mount-t { duration: 260ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+                opacity: mount-t;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 12px;
+                    SenseTabs {
+                        active: "presence";
+                        pick(id) => { root.sense-sub = id; root.tab-changed(id); }
+                    }
+                    Text {
+                        text: "人体存在 · E54-24LD12B";
+                        font-size: 16px; font-weight: 700; color: white;
+                    }
+                    Text {
+                        text: root.presence-online
+                            ? "● 在线 · \{root.presence-sensors.length} 个传感器"
+                            : "○ 等待传感器数据…";
+                        font-size: 12px;
+                        color: root.presence-online ? #4caf50 : #888888;
+                    }
+                    for s in root.presence-sensors : Rectangle {
+                        height: 190px;
+                        border-radius: 12px;
+                        background: #131822;
+                        border-width: 1px; border-color: #1f2632;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Rectangle {
+                                    width: 46px; height: 46px; border-radius: 23px;
+                                    background: s.present ? #1e8e3e : #333a46;
+                                    Text {
+                                        text: s.present ? "有" : "无";
+                                        color: white; font-size: 18px; font-weight: 700;
+                                        horizontal-alignment: center; vertical-alignment: center;
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    Text {
+                                        text: (s.present ? "有人 · " : "无人 · ") + s.state-label;
+                                        color: white; font-size: 16px; font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: "传感器 " + s.id;
+                                        color: #7a8494; font-size: 11px;
+                                    }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            // 运动距离条
+                            VerticalLayout {
+                                spacing: 3px;
+                                Text {
+                                    text: "运动距离 \{s.mv-cm} cm · 能量 \{s.mv-e}";
+                                    color: #f0883e; font-size: 12px;
+                                }
+                                Rectangle {
+                                    height: 8px; border-radius: 4px; background: #1c2330;
+                                    Rectangle {
+                                        x: 0; height: parent.height; border-radius: 4px;
+                                        width: parent.width * s.mv-frac;
+                                        background: #f0883e;
+                                    }
+                                }
+                            }
+                            // 静止距离条
+                            VerticalLayout {
+                                spacing: 3px;
+                                Text {
+                                    text: "静止距离 \{s.st-cm} cm · 能量 \{s.st-e}";
+                                    color: #58a6ff; font-size: 12px;
+                                }
+                                Rectangle {
+                                    height: 8px; border-radius: 4px; background: #1c2330;
+                                    Rectangle {
+                                        x: 0; height: parent.height; border-radius: 4px;
+                                        width: parent.width * s.st-frac;
+                                        background: #58a6ff;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (root.presence-sensors.length == 0 && root.presence-online) : Text {
+                        text: "云端在线, 但没有传感器上报 — 检查 XIAO 是否连上 WiFi";
+                        color: #5b7aa8; font-size: 13px;
                     }
                     Rectangle { vertical-stretch: 1; }
                 }
@@ -1273,7 +1409,103 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                // Filler keeps the two cards anchored at top of the tab.
+                // EC200U 控制卡:碰撞报警(开关+灵敏度 stepper)+ 语音播报快捷短语(触屏免键盘)
+                GlassCard {
+                    vertical-stretch: 0;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 15px;
+                        // ── 碰撞报警行 ──
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Rectangle {
+                                width: 38px; height: 38px; border-radius: 11px;
+                                y: (parent.height - self.height) / 2;
+                                background: Theme.rose.with-alpha(0.16);
+                                Text {
+                                    text: "\u{e7f7}"; font-family: "Material Icons"; font-size: 19px;
+                                    color: Theme.rose; horizontal-alignment: center; vertical-alignment: center;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1; alignment: center; spacing: 2px;
+                                Text {
+                                    text: "碰撞报警"; font-size: 15px; font-weight: 700; color: Theme.text1;
+                                }
+                                Text {
+                                    text: root.ec-alarm-on
+                                        ? "撞击超过 \{round(root.ec-threshold)}g 拨打 " + (root.ec-emergency != "" ? root.ec-emergency : "紧急电话")
+                                        : "已关闭 · 打开后自动守护";
+                                    font-size: 11px; color: Theme.text3; overflow: elide;
+                                }
+                            }
+                            // pill 开关
+                            Rectangle {
+                                width: 52px; height: 30px; border-radius: 15px;
+                                y: (parent.height - self.height) / 2;
+                                background: root.ec-alarm-on ? Theme.rose : Theme.pill-off;
+                                animate background { duration: 200ms; }
+                                Rectangle {
+                                    width: 24px; height: 24px; border-radius: 12px; background: white;
+                                    y: 3px;
+                                    x: root.ec-alarm-on ? parent.width - self.width - 3px : 3px;
+                                    animate x { duration: 200ms; easing: ease-in-out; }
+                                }
+                                TouchArea { clicked => { root.ec-toggle-alarm(!root.ec-alarm-on); } }
+                            }
+                        }
+                        // ── 灵敏度 stepper ──
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: "触发灵敏度"; font-size: 13px; color: Theme.text2; vertical-alignment: center;
+                            }
+                            Rectangle { horizontal-stretch: 1; background: transparent; }
+                            Rectangle {
+                                width: 38px; height: 38px; border-radius: 10px; background: Theme.accent-soft;
+                                Text { text: "−"; font-size: 22px; color: Theme.accent;
+                                       horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.ec-set-threshold(max(5.0, root.ec-threshold - 5.0)); } }
+                            }
+                            Text {
+                                text: "\{round(root.ec-threshold)} g"; min-width: 58px;
+                                font-size: 17px; font-weight: 700; color: Theme.rose;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            Rectangle {
+                                width: 38px; height: 38px; border-radius: 10px; background: Theme.accent-soft;
+                                Text { text: "+"; font-size: 20px; color: Theme.accent;
+                                       horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.ec-set-threshold(min(60.0, root.ec-threshold + 5.0)); } }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.separator; }
+                        // ── 语音播报快捷短语 ──
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                width: 34px; height: 34px; border-radius: 10px;
+                                y: (parent.height - self.height) / 2;
+                                background: Theme.purple.with-alpha(0.16);
+                                Text { text: "\u{e3c9}"; font-family: "Material Icons"; font-size: 17px;
+                                       color: Theme.purple; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                            for phrase in ["我回来了", "该吃饭了", "注意安全", "有人在家吗"] : Rectangle {
+                                height: 34px; border-radius: 17px;
+                                y: (parent.height - self.height) / 2;
+                                background: Theme.purple.with-alpha(0.13);
+                                HorizontalLayout {
+                                    padding-left: 13px; padding-right: 13px;
+                                    Text { text: phrase; font-size: 12px; color: Theme.purple;
+                                           vertical-alignment: center; }
+                                }
+                                TouchArea { clicked => { root.ec-tts(phrase); } }
+                            }
+                        }
+                    }
+                }
+
+                // Filler keeps the cards anchored at top of the tab.
                 Rectangle { vertical-stretch: 1; background: transparent; }
             }
 
@@ -1706,17 +1938,80 @@ export component AppWindow inherits Window {
         y: root.height - 64px - 16px;
         height: 64px;
         items: bottom-nav-items;
-        active-id: active-tab;
+        // 分组高亮:子页归到所属分组 tab 上高亮
+        active-id: (root.active-tab == "lidar" || root.active-tab == "mmwave" || root.active-tab == "presence")
+                ? "sense"
+                : (root.active-tab == "energy" || root.active-tab == "automations"
+                   || root.active-tab == "mqtt" || root.active-tab == "settings")
+                ? "more"
+                : root.active-tab;
         changed(id) => {
             // Auto-close the slide-in sidebar on any tab change so the
             // drawer doesn't linger across navigation.  Home tab ignores
             // this flag (always-resident), so it's a no-op there.
             root.sidebar-revealed = false;
-            root.tab-changed(id);
+            if (id == "sense") {
+                root.tab-changed(root.sense-sub);   // 进感知组 → 上次看的子页
+            } else if (id == "more") {
+                root.show-more-sheet = true;         // 更多 → 弹层
+            } else {
+                root.tab-changed(id);
+            }
         }
     }
 
     // ============ OVERLAYS ============
+    // 「更多」弹层:能耗 / 自动化 / MQTT / 设置(收进这里给底部导航减负)
+    if (show-more-sheet) : Rectangle {
+        x: 0; y: 0; width: root.width; height: root.height;
+        background: #00000099;
+        TouchArea { clicked => { root.show-more-sheet = false; } }
+        Rectangle {
+            width: 500px;
+            height: 220px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.glass-card;
+            border-radius: 28px;
+            border-width: 1px;
+            border-color: Theme.glass-stroke;
+            VerticalLayout {
+                padding: 22px;
+                spacing: 18px;
+                Text {
+                    text: "更多功能";
+                    font-size: 19px; font-weight: 700; color: Theme.text1;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    for it in root.more-nav-items : Rectangle {
+                        horizontal-stretch: 1;
+                        height: 104px;
+                        border-radius: 20px;
+                        background: touch.pressed ? Theme.bg3 : Theme.accent-soft;
+                        animate background { duration: Theme.motion-mid; }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 9px;
+                            Text {
+                                text: it.icon-char; font-family: "Material Icons"; font-size: 27px;
+                                color: Theme.accent; horizontal-alignment: center;
+                            }
+                            Text {
+                                text: it.name; font-size: 13px; font-weight: 600; color: Theme.text1;
+                                horizontal-alignment: center;
+                            }
+                        }
+                        touch := TouchArea {
+                            clicked => { root.show-more-sheet = false; root.tab-changed(it.id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Rectangle {
         x: 0;
         y: 0;

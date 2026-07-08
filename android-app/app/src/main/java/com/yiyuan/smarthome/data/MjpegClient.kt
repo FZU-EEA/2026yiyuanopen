@@ -24,8 +24,10 @@ class MjpegClient {
     private val soi = ByteString.of(0xFF.toByte(), 0xD8.toByte())
     private val eoi = ByteString.of(0xFF.toByte(), 0xD9.toByte())
 
-    fun stream(url: String): Flow<ImageBitmap> = flow {
-        val resp = http.newCall(Request.Builder().url(url).get().build()).execute()
+    fun stream(url: String, authHeader: String? = null): Flow<ImageBitmap> = flow {
+        val reqB = Request.Builder().url(url).get()
+        authHeader?.takeIf { it.isNotBlank() }?.let { reqB.header("Authorization", it) }
+        val resp = http.newCall(reqB.build()).execute()
         try {
             if (!resp.isSuccessful) return@flow
             val src = resp.body?.source() ?: return@flow

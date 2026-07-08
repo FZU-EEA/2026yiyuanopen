@@ -1110,10 +1110,10 @@ fn update_lock_hero_and_aq(ui: &AppWindow, s: &State) {
 /// add a matching `if (active-tab == "mqtt")` branch in ui/main.slint,
 /// and drive its own model property — do NOT append it from any poll
 /// loop. That keeps the MQTT tab idempotent for free, same as 米家.
-// ---- 毫米波雷达: 米坐标 -> 360x270 图内像素 + 调色 + 静态网格 ----
-const MMW_OX: f32 = 180.0;
-const MMW_OY: f32 = 16.0;
-const MMW_PPM: f32 = 24.0;
+// ---- 毫米波雷达: 米坐标 -> 640x480 图内像素 + 调色 + 静态网格 ----
+const MMW_OX: f32 = 320.0;
+const MMW_OY: f32 = 24.0;
+const MMW_PPM: f32 = 42.0;
 
 fn mm_to_px(x: f32, y: f32) -> (f32, f32) {
     (MMW_OX + x * MMW_PPM, MMW_OY + y * MMW_PPM)
@@ -1167,12 +1167,45 @@ fn mmw_grid() -> String {
 }
 
 fn init_bottom_nav(ui: &AppWindow) {
+    // 底部只留 6 个主 tab(11→6):首页 / 安防 / 感知 / 采集 / 米家 / 更多。
+    // 「感知」把 雷达+毫米波+在场 收成一组(页顶分段控件切换);
+    // 「更多」弹层放 能耗/自动化/MQTT/设置。见 main.slint 的 changed 处理。
     let items: Vec<BottomNavItem> = vec![
         BottomNavItem {
             id: SharedString::from("home"),
             name: SharedString::from("首页"),
             icon_char: glyph(icon_char("home_outlined")),
         },
+        BottomNavItem {
+            id: SharedString::from("security"),
+            name: SharedString::from("安防"),
+            icon_char: glyph(icon_char("shield_outlined")),
+        },
+        BottomNavItem {
+            id: SharedString::from("sense"),
+            name: SharedString::from("感知"),
+            icon_char: glyph(icon_char("wifi_tethering")),
+        },
+        BottomNavItem {
+            id: SharedString::from("sensor"),
+            name: SharedString::from("采集"),
+            icon_char: glyph(icon_char("satellite_alt")),
+        },
+        BottomNavItem {
+            id: SharedString::from("xiaomi"),
+            name: SharedString::from("米家"),
+            icon_char: glyph(icon_char("devices_other_outlined")),
+        },
+        BottomNavItem {
+            id: SharedString::from("more"),
+            name: SharedString::from("更多"),
+            icon_char: glyph(icon_char("more_horiz")),
+        },
+    ];
+    ui.set_bottom_nav_items(ModelRc::new(VecModel::from(items)));
+
+    // 「更多」弹层里的 4 项。
+    let more: Vec<BottomNavItem> = vec![
         BottomNavItem {
             id: SharedString::from("energy"),
             name: SharedString::from("能耗"),
@@ -1184,38 +1217,6 @@ fn init_bottom_nav(ui: &AppWindow) {
             icon_char: glyph(icon_char("smart_toy_outlined")),
         },
         BottomNavItem {
-            id: SharedString::from("security"),
-            name: SharedString::from("安防"),
-            icon_char: glyph(icon_char("shield_outlined")),
-        },
-        BottomNavItem {
-            id: SharedString::from("sensor"),
-            name: SharedString::from("采集"),
-            icon_char: glyph(icon_char("satellite_alt")),
-        },
-        BottomNavItem {
-            id: SharedString::from("lidar"),
-            name: SharedString::from("雷达"),
-            icon_char: glyph(icon_char("blur_on")),
-        },
-        BottomNavItem {
-            id: SharedString::from("mmwave"),
-            name: SharedString::from("毫米波"),
-            icon_char: glyph(icon_char("wifi_tethering")),
-        },
-        // ---- 米家 (Xiaomi) — fixed entry, registered exactly once. ----
-        BottomNavItem {
-            id: SharedString::from("xiaomi"),
-            name: SharedString::from("米家"),
-            icon_char: glyph(icon_char("devices_other_outlined")),
-        },
-        // >>> TEAM 4: insert the "MQTT" BottomNavItem HERE <<<
-        // ---- MQTT — fixed entry, registered exactly once (Team 4). ----
-        // Like the 米家 tab above, this is a static nav item declared
-        // once here. The MQTT discovery loop (`spawn_mqtt_listener`)
-        // only ever updates the `mqtt-*` model properties — it NEVER
-        // touches `bottom-nav-items`, so exactly one MQTT tab exists.
-        BottomNavItem {
             id: SharedString::from("mqtt"),
             name: SharedString::from("MQTT"),
             icon_char: glyph(icon_char("router")),
@@ -1226,7 +1227,7 @@ fn init_bottom_nav(ui: &AppWindow) {
             icon_char: glyph(icon_char("settings_outlined")),
         },
     ];
-    ui.set_bottom_nav_items(ModelRc::new(VecModel::from(items)));
+    ui.set_more_nav_items(ModelRc::new(VecModel::from(more)));
 }
 
 /// Map a Xiaomi device class to a Material-Icon glyph char.
@@ -1595,6 +1596,26 @@ fn refresh_ec200u(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWin
     });
 }
 
+/// 拉 EC200U 碰撞报警配置(enabled/threshold/emergency)→ 采集页控制卡。
+fn refresh_ec_alarm(h: tokio::runtime::Handle, api: Arc<Api>, ui_weak: Weak<AppWindow>) {
+    h.spawn(async move {
+        let (enabled, threshold, number) = match api.fetch_ec_alert().await {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::debug!("/api/ec/alert: {}", e);
+                return;
+            }
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_ec_alarm_on(enabled);
+                ui.set_ec_threshold(threshold as f32);
+                ui.set_ec_emergency(SharedString::from(number.as_str()));
+            }
+        });
+    });
+}
+
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -1720,6 +1741,45 @@ fn main() -> anyhow::Result<()> {
                         let _ = api.set_family_presence(&id, !m.present).await;
                     }
                 }
+            });
+        });
+    }
+    {
+        let api = api.clone();
+        let h = rt_handle.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_ec_toggle_alarm(move |on| {
+            let api = api.clone();
+            let h2 = h.clone();
+            let ui_weak = ui_weak.clone();
+            h.spawn(async move {
+                let _ = api.ec_set_alert_enabled(on).await;
+                refresh_ec_alarm(h2, api, ui_weak);
+            });
+        });
+    }
+    {
+        let api = api.clone();
+        let h = rt_handle.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_ec_set_threshold(move |v| {
+            let api = api.clone();
+            let h2 = h.clone();
+            let ui_weak = ui_weak.clone();
+            h.spawn(async move {
+                let _ = api.ec_set_threshold(v as f64).await;
+                refresh_ec_alarm(h2, api, ui_weak);
+            });
+        });
+    }
+    {
+        let api = api.clone();
+        let h = rt_handle.clone();
+        ui.on_ec_tts(move |text| {
+            let api = api.clone();
+            let text = text.to_string();
+            h.spawn(async move {
+                let _ = api.ec_tts(&text).await;
             });
         });
     }
@@ -3126,6 +3186,7 @@ fn main() -> anyhow::Result<()> {
                     }
                     WsEvent::EcMetricsChanged | WsEvent::AsrChanged => {
                         refresh_ec200u(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
+                        refresh_ec_alarm(rt_handle_inner.clone(), api.clone(), ui_weak.clone());
                         continue;
                     }
                     WsEvent::Mmwave(targets) => {
@@ -3166,6 +3227,35 @@ fn main() -> anyhow::Result<()> {
                             if let Some(ui) = ui_weak2.upgrade() {
                                 ui.set_mmwave_targets(ModelRc::new(VecModel::from(rows)));
                                 ui.set_mmwave_online(true);
+                            }
+                        });
+                        continue;
+                    }
+                    WsEvent::Presence(sensors) => {
+                        let rows: Vec<PresenceData> = sensors.iter().map(|s| {
+                            let label = match s.state {
+                                1 => "运动",
+                                2 => "静止",
+                                3 => "运动 + 静止",
+                                _ => "无人",
+                            };
+                            PresenceData {
+                                id: SharedString::from(s.id.as_str()),
+                                present: s.present,
+                                state_label: SharedString::from(label),
+                                mv_cm: s.mv_cm as i32,
+                                mv_e: s.mv_e as i32,
+                                st_cm: s.st_cm as i32,
+                                st_e: s.st_e as i32,
+                                mv_frac: (s.mv_cm as f32 / 450.0).clamp(0.0, 1.0),
+                                st_frac: (s.st_cm as f32 / 450.0).clamp(0.0, 1.0),
+                            }
+                        }).collect();
+                        let ui_weak2 = ui_weak.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak2.upgrade() {
+                                ui.set_presence_sensors(ModelRc::new(VecModel::from(rows)));
+                                ui.set_presence_online(true);
                             }
                         });
                         continue;

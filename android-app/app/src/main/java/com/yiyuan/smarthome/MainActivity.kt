@@ -15,12 +15,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Sensors
@@ -42,8 +44,10 @@ import com.yiyuan.smarthome.ui.AmbientBackground
 import com.yiyuan.smarthome.ui.AppTheme
 import com.yiyuan.smarthome.ui.DevicesScreen
 import com.yiyuan.smarthome.ui.GlassSurface
+import com.yiyuan.smarthome.ui.HumanThereRemoteScreen
 import com.yiyuan.smarthome.ui.LocalHazeState
 import com.yiyuan.smarthome.ui.MmwaveScreen
+import com.yiyuan.smarthome.ui.PresenceScreen
 import com.yiyuan.smarthome.ui.MonitorScreen
 import com.yiyuan.smarthome.ui.ProvisioningSheet
 import com.yiyuan.smarthome.ui.RadarScreen
@@ -56,8 +60,10 @@ import dev.chrisbanes.haze.hazeSource
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val startDemo = intent.getBooleanExtra("demo", false)  // CI 预览:--ez demo true
-        setContent { AppTheme { AppRoot(startDemo = startDemo) } }
+        val startDemo = intent.getBooleanExtra("demo", false)    // CI 预览:--ez demo true
+        val startRemote = intent.getBooleanExtra("remote", false) // CI 预览:--ez remote true 直开光斑遥控
+        val startSim = intent.getBooleanExtra("sim", false)       // CI 预览:--ez sim true 毫米波放点模拟
+        setContent { AppTheme { AppRoot(startDemo = startDemo, startRemote = startRemote, startSim = startSim) } }
     }
 }
 
@@ -70,15 +76,21 @@ private data class TabSpec(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
+fun AppRoot(startDemo: Boolean = false, startRemote: Boolean = false, startSim: Boolean = false,
+            vm: AppViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { if (startDemo && !ui.demoMode) vm.toggleDemo() }
-    var tab by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        if (startDemo && !ui.demoMode) vm.toggleDemo()       // demo 先(toggleDemo 会整体重置 UiState)
+        if (startSim) { vm.setMmwaveSim(true); vm.updateMmwaveSim(-1.2f, 3.0f) }  // 再种模拟点,避免被重置
+    }
+    var tab by remember { mutableStateOf(if (startRemote || startSim) 4 else 0) }
+    var showRemote by remember { mutableStateOf(startRemote) }
     var showSettings by remember { mutableStateOf(false) }
     var showProvision by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.events.collect { snackbar.showSnackbar(it) } }
-    LaunchedEffect(tab, ui.demoMode) {        // 只在监控页拉视频流,离开即停省流量
+    LaunchedEffect(tab, ui.demoMode) {        // 只在对应页拉流,离开即停省流量(LiDAR 帧 ~70KB × 10fps)
+        if (tab == 2 && !ui.demoMode) vm.startLidar() else vm.stopLidar()
         if (tab == 3 && !ui.demoMode) vm.startMonitor() else vm.stopMonitor()
     }
 
@@ -88,6 +100,7 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
         TabSpec("雷达", Icons.Filled.Radar, Icons.Outlined.Radar, "雷达"),
         TabSpec("监控", Icons.Filled.Videocam, Icons.Outlined.Videocam, "监控"),
         TabSpec("毫米波", Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq, "毫米波"),
+        TabSpec("在场", Icons.Filled.Person, Icons.Outlined.Person, "在场"),
     )
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val hazeState = remember { HazeState() }
@@ -160,14 +173,18 @@ fun AppRoot(startDemo: Boolean = false, vm: AppViewModel = viewModel()) {
                     Crossfade(targetState = tab, animationSpec = tween(220), label = "tab") { t ->
                         when (t) {
                             0 -> DevicesScreen(ui, vm)
-                            1 -> SensorScreen(ui)
+                            1 -> SensorScreen(ui, vm)
                             2 -> RadarScreen(ui)
                             3 -> MonitorScreen(ui, vm)
-                            4 -> MmwaveScreen(ui)
+                            4 -> MmwaveScreen(ui, vm) { showRemote = true }
+                            5 -> PresenceScreen(ui)
                         }
                     }
                 }
             }
+
+            // 全屏光斑遥控(盖住底栏),从毫米波页入口或 --ez remote true 打开
+            if (showRemote) HumanThereRemoteScreen(demo = ui.demoMode) { showRemote = false }
         }
     }
 
@@ -201,7 +218,10 @@ private fun ServerSettingsDialog(vm: AppViewModel, demoMode: Boolean, onDismiss:
     var token by remember { mutableStateOf(vm.client.token) }
     var lidarHost by remember { mutableStateOf(vm.lidarClient.host) }
     var lidarPort by remember { mutableStateOf(vm.lidarClient.port.toString()) }
+    var ecHost by remember { mutableStateOf(vm.ecCloud.host) }
+    var ecPort by remember { mutableStateOf(vm.ecCloud.port.toString()) }
     var monPort by remember { mutableStateOf(vm.monitorPort.toString()) }
+    var cloud by remember { mutableStateOf(vm.client.basicUser.isNotBlank()) }
     val numKb = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -219,21 +239,39 @@ private fun ServerSettingsDialog(vm: AppViewModel, demoMode: Boolean, onDismiss:
                     Switch(demoMode, { vm.toggleDemo() })
                 }
                 HorizontalDivider(color = Tok.Divider)
-                OutlinedTextField(host, { host = it }, label = { Text("板子 IP") }, singleLine = true)
-                OutlinedTextField(port, { port = it }, label = { Text("端口(部署 8765)") },
-                    keyboardOptions = numKb, singleLine = true)
-                OutlinedTextField(token, { token = it }, label = { Text("Token(同局域网可留空)") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("云端中转", fontSize = 15.sp, color = Tok.Text1)
+                        Text(if (cloud) "经 114 云服务器,任意网络可用" else "关闭则局域网直连板子",
+                            fontSize = 12.sp, color = Tok.Text3)
+                    }
+                    Switch(cloud, {
+                        cloud = it; vm.setCloudMode(it)
+                        host = vm.client.host; port = vm.client.port.toString()
+                    })
+                }
+                if (!cloud) {
+                    OutlinedTextField(host, { host = it }, label = { Text("板子 IP") }, singleLine = true)
+                    OutlinedTextField(port, { port = it }, label = { Text("端口(部署 8765)") },
+                        keyboardOptions = numKb, singleLine = true)
+                    OutlinedTextField(token, { token = it }, label = { Text("Token(同局域网可留空)") }, singleLine = true)
+                }
                 OutlinedTextField(monPort, { monPort = it }, label = { Text("监控视频端口(8093人脸/8090物体)") },
                     keyboardOptions = numKb, singleLine = true)
                 OutlinedTextField(lidarHost, { lidarHost = it }, label = { Text("LiDAR 云 IP") }, singleLine = true)
                 OutlinedTextField(lidarPort, { lidarPort = it }, label = { Text("LiDAR 端口(默认 8095)") },
                     keyboardOptions = numKb, singleLine = true)
+                OutlinedTextField(ecHost, { ecHost = it }, label = { Text("EC200U 云 IP") }, singleLine = true)
+                OutlinedTextField(ecPort, { ecPort = it }, label = { Text("EC200U 云端口(默认 5000)") },
+                    keyboardOptions = numKb, singleLine = true)
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                vm.setServer(host, port.toIntOrNull() ?: 8765, token)
+                // 云端中转由上面的开关即时应用;仅局域网直连时用手填的 IP/端口
+                if (!cloud) vm.setServer(host, port.toIntOrNull() ?: 8765, token)
                 vm.setLidarServer(lidarHost, lidarPort.toIntOrNull() ?: 8095)
+                vm.setEcServer(ecHost, ecPort.toIntOrNull() ?: 5000)
                 vm.changeMonitorPort(monPort.toIntOrNull() ?: 8093)
                 onDismiss()
             }) { Text("保存") }
