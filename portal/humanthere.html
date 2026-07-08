@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SOC · 光斑灯条</title>
+<style>
+  @font-face { font-family:"Archivo"; src:url(/fonts/archivo-800.woff2) format("woff2"); font-weight:800; font-display:swap; }
+  @font-face { font-family:"PlexMono"; src:url(/fonts/plexmono-400.woff2) format("woff2"); font-weight:400; font-display:swap; }
+  @font-face { font-family:"PlexMono"; src:url(/fonts/plexmono-600.woff2) format("woff2"); font-weight:600; font-display:swap; }
+  :root{
+    --paper:#EAEDF1; --panel:#FFFFFF; --rule:#D7DDE4; --ink:#182430; --dim:#5B6875; --faint:#94A1AE;
+    --signal:#0FA06A; --amber:#C8801A;
+    --mono:"PlexMono",ui-monospace,"SF Mono",Consolas,monospace;
+    --display:"Archivo",var(--mono);
+    --cjk:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:var(--mono),var(--cjk);color:var(--ink);background:var(--paper);min-height:100vh;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1160px;margin:0 auto;padding:22px 22px 60px}
+  .topline{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;letter-spacing:.14em;color:var(--dim);padding:2px 0 16px;border-bottom:1px solid var(--rule)}
+  .topline a{color:var(--dim);text-decoration:none;border:1px solid var(--rule);border-radius:4px;padding:5px 11px;background:var(--panel)}
+  .head{margin:26px 0 6px}
+  .word{font-family:var(--display);font-weight:800;font-size:clamp(40px,8vw,76px);letter-spacing:-.03em;line-height:.9}
+  .word span{color:var(--signal)}
+  .sub{margin-top:12px;font-family:var(--cjk);font-size:14.5px;color:var(--dim);max-width:640px;line-height:1.7}
+  .readout{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px 24px;font-size:12px;letter-spacing:.06em;color:var(--faint)}
+  .readout b{color:var(--ink);font-weight:600}
+  .readout .on{color:var(--signal)}
+  /* 毫米波雷达图(俯视走廊,与手机 App 同一视图) */
+  .radar-wrap{margin-top:22px;background:var(--panel);border:1px solid var(--rule);border-radius:16px;padding:16px;
+    box-shadow:0 1px 2px rgba(20,32,45,.05),0 24px 60px -30px rgba(20,32,45,.35);position:relative}
+  #radar{height:380px}
+  .radar-badge{position:absolute;top:12px;right:14px;font-size:11px;letter-spacing:.1em;color:var(--dim);
+    border:1px solid var(--rule);border-radius:4px;padding:4px 9px;background:var(--paper)}
+  .radar-badge.sim{color:#B5179E;border-color:#B5179E;font-weight:600}
+  /* 灯条(暗底 PCB 感,即使亮色页也用暗条,像真灯带) */
+  .strip-wrap{margin-top:22px;background:#0E141B;border:1px solid #1E2833;border-radius:16px;padding:26px 22px;
+    box-shadow:0 1px 2px rgba(20,32,45,.05),0 24px 60px -30px rgba(20,32,45,.4)}
+  canvas{display:block;width:100%;height:150px;border-radius:8px}
+  .strip-meta{margin-top:14px;display:flex;justify-content:space-between;font-size:11px;letter-spacing:.12em;color:#5A6B80}
+  .legend{margin-top:16px;display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+  .legend i{display:inline-block;width:26px;height:9px;border-radius:5px;vertical-align:middle;margin-right:6px}
+  footer{margin-top:30px;padding-top:14px;border-top:1px solid var(--rule);font-size:11px;color:var(--faint);line-height:1.9}
+  footer code{color:var(--dim)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topline">
+    <span>SOC · 光斑灯条 / HUMANTHERE</span>
+    <span style="display:flex;gap:14px;align-items:center"><span id="clock">--:--:--</span><a href="/">← 门户</a></span>
+  </div>
+
+  <div class="head">
+    <div class="word">HUMAN<span>THERE</span></div>
+    <div class="sub">毫米波雷达跟随光斑:人沿走廊移动,光斑跟着走 —— 离灯条越近越窄越亮越暖,越远越宽越暗越冷。与实体 ESP32-S3 灯条同一套渲染、同一路雷达数据。</div>
+    <div class="readout">
+      <span>LINK <b id="wsState" class="on">连接中…</b></span>
+      <span>目标 <b id="nTargets">0</b></span>
+      <span>源 <b>radar/mmwave</b></span>
+    </div>
+  </div>
+
+  <div class="radar-wrap">
+    <div class="radar-badge" id="radarBadge">走廊 · ±60° / 8m</div>
+    <canvas id="radar"></canvas>
+  </div>
+
+  <div class="strip-wrap">
+    <canvas id="strip"></canvas>
+    <div class="strip-meta"><span id="stripL">走廊左端</span><span>WS2812 · 虚拟 <span id="ledN">160</span> 灯</span><span id="stripR">走廊右端</span></div>
+  </div>
+
+  <div class="legend">
+    <span><i style="background:linear-gradient(90deg,#ff3b30,#ff8c1a)"></i>近(聚光·暖)</span>
+    <span><i style="background:linear-gradient(90deg,#25c0a0,#3b82f6)"></i>远(泛光·冷)</span>
+  </div>
+
+  <footer>
+    数据经 <code>/api/ws</code>(板子毫米波广播 mmwave_update)· 无人时灯条渐隐 · 与实体灯条 humanthere_2812 参数一致<br>
+    几何:x=深度(越大越远)→ 光斑宽/暗/冷;y=左右偏 → 光斑在灯条上的位置。多目标各自成斑、亮度叠加。
+  </footer>
+</div>
+
+<script>
+// ---- 渲染参数(对齐 firmware/config.py + renderer.py)----
+const N = 160;              // 虚拟灯数
+const Y_SPAN = 4.0;         // y(左右偏)米,映到整条灯条
+const PY_MAX = 5.0;         // |x|(深度)归一化
+const SIG_MIN = 3, SIG_MAX = 26;   // 高斯 σ(灯),近窄远宽(为屏幕可见适当放大)
+const AMP_NEAR = 1.0, AMP_FAR = 0.45;
+const HUE_NEAR = 0, HUE_FAR = 240; // 近红远蓝,途经橙黄绿青
+const DECAY = 0.90;        // 无人渐隐
+const EMA = 0.28;          // 位置/远近平滑(雷达~15Hz→屏幕60Hz)
+
+function hsv(h,s,v){
+  h=((h%360)+360)%360; const c=v*s, x=c*(1-Math.abs((h/60)%2-1)), m=v-c;
+  let r,g,b;
+  if(h<60)[r,g,b]=[c,x,0]; else if(h<120)[r,g,b]=[x,c,0]; else if(h<180)[r,g,b]=[0,c,x];
+  else if(h<240)[r,g,b]=[0,x,c]; else if(h<300)[r,g,b]=[x,0,c]; else [r,g,b]=[c,0,x];
+  return [(r+m)*255,(g+m)*255,(b+m)*255];
+}
+const clamp01=v=>v<0?0:v>1?1:v;
+
+// 平滑轨迹缓存: id -> {pos(0..1沿灯条), close(0..1近), alpha}
+const S = new Map();
+let rawTargets = [];   // 最新一帧原始目标 [{id,x,y}]
+let lastFeed = 0;
+
+let simFrame = false;
+function ingest(targets, sim){
+  rawTargets = targets || [];
+  simFrame = !!sim;
+  lastFeed = performance.now();
+  document.getElementById('nTargets').textContent = rawTargets.length;
+}
+
+function step(){
+  const now = performance.now();
+  const stale = now - lastFeed > 1500;   // FEED_STALE 无帧=无人
+  const seen = new Set();
+  if(!stale){
+    for(const t of rawTargets){
+      // geometry: px = y/Y_SPAN(0..1沿灯条); py=|x|; close=1-py/PY_MAX
+      const pos = clamp01(t.y / Y_SPAN);
+      const close = 1 - clamp01(Math.abs(t.x) / PY_MAX);
+      const id = t.id;
+      seen.add(id);
+      let s = S.get(id);
+      if(!s){ s={pos, close, alpha:0}; S.set(id,s); }
+      s.pos  += (pos   - s.pos)  * EMA;
+      s.close += (close - s.close)* EMA;
+      s.alpha = Math.min(1, s.alpha + 0.12);   // 淡入
+    }
+  }
+  // 未出现/整体无帧 → 淡出
+  for(const [id,s] of S){
+    if(!seen.has(id)){ s.alpha -= 0.08; if(s.alpha<=0){ S.delete(id); } }
+  }
+  draw(stale);
+  drawRadar(stale);
+  requestAnimationFrame(step);
+}
+
+// ---- 毫米波雷达图(俯视走廊,原点=顶部中央墙上;y↓=离墙距离,x=沿走廊±)----
+const RMAXR=8, RFOV=60, D2R=Math.PI/180;
+const RCOV=[[-60,3.3],[-45,4.7],[-30,5.8],[-15,7.0],[0,7.6],[15,7.0],[30,5.8],[45,4.7],[60,3.3]];
+const rcv=document.getElementById('radar'), rx=rcv.getContext('2d');
+let RW=0,RH=0;
+const RTRAIL=new Map();   // id -> [[x,y]...] 轨迹拖尾
+function rresize(){ RW=rcv.clientWidth; RH=rcv.clientHeight; rcv.width=RW*DPR; rcv.height=RH*DPR; rx.setTransform(DPR,0,0,DPR,0,0); }
+function drawRadar(stale){
+  rx.clearRect(0,0,RW,RH);
+  const pad=26, ox=RW/2, oy=pad;
+  const ppm=Math.min((RH-pad*2)/RMAXR,(RW/2-pad)/(RMAXR*Math.sin(RFOV*D2R)));
+  const P=(x,y)=>[ox+x*ppm, oy+y*ppm];
+  rx.font='10px ui-monospace,monospace';
+  // 距离环
+  for(let r=1;r<=RMAXR;r++){
+    rx.beginPath();
+    for(let d=-RFOV;d<=RFOV+0.1;d+=5){ const a=d*D2R,p=P(r*Math.sin(a),r*Math.cos(a)); d<=-RFOV?rx.moveTo(p[0],p[1]):rx.lineTo(p[0],p[1]); }
+    rx.strokeStyle='rgba(120,150,180,.28)'; rx.lineWidth=1; rx.stroke();
+    const lp=P(0,r); rx.fillStyle='rgba(120,140,165,.65)'; rx.fillText(r+'m', lp[0]+3, lp[1]-3);
+  }
+  // 角度线 ±60° 每 20°
+  const o0=P(0,0);
+  for(let d=-RFOV;d<=RFOV+0.1;d+=20){ const a=d*D2R,p=P(RMAXR*Math.sin(a),RMAXR*Math.cos(a)); rx.beginPath(); rx.moveTo(o0[0],o0[1]); rx.lineTo(p[0],p[1]); rx.strokeStyle='rgba(120,150,180,.18)'; rx.lineWidth=1; rx.stroke(); }
+  // 有效探测范围多边形
+  rx.beginPath(); rx.moveTo(o0[0],o0[1]);
+  for(const [ang,r] of RCOV){ const a=ang*D2R,p=P(r*Math.sin(a),r*Math.cos(a)); rx.lineTo(p[0],p[1]); }
+  rx.closePath(); rx.fillStyle='rgba(47,129,247,.08)'; rx.fill(); rx.strokeStyle='rgba(47,129,247,.5)'; rx.lineWidth=1.4; rx.stroke();
+  // 墙面线 + 原点三角
+  rx.beginPath(); rx.moveTo(0,oy); rx.lineTo(RW,oy); rx.strokeStyle='rgba(90,110,130,.7)'; rx.lineWidth=2; rx.stroke();
+  rx.beginPath(); rx.moveTo(o0[0],o0[1]-6); rx.lineTo(o0[0]-5,o0[1]+4); rx.lineTo(o0[0]+5,o0[1]+4); rx.closePath(); rx.fillStyle='#C8801A'; rx.fill();
+  // 目标 + 轨迹 + 编号(模拟目标洋红 + 外环 + "手动")
+  const tg = stale ? [] : rawTargets;
+  const seen=new Set();
+  for(const t of tg){ seen.add(t.id); let tr=RTRAIL.get(t.id); if(!tr){tr=[];RTRAIL.set(t.id,tr);} tr.push([t.x,t.y]); if(tr.length>18)tr.shift(); }
+  for(const id of [...RTRAIL.keys()]) if(!seen.has(id)) RTRAIL.delete(id);
+  for(const [id,tr] of RTRAIL){ if(tr.length>=2){ rx.beginPath(); tr.forEach((q,i)=>{const p=P(q[0],q[1]); i?rx.lineTo(p[0],p[1]):rx.moveTo(p[0],p[1]);}); rx.strokeStyle=simFrame?'rgba(232,74,196,.6)':'rgba(47,129,247,.55)'; rx.lineWidth=1.6; rx.stroke(); } }
+  for(const t of tg){
+    const p=P(t.x,t.y);
+    const c = simFrame ? '#E84AC4' : (t.inside!==false ? '#0FA06A' : '#8894A2');
+    rx.globalAlpha=.20; rx.fillStyle=c; rx.beginPath(); rx.arc(p[0],p[1],15,0,7); rx.fill();
+    rx.globalAlpha=1; rx.fillStyle=c; rx.beginPath(); rx.arc(p[0],p[1],7,0,7); rx.fill();
+    rx.lineWidth=1.5; rx.strokeStyle='#fff'; rx.beginPath(); rx.arc(p[0],p[1],7,0,7); rx.stroke();
+    if(simFrame){ rx.lineWidth=2; rx.strokeStyle=c; rx.beginPath(); rx.arc(p[0],p[1],18,0,7); rx.stroke(); }
+    rx.fillStyle=c; rx.font='bold 13px ui-monospace,monospace'; rx.fillText(simFrame?'1':('#'+t.id), p[0]+11, p[1]-9);
+  }
+}
+
+const cv = document.getElementById('strip'), cx = cv.getContext('2d');
+let W=0, Hh=0, DPR=1, decayMul=1;
+function resize(){
+  DPR = Math.min(2, window.devicePixelRatio||1);
+  W = cv.clientWidth; Hh = cv.clientHeight;
+  cv.width = W*DPR; cv.height = Hh*DPR; cx.setTransform(DPR,0,0,DPR,0,0);
+  rresize();
+}
+window.addEventListener('resize', resize);
+
+function draw(stale){
+  // 每灯累加 RGB
+  const buf = new Float32Array(N*3);
+  const active = [...S.values()].filter(s=>s.alpha>0.01);
+  for(const s of active){
+    const c = s.pos*(N-1);
+    const sigma = SIG_MIN + (SIG_MAX-SIG_MIN)*(1-s.close);
+    const amp = (AMP_FAR + (AMP_NEAR-AMP_FAR)*s.close) * s.alpha;
+    const [cr,cg,cb] = hsv(HUE_FAR + (HUE_NEAR-HUE_FAR)*s.close, 1, 1);
+    const inv = 1/(2*sigma*sigma);
+    const lo = Math.max(0, Math.floor(c-3*sigma)), hi = Math.min(N, Math.ceil(c+3*sigma)+1);
+    for(let i=lo;i<hi;i++){ const d=i-c, g=Math.exp(-d*d*inv)*amp; buf[i*3]+=cr*g; buf[i*3+1]+=cg*g; buf[i*3+2]+=cb*g; }
+  }
+  // 无人渐隐(整条乘 DECAY,视觉柔和熄灭)
+  if(stale && active.length===0){ decayMul*=DECAY; } else { decayMul=1; }
+
+  cx.clearRect(0,0,W,Hh);
+  const gap=1.5, cw=(W-(N-1)*gap)/N, r=Math.min(cw/2,3), cyc=Hh/2, ch=Math.min(Hh-8,54);
+  for(let i=0;i<N;i++){
+    let R=Math.min(255,buf[i*3])*decayMul, G=Math.min(255,buf[i*3+1])*decayMul, B=Math.min(255,buf[i*3+2])*decayMul;
+    const lit=(R+G+B)>8;
+    const x=i*(cw+gap);
+    // 灭灯:极暗底色
+    cx.fillStyle = lit ? `rgb(${R|0},${G|0},${B|0})` : '#141C24';
+    if(lit){ cx.shadowColor=`rgb(${R|0},${G|0},${B|0})`; cx.shadowBlur=14; } else cx.shadowBlur=0;
+    roundRect(cx,x,cyc-ch/2,cw,ch,r); cx.fill();
+  }
+  cx.shadowBlur=0;
+}
+function roundRect(ctx,x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+// ---- WebSocket: 拿 mmwave_update ----
+function connectWS(){
+  const st=document.getElementById('wsState');
+  const ws = new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/ws');
+  ws.onopen = ()=>{ st.textContent='已连接'; st.className='on'; };
+  ws.onmessage = e=>{
+    let o; try{o=JSON.parse(e.data)}catch{return}
+    const k=o.kind||o.type;
+    if(k==='mmwave_update') ingest(o.targets, o.sim);
+  };
+  ws.onclose = ()=>{ st.textContent='断开·重连…'; st.className=''; setTimeout(connectWS,3000); };
+  ws.onerror = ()=>{ try{ws.close()}catch{} };
+}
+function tick(){ const d=new Date(); document.getElementById('clock').textContent=[d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':'); }
+document.getElementById('ledN').textContent=N;
+resize(); tick(); setInterval(tick,1000); connectWS(); requestAnimationFrame(step);
+</script>
+</body>
+</html>
