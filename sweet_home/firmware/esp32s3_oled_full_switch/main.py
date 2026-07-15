@@ -1,5 +1,6 @@
 from machine import Pin, SoftI2C
 import time
+import netmqtt   # BLE 配网 + 自动连 114 云端 MQTT(命令控制 + 状态上报)
 
 from ssd1306 import SSD1306_I2C
 
@@ -476,6 +477,27 @@ def main():
     volume_arbiter = InputArbiter()
     video_arbiter = InputArbiter()
 
+    # ── 联网:云端命令 on/off/vol+/vol-/vol:<n>/video/stop,与本地按键等效 ──
+    def on_cmd(c):
+        t = time.ticks_ms()
+        if c == "on": oled.turn_on()
+        elif c == "off": oled.turn_off()
+        elif c in ("vol+", "volume_up"): oled.adjust_volume(1, t)
+        elif c in ("vol-", "volume_down"): oled.adjust_volume(-1, t)
+        elif c.startswith("vol:"):
+            try: oled.set_volume(int(c[4:]), t)
+            except Exception: pass
+        elif c == "video": oled.start_video(t)
+        elif c in ("stop", "video_stop"): oled.stop_video("mqtt")
+    net = netmqtt.Net("oled", on_cmd)
+    net.start()
+    _last_state = [None]
+    def pub_state():
+        s = ("on vol%d" % oled.volume) if oled.is_on else "off"
+        if s != _last_state[0]:
+            _last_state[0] = s; net.publish(s)
+    pub_state()
+
     print("GPIO5: home; GPIO6: OFF; GPIO4/7: volume; GPIO10/11: video")
 
     while True:
@@ -536,6 +558,8 @@ def main():
 
         oled.update(now_ms)
 
+        net.tick()
+        pub_state()
         time.sleep_ms(2)
 
 

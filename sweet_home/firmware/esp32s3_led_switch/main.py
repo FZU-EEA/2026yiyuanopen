@@ -1,5 +1,6 @@
 from machine import Pin
 import time
+import netmqtt   # BLE 配网 + 自动连 114 云端 MQTT(命令控制 + 状态上报)
 
 
 LED_PIN = 4
@@ -65,6 +66,16 @@ def main():
     led = ExternalLed(LED_PIN)
     conflict_latched = False
 
+    # ── 联网:云端命令 on/off,与本地按键等效 ──
+    def on_cmd(c):
+        if c == "on":
+            led.turn_on(); net.publish("on")
+        elif c == "off":
+            led.turn_off(); net.publish("off")
+    net = netmqtt.Net("led", on_cmd)
+    net.start()
+    net.publish("on" if led.on else "off")
+
     print("GPIO5 HIGH pulse turns LED on; GPIO6 HIGH pulse turns LED off")
 
     while True:
@@ -81,10 +92,11 @@ def main():
                 conflict_latched = False
                 print("Input conflict cleared; controls re-armed")
         elif on_rose:
-            led.turn_on()
+            led.turn_on(); net.publish("on")
         elif off_rose:
-            led.turn_off()
+            led.turn_off(); net.publish("off")
 
+        net.tick()
         time.sleep_ms(2)
 
 

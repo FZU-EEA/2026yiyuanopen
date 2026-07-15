@@ -1,5 +1,6 @@
 from machine import Pin, PWM
 import time
+import netmqtt   # BLE 配网 + 自动连 114 云端 MQTT(命令控制 + 状态上报)
 
 from door_logic import (
     DebouncedInput,
@@ -160,6 +161,16 @@ def main():
     controller = DoorController(now_ms)
     conflict_latched = False
 
+    # ── 联网:云端命令 open/close,与本地按键等效 ──
+    def on_cmd(c):
+        t = time.ticks_ms()
+        if c == "open":
+            controller.request_door(TARGET_OPEN, t); net.publish("open")
+        elif c in ("close", "closed"):
+            controller.request_door(TARGET_CLOSED, t); net.publish("close")
+    net = netmqtt.Net("door", on_cmd)
+    net.start()
+
     print("GPIO5 HIGH opens; GPIO6 HIGH closes")
 
     while True:
@@ -178,11 +189,12 @@ def main():
                 conflict_latched = False
                 print("Input conflict cleared; controls re-armed")
         elif open_input.rose:
-            controller.request_door(TARGET_OPEN, now_ms)
+            controller.request_door(TARGET_OPEN, now_ms); net.publish("open")
         elif close_input.rose:
-            controller.request_door(TARGET_CLOSED, now_ms)
+            controller.request_door(TARGET_CLOSED, now_ms); net.publish("close")
 
         controller.update(now_ms)
+        net.tick()
         time.sleep_ms(2)
 
 
