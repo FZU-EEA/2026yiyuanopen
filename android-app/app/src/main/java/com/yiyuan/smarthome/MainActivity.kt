@@ -44,6 +44,7 @@ import com.yiyuan.smarthome.ui.AmbientBackground
 import com.yiyuan.smarthome.ui.AppTheme
 import com.yiyuan.smarthome.ui.DevicesScreen
 import com.yiyuan.smarthome.ui.GlassSurface
+import com.yiyuan.smarthome.ui.EspProvisionScreen
 import com.yiyuan.smarthome.ui.HumanThereRemoteScreen
 import com.yiyuan.smarthome.ui.LocalHazeState
 import com.yiyuan.smarthome.ui.MmwaveScreen
@@ -63,7 +64,8 @@ class MainActivity : ComponentActivity() {
         val startDemo = intent.getBooleanExtra("demo", false)    // CI 预览:--ez demo true
         val startRemote = intent.getBooleanExtra("remote", false) // CI 预览:--ez remote true 直开光斑遥控
         val startSim = intent.getBooleanExtra("sim", false)       // CI 预览:--ez sim true 毫米波放点模拟
-        setContent { AppTheme { AppRoot(startDemo = startDemo, startRemote = startRemote, startSim = startSim) } }
+        val startProv = intent.getBooleanExtra("prov", false)     // CI 预览:--ez prov true 设备直连配网
+        setContent { AppTheme { AppRoot(startDemo = startDemo, startRemote = startRemote, startSim = startSim, startProv = startProv) } }
     }
 }
 
@@ -77,7 +79,7 @@ private data class TabSpec(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(startDemo: Boolean = false, startRemote: Boolean = false, startSim: Boolean = false,
-            vm: AppViewModel = viewModel()) {
+            startProv: Boolean = false, vm: AppViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         if (startDemo && !ui.demoMode) vm.toggleDemo()       // demo 先(toggleDemo 会整体重置 UiState)
@@ -85,6 +87,7 @@ fun AppRoot(startDemo: Boolean = false, startRemote: Boolean = false, startSim: 
     }
     var tab by remember { mutableStateOf(if (startRemote || startSim) 4 else 0) }
     var showRemote by remember { mutableStateOf(startRemote) }
+    var showEspProv by remember { mutableStateOf(startProv) }
     var showSettings by remember { mutableStateOf(false) }
     var showProvision by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -185,11 +188,14 @@ fun AppRoot(startDemo: Boolean = false, startRemote: Boolean = false, startSim: 
 
             // 全屏光斑遥控(盖住底栏),从毫米波页入口或 --ez remote true 打开
             if (showRemote) HumanThereRemoteScreen(demo = ui.demoMode) { showRemote = false }
+            if (showEspProv) EspProvisionScreen(demo = ui.demoMode) { showEspProv = false }
         }
     }
 
     if (showSettings) ServerSettingsDialog(vm, ui.demoMode, onDismiss = { showSettings = false })
-    if (showProvision) ProvisioningSheet(ui, vm, onDismiss = { showProvision = false })
+    if (showProvision) ProvisioningSheet(ui, vm,
+        onOpenEspProv = { showProvision = false; showEspProv = true },
+        onDismiss = { showProvision = false })
 }
 
 /** 顶栏状态胶囊:演示(橙) / 在线(绿) / 离线(红)。 */

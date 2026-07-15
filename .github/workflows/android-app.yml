@@ -126,6 +126,9 @@ jobs:
             adb shell am start -S -n com.yiyuan.smarthome/.MainActivity --ez demo true --ez remote true || true
             sleep 4
             adb exec-out screencap -p > mmwave-remote.png
+            adb shell am start -S -n com.yiyuan.smarthome/.MainActivity --ez demo true --ez prov true || true
+            sleep 3
+            adb exec-out screencap -p > esp-prov.png
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots

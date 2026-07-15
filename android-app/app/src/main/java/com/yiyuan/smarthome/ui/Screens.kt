@@ -1141,7 +1141,7 @@ private fun heightColor(t: Float): Color {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProvisioningSheet(ui: UiState, vm: AppViewModel, onDismiss: () -> Unit) {
+fun ProvisioningSheet(ui: UiState, vm: AppViewModel, onOpenEspProv: () -> Unit = {}, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     LaunchedEffect(Unit) { if (ui.bleDevices.isEmpty() && !ui.bleScanning) vm.bleScan() }
     ModalBottomSheet(
@@ -1151,8 +1151,26 @@ fun ProvisioningSheet(ui: UiState, vm: AppViewModel, onDismiss: () -> Unit) {
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text("蓝牙配网", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Tok.Text1)
-            Text("板子蓝牙扫描并给台灯(DSLamp)配 Wi-Fi", fontSize = 13.sp, color = Tok.Text3)
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
+
+            // 直连设备配网(手机 BLE 直连 ESP32,免板子)——给毫米波/传感器等新设备配网
+            GlassSurface(onClick = onOpenEspProv, shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(38.dp).background(Tok.Green.copy(alpha = 0.16f), RoundedCornerShape(11.dp)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Wifi, null, Modifier.size(20.dp), tint = Tok.Green)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("设备直连配网 · ESP32", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                        Text("手机蓝牙直连设备写 Wi-Fi,连上后自动接 114 云端", fontSize = 11.sp, color = Tok.Text3)
+                    }
+                    Icon(Icons.Default.KeyboardArrowRight, null, tint = Tok.Text3)
+                }
+            }
+            Text("下面:板子蓝牙给台灯(DSLamp)配网", fontSize = 12.sp, color = Tok.Text3)
+            Spacer(Modifier.height(12.dp))
 
             Button(
                 onClick = { vm.bleScan() },
