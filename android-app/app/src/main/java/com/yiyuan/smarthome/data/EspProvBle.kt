@@ -112,14 +112,22 @@ class EspProvBle(private val appContext: Context) {
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
-                set(Phase.CONNECTING, "发现服务…")
-                try { g.discoverServices() } catch (_: SecurityException) {}
+                // 先协商大 MTU,再发现服务——否则默认 23B 写不下完整 ssid\npassword(会被截断)
+                set(Phase.CONNECTING, "协商 MTU…")
+                val asked = try { g.requestMtu(247) } catch (_: SecurityException) { false }
+                if (!asked) try { g.discoverServices() } catch (_: SecurityException) {}
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 try { g.close() } catch (_: Exception) {}
                 if (gatt === g) gatt = null
                 if (_state.value.phase != Phase.DONE && _state.value.phase != Phase.WAITING)
                     set(Phase.FAILED, "连接断开")
             }
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            set(Phase.CONNECTING, "发现服务…(MTU $mtu)")
+            try { g.discoverServices() } catch (_: SecurityException) {}
         }
 
         @SuppressLint("MissingPermission")
