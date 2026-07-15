@@ -87,7 +87,8 @@ def _wifi_try(ssid, pw, secs=12):
 
 def ensure_wifi(name="esp-prov", ble_timeout=0):
     """确保 WiFi:有存的凭据→只试连(连不上返回 False,交给主循环 wifi_kick 重试);
-    完全没凭据→开 BLE 配网,阻塞直到配好(ble_timeout>0 秒则超时返回 False)。"""
+    完全没凭据→开 BLE 配网。★收到凭据后先存 netcfg.json 再重启,靠重启后无 BLE 的
+    干净环境连 WiFi(和"电脑手动上传 netcfg.json"完全同一条路),避开 BLE/WiFi 共存连不上。"""
     ssid, pw = _load()
     if ssid:
         return _wifi_try(ssid, pw)
@@ -98,10 +99,11 @@ def ensure_wifi(name="esp-prov", ble_timeout=0):
         creds = _ble_provision(name, once_secs=20)
         if creds:
             ssid, pw = creds
-            if _wifi_try(ssid, pw):
-                _save(ssid, pw); _ble_status("OK " + _wlan.ifconfig()[0])
-                time.sleep_ms(400); _ble_stop(); return True
-            _ble_status("FAIL:wifi")
+            _save(ssid, pw)                 # ★ 先落盘(= 手动上传 netcfg.json,已验证能连)
+            _ble_status("OK")               # 通知 App:已收到并保存,即将重启联网
+            time.sleep_ms(700)              # 等 BLE Notify 真正发出去
+            import machine
+            machine.reset()                 # ★ 重启:无 BLE 干净连 WiFi
         if ble_timeout and time.ticks_diff(time.ticks_ms(), t0) > ble_timeout * 1000:
             _ble_stop(); return False
 
