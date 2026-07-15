@@ -181,6 +181,10 @@ def _ble_provision(name, once_secs=20):
             (bluetooth.UUID(_UUID_STATUS), _F_READ | _F_NOTIFY),
         ))
         ((_creds_handle, _status_handle),) = _ble.gatts_register_services((SVC,))
+        try:
+            _ble.gatts_set_buffer(_creds_handle, 256, True)   # ★ 收长凭据:默认缓冲太小会截断/拒收,开到 256B
+        except Exception as e:
+            print("[netprov] set_buffer err:", e)
     print("[netprov] BLE 配网广播中,名称:", name, "— 等手机 App 写 WiFi 凭据")
     _ble.gap_advertise(100000, _adv_payload(name)); _ble_status("WAIT")
     t0 = time.ticks_ms()
