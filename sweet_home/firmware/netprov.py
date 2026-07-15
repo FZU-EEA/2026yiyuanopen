@@ -108,8 +108,8 @@ def ensure_wifi(name="esp-prov", ble_timeout=0):
 
 # ---------------- MQTT(自动连 114) ----------------
 def connect_mqtt(client_id, keepalive=60):
-    from umqtt.simple import MQTTClient
     try:
+        from umqtt.simple import MQTTClient   # 缺库时也不炸 start(),本地控制照常
         c = MQTTClient(client_id=client_id, server=MQTT_BROKER, port=MQTT_PORT,
                        user=MQTT_USER, password=MQTT_PASS, keepalive=keepalive)
         c.connect()
@@ -121,13 +121,15 @@ def connect_mqtt(client_id, keepalive=60):
 
 # ---------------- BLE 配网(GATT 外设) ----------------
 _ble = None; _creds_handle = None; _status_handle = None; _got = None; _connected = False
+_conn_handle = None
 
 def _ble_status(text):
     global _ble, _status_handle, _connected
     if _ble and _status_handle is not None:
         try:
             _ble.gatts_write(_status_handle, text.encode())
-            if _connected: _ble.gatts_notify(0, _status_handle)
+            if _connected and _conn_handle is not None:
+                _ble.gatts_notify(_conn_handle, _status_handle)
         except Exception: pass
 
 def _ble_stop():
@@ -153,11 +155,12 @@ def _ble_provision(name, once_secs=20):
     if _ble is None:
         _ble = bluetooth.BLE(); _ble.active(True)
         def _irq(event, data):
-            global _got, _connected
+            global _got, _connected, _conn_handle
             if event == _IRQ_CONNECT:
+                _conn_handle = data[0]       # 记住连接句柄,Notify 要用
                 _connected = True
             elif event == _IRQ_DISCONNECT:
-                _connected = False
+                _connected = False; _conn_handle = None
                 try: _ble.gap_advertise(100000, _adv_payload(name))
                 except Exception: pass
             elif event == _IRQ_WRITE:
