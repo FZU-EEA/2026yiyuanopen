@@ -134,22 +134,24 @@ class EspProvBle(private val appContext: Context) {
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             val svc = g.getService(SVC)
             if (svc == null) { set(Phase.FAILED, "该设备不是可配网设备(无配网服务)"); return }
-            // 先订阅状态通知
-            svc.getCharacteristic(STATUS)?.let { st ->
+            // ★ Android GATT 一次只允许一个操作:不能在 writeDescriptor 还没回调时就 writeCharacteristic,
+            //   否则第二个操作被悄悄丢弃(旧 bug:凭据其实没写进去,App 却显示已发送)。
+            //   所以:先订阅通知(写 CCCD),凭据写延到 onDescriptorWrite 里(描述符写完 GATT 空闲)。
+            val st = svc.getCharacteristic(STATUS)
+            val cccd = st?.getDescriptor(CCCD)
+            if (st != null && cccd != null) {
                 try {
                     g.setCharacteristicNotification(st, true)
-                    st.getDescriptor(CCCD)?.let { d ->
-                        if (Build.VERSION.SDK_INT >= 33) {
-                            g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                        } else {
-                            @Suppress("DEPRECATION") d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                            @Suppress("DEPRECATION") g.writeDescriptor(d)
-                        }
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                    } else {
+                        @Suppress("DEPRECATION") cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                        @Suppress("DEPRECATION") g.writeDescriptor(cccd)
                     }
-                } catch (_: Exception) {}
+                } catch (_: Exception) { writeCreds(g, svc) }
+            } else {
+                writeCreds(g, svc)   // 没有通知特征,直接写凭据
             }
-            // 写凭据(等描述符写完再写更稳,这里简单延后一点由回调触发)
-            writeCreds(g, svc)
         }
 
         @SuppressLint("MissingPermission")
