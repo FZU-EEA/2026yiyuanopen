@@ -42,6 +42,8 @@ jobs:
 
   preview:
     needs: build
+    # 默认跳过模拟器截图(省 ~5-6min);要截图时在 commit message 里带 [shot],或手动 workflow_dispatch。
+    if: contains(github.event.head_commit.message, '[shot]') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
