@@ -112,15 +112,15 @@ def main():
     servo = ContinuousServo(SERVO_PIN)
     servo.set_mode(MODE_STOP)
 
-    # ── 联网:云端命令 forward/reverse/stop,与本地按键等效 ──
-    _NAME = {MODE_STOP: "stop", MODE_FORWARD: "forward", MODE_REVERSE: "reverse"}
+    # ── 联网:后端(客厅·风扇)ON=正转/OFF=停;也认 forward/reverse/stop/auto ──
     override = [None]      # 云端命令的模式;None=交回本地按键
     def on_cmd(c):
-        if c == "forward": override[0] = MODE_FORWARD
-        elif c == "reverse": override[0] = MODE_REVERSE
-        elif c in ("stop", "off"): override[0] = MODE_STOP
-        elif c == "auto": override[0] = None
-    net = netmqtt.Net("servo", on_cmd)
+        u = c.strip().upper()
+        if u in ("ON", "FORWARD"): override[0] = MODE_FORWARD
+        elif u == "REVERSE": override[0] = MODE_REVERSE
+        elif u in ("OFF", "STOP"): override[0] = MODE_STOP
+        elif u == "AUTO": override[0] = None
+    net = netmqtt.Net("servo", on_cmd, loc="living")
     net.start()
     last_mode = [-1]
 
@@ -140,7 +140,7 @@ def main():
         servo.set_mode(requested_mode)
         if requested_mode != last_mode[0]:
             last_mode[0] = requested_mode
-            net.publish(_NAME.get(requested_mode, "stop"))
+            net.publish("OFF" if requested_mode == MODE_STOP else "ON")
 
         net.tick()
         time.sleep_ms(2)

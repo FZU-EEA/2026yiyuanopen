@@ -1,0 +1,65 @@
+# 客厅 4 个 ESP32 sweet_home 设备接入后端 MQTT,直接在 App 里控制。
+# 固件(sweet_home/firmware,loc="living")走 sweet_home/<kind>/living/{cmd,state},tasmota 协议:
+#   下发 ON/OFF(开关)与裸数字(音量);状态回 ON/OFF。
+# 账号密码用 ${ENV}:板子 systemd 已有 MQTT_USER/MQTT_PASS,不把密钥写进(公共)仓库。
+# 部署位置:板子 /opt/smart-home-backend/devices.yaml(WorkingDirectory 下 ./devices.yaml 会被读到)。
+mqtt:
+  host: 114.66.31.212
+  port: 1883
+  username: ${MQTT_USER}
+  password: ${MQTT_PASS}
+  client_id: smart-home-backend-devbind   # 必须区别于 dslamp 等,免共享 broker 互踢
+
+extra_devices:
+  - id: living.sh_led
+    room: living
+    name: 客厅灯带
+    type: light
+    on: false
+    value: 100
+    min: 0
+    max: 100
+    unit: "%"
+    value_label: 亮度
+  - id: living.sh_fan
+    room: living
+    name: 客厅风扇
+    type: fan
+    on: false
+  - id: living.sh_door
+    room: living
+    name: 客厅门
+    type: lock
+    on: false
+  - id: living.sh_screen
+    room: living
+    name: 客厅屏幕
+    type: tv
+    on: false
+    value: 3
+    min: 0
+    max: 8
+    unit: "档"
+    value_label: 音量
+
+devices:
+  - id: living.sh_led
+    driver: mqtt
+    protocol: tasmota
+    set_topic: sweet_home/led/living/cmd
+    state_topic: sweet_home/led/living/state
+  - id: living.sh_fan
+    driver: mqtt
+    protocol: tasmota
+    set_topic: sweet_home/servo/living/cmd
+    state_topic: sweet_home/servo/living/state
+  - id: living.sh_door
+    driver: mqtt
+    protocol: tasmota
+    set_topic: sweet_home/door/living/cmd
+    state_topic: sweet_home/door/living/state
+  - id: living.sh_screen
+    driver: mqtt
+    protocol: tasmota
+    set_topic: sweet_home/oled/living/cmd
+    state_topic: sweet_home/oled/living/state

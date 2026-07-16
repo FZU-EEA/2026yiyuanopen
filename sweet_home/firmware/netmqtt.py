@@ -22,11 +22,14 @@ def dev_id():
 
 
 class Net:
-    def __init__(self, kind, on_cmd):
+    def __init__(self, kind, on_cmd, loc=None):
+        # loc=固定位置 id(如 "living"),让主题可预测便于后端 devices.yaml 绑定;
+        # 不传则用芯片 ID 后 6 位(动态)。
         self.id = dev_id()
-        self.cid = "%s-%s" % (kind, self.id)
-        self.cmd_topic = ("sweet_home/%s/%s/cmd" % (kind, self.id)).encode()
-        self.state_topic = ("sweet_home/%s/%s/state" % (kind, self.id)).encode()
+        self.cid = "%s-%s" % (kind, self.id)         # MQTT client-id 仍带芯片ID,保证唯一不互踢
+        tid = loc or self.id
+        self.cmd_topic = ("sweet_home/%s/%s/cmd" % (kind, tid)).encode()
+        self.state_topic = ("sweet_home/%s/%s/state" % (kind, tid)).encode()
         self.on_cmd = on_cmd
         self.mqtt = None
         self._pending = None

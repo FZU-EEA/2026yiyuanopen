@@ -161,14 +161,14 @@ def main():
     controller = DoorController(now_ms)
     conflict_latched = False
 
-    # ── 联网:云端命令 open/close,与本地按键等效 ──
+    # ── 联网:后端(客厅·门)ON=开/OFF=关;也认 open/close ──
     def on_cmd(c):
-        t = time.ticks_ms()
-        if c == "open":
-            controller.request_door(TARGET_OPEN, t); net.publish("open")
-        elif c in ("close", "closed"):
-            controller.request_door(TARGET_CLOSED, t); net.publish("close")
-    net = netmqtt.Net("door", on_cmd)
+        u = c.strip().upper(); t = time.ticks_ms()
+        if u in ("ON", "OPEN"):
+            controller.request_door(TARGET_OPEN, t); net.publish("ON")
+        elif u in ("OFF", "CLOSE", "CLOSED"):
+            controller.request_door(TARGET_CLOSED, t); net.publish("OFF")
+    net = netmqtt.Net("door", on_cmd, loc="living")
     net.start()
 
     print("GPIO5 HIGH opens; GPIO6 HIGH closes")
@@ -189,9 +189,9 @@ def main():
                 conflict_latched = False
                 print("Input conflict cleared; controls re-armed")
         elif open_input.rose:
-            controller.request_door(TARGET_OPEN, now_ms); net.publish("open")
+            controller.request_door(TARGET_OPEN, now_ms); net.publish("ON")
         elif close_input.rose:
-            controller.request_door(TARGET_CLOSED, now_ms); net.publish("close")
+            controller.request_door(TARGET_CLOSED, now_ms); net.publish("OFF")
 
         controller.update(now_ms)
         net.tick()

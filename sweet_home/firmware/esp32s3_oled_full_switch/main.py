@@ -477,23 +477,26 @@ def main():
     volume_arbiter = InputArbiter()
     video_arbiter = InputArbiter()
 
-    # ── 联网:云端命令 on/off/vol+/vol-/vol:<n>/video/stop,与本地按键等效 ──
+    # ── 联网:后端(客厅·屏幕)ON/OFF 开关 + 裸数字=音量;也认 vol+/vol-/vol:/video/stop ──
     def on_cmd(c):
-        t = time.ticks_ms()
-        if c == "on": oled.turn_on()
-        elif c == "off": oled.turn_off()
-        elif c in ("vol+", "volume_up"): oled.adjust_volume(1, t)
-        elif c in ("vol-", "volume_down"): oled.adjust_volume(-1, t)
+        t = time.ticks_ms(); u = c.strip().upper()
+        if u == "ON": oled.turn_on()
+        elif u == "OFF": oled.turn_off()
+        elif u in ("VOL+", "VOLUME_UP"): oled.adjust_volume(1, t)
+        elif u in ("VOL-", "VOLUME_DOWN"): oled.adjust_volume(-1, t)
         elif c.startswith("vol:"):
             try: oled.set_volume(int(c[4:]), t)
             except Exception: pass
-        elif c == "video": oled.start_video(t)
-        elif c in ("stop", "video_stop"): oled.stop_video("mqtt")
-    net = netmqtt.Net("oled", on_cmd)
+        elif u == "VIDEO": oled.start_video(t)
+        elif u in ("STOP", "VIDEO_STOP"): oled.stop_video("mqtt")
+        else:
+            try: oled.set_volume(int(c.strip()), t)   # 后端 tasmota 音量=裸数字
+            except Exception: pass
+    net = netmqtt.Net("oled", on_cmd, loc="living")
     net.start()
     _last_state = [None]
     def pub_state():
-        s = ("on vol%d" % oled.volume) if oled.is_on else "off"
+        s = "ON" if oled.is_on else "OFF"       # tasmota 状态解码只认 ON/OFF
         if s != _last_state[0]:
             _last_state[0] = s; net.publish(s)
     pub_state()

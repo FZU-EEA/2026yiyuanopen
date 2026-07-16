@@ -231,8 +231,8 @@ def _parse(raw: dict) -> BackendConfig:
         cfg.mqtt = MqttConfig(
             host=str(_expand(mqtt_raw["host"])),
             port=int(mqtt_raw.get("port", 1883)),
-            username=_maybe_str(mqtt_raw.get("username")),
-            password=_maybe_str(mqtt_raw.get("password")),
+            username=_maybe_str(_expand(mqtt_raw.get("username"))),
+            password=_maybe_str(_expand(mqtt_raw.get("password"))),
             topic_prefix=str(mqtt_raw.get("topic_prefix", "smart-home")),
             client_id=str(mqtt_raw.get("client_id", "smart-home-backend")),
         )

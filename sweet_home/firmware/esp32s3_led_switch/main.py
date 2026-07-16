@@ -66,15 +66,16 @@ def main():
     led = ExternalLed(LED_PIN)
     conflict_latched = False
 
-    # ── 联网:云端命令 on/off,与本地按键等效 ──
+    # ── 联网:后端(客厅·灯)下发 ON/OFF,与本地按键等效 ──
     def on_cmd(c):
-        if c == "on":
-            led.turn_on(); net.publish("on")
-        elif c == "off":
-            led.turn_off(); net.publish("off")
-    net = netmqtt.Net("led", on_cmd)
+        u = c.strip().upper()
+        if u in ("ON", "1"):
+            led.turn_on(); net.publish("ON")
+        elif u in ("OFF", "0"):
+            led.turn_off(); net.publish("OFF")
+    net = netmqtt.Net("led", on_cmd, loc="living")
     net.start()
-    net.publish("on" if led.on else "off")
+    net.publish("ON" if led.on else "OFF")
 
     print("GPIO5 HIGH pulse turns LED on; GPIO6 HIGH pulse turns LED off")
 
@@ -92,9 +93,9 @@ def main():
                 conflict_latched = False
                 print("Input conflict cleared; controls re-armed")
         elif on_rose:
-            led.turn_on(); net.publish("on")
+            led.turn_on(); net.publish("ON")
         elif off_rose:
-            led.turn_off(); net.publish("off")
+            led.turn_off(); net.publish("OFF")
 
         net.tick()
         time.sleep_ms(2)
