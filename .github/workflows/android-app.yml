@@ -42,6 +42,8 @@ jobs:
 
   preview:
     needs: build
+    # 默认跳过模拟器截图(省 ~5-6min);要截图时在 commit message 里带 [shot],或手动 workflow_dispatch。
+    if: contains(github.event.head_commit.message, '[shot]') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -126,6 +128,9 @@ jobs:
             adb shell am start -S -n com.yiyuan.smarthome/.MainActivity --ez demo true --ez remote true || true
             sleep 4
             adb exec-out screencap -p > mmwave-remote.png
+            adb shell am start -S -n com.yiyuan.smarthome/.MainActivity --ez demo true --ez prov true || true
+            sleep 7
+            adb exec-out screencap -p > esp-prov.png
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots

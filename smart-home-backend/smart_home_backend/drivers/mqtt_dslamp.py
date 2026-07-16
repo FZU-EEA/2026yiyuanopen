@@ -31,6 +31,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -42,6 +43,9 @@ log = logging.getLogger(__name__)
 
 DEFAULT_BROKER = "127.0.0.1:1883"
 STATE_WILDCARD = "lamp/+/state"
+# 下发命令后,压制设备回传 state 的窗口(秒)。设备的 state 回声常滞后于命令
+# (或因固件/板子 broker 不一致而陈旧),不压制会把刚设的值又冲回旧值 → UI"改了又跳回"。
+CMD_HOLD_S = 2.0
 
 
 # ---------------------------------------------------------------------------
@@ -137,6 +141,7 @@ class DslampDriver:
         self._username = username or None
         self._password = password or None
         self._lamps: dict[str, LampState] = {}
+        self._cmd_until: dict[str, float] = {}  # suffix -> monotonic 截止:此前忽略设备 state 回声
         self._status: str = "connecting"  # "connecting" | "online" | "offline"
         self._client: Optional[aiomqtt.Client] = None
         self._task: Optional[asyncio.Task] = None
@@ -163,30 +168,24 @@ class DslampDriver:
     # -- public command API used by HTTP handlers ------------------------
 
     async def set_power(self, suffix: str, on: bool) -> None:
-        await self._publish_cmd(suffix, {"power": bool(on)})
+        await self._command(suffix, {"power": bool(on)})
 
     async def set_brightness(self, suffix: str, brightness: float) -> None:
-        await self._publish_cmd(
-            suffix, {"brightness": _clamp(brightness, 0.0, 1.0)}
-        )
+        await self._command(suffix, {"brightness": _clamp(brightness, 0.0, 1.0)})
 
     async def set_color(self, suffix: str, rgb: list[int]) -> None:
-        await self._publish_cmd(
-            suffix, {"color": _clip_rgb(rgb), "effect": "static"}
-        )
+        await self._command(suffix, {"color": _clip_rgb(rgb), "effect": "static"})
 
     async def set_effect(self, suffix: str, effect: str) -> None:
-        await self._publish_cmd(suffix, {"effect": str(effect)})
+        await self._command(suffix, {"effect": str(effect)})
 
     async def set_strip_power(self, suffix: str, strip: int, on: bool) -> None:
-        await self._publish_cmd(
-            suffix, {"strip": int(strip), "power": bool(on)}
-        )
+        await self._command(suffix, {"strip": int(strip), "power": bool(on)})
 
     async def set_strip_brightness(
         self, suffix: str, strip: int, brightness: float,
     ) -> None:
-        await self._publish_cmd(
+        await self._command(
             suffix,
             {"strip": int(strip), "brightness": _clamp(brightness, 0.0, 1.0)},
         )
@@ -194,7 +193,7 @@ class DslampDriver:
     async def set_strip_color(
         self, suffix: str, strip: int, rgb: list[int],
     ) -> None:
-        await self._publish_cmd(
+        await self._command(
             suffix,
             {"strip": int(strip), "color": _clip_rgb(rgb), "effect": "static"},
         )
@@ -202,9 +201,19 @@ class DslampDriver:
     async def set_strip_effect(
         self, suffix: str, strip: int, effect: str,
     ) -> None:
-        await self._publish_cmd(
-            suffix, {"strip": int(strip), "effect": str(effect)}
-        )
+        await self._command(suffix, {"strip": int(strip), "effect": str(effect)})
+
+    async def _command(self, suffix: str, changes: dict) -> None:
+        """下发命令 + 立即乐观更新本地缓存并广播 + 开压制窗口。
+        这样刚设的值马上生效并"粘住",设备滞后/陈旧的 state 回声在窗口内被忽略,
+        不会把 UI 冲回旧值。窗口过后恢复以设备 state 为准(命令真没生效时才会回退)。"""
+        await self._publish_cmd(suffix, changes)
+        async with self._lock:
+            self._cmd_until[suffix] = time.monotonic() + CMD_HOLD_S
+            lamp = self._lamps.get(suffix)
+            if lamp is not None:
+                _merge_changes(lamp, changes)
+        await self._push_lamps_update()
 
     # -- lifecycle -------------------------------------------------------
 
@@ -281,6 +290,8 @@ class DslampDriver:
         suffix = _suffix_from_state_topic(topic)
         if suffix is None:
             return
+        if time.monotonic() < self._cmd_until.get(suffix, 0.0):
+            return  # 命令压制窗口内:忽略设备(滞后/陈旧)state 回声,防止"改了又跳回"
         changed = False
         async with self._lock:
             if not payload:
@@ -351,6 +362,31 @@ def _clip_rgb(rgb: list[int]) -> list[int]:
     for i in range(min(3, len(rgb))):
         out[i] = max(0, min(255, int(rgb[i])))
     return out
+
+
+def _merge_changes(lamp: "LampState", changes: dict) -> None:
+    """把一条命令的字段乐观地并进本地灯状态(镜像 UI 的乐观语义:设亮度/颜色即开灯)。"""
+    if "strip" in changes:
+        idx = int(changes["strip"])
+        if 0 <= idx < len(lamp.strips):
+            st = lamp.strips[idx]
+            if "power" in changes:
+                st.power = bool(changes["power"])
+            if "brightness" in changes:
+                st.brightness = float(changes["brightness"]); st.power = True
+            if "color" in changes:
+                st.color = _clip_rgb(changes["color"]); st.power = True
+            if "effect" in changes:
+                st.effect = str(changes["effect"])
+        return
+    if "power" in changes:
+        lamp.power = bool(changes["power"])
+    if "brightness" in changes:
+        lamp.brightness = float(changes["brightness"]); lamp.power = True
+    if "color" in changes:
+        lamp.color = _clip_rgb(changes["color"]); lamp.power = True
+    if "effect" in changes:
+        lamp.effect = str(changes["effect"])
 
 
 def driver_from_env() -> DslampDriver:
