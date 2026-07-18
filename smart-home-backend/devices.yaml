@@ -28,7 +28,7 @@ extra_devices:
     on: false
   - id: living.sh_door
     room: living
-    name: 家门
+    name: 大厅的门
     type: lock
     on: false
   - id: living.sh_screen
