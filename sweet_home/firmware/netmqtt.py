@@ -34,6 +34,8 @@ class Net:
         self.mqtt = None
         self._pending = None
         self._last = 0
+        self._last_ping = 0        # keepalive 心跳计时
+        self._last_pub = None      # 最后真实上报的状态,重连时重发(避免 retained 停在 online)
 
     def start(self):
         netprov.ensure_wifi(name=self.cid)     # 没配过→开 BLE 等 App;配过→连 WiFi
@@ -46,7 +48,9 @@ class Net:
             try:
                 self.mqtt.set_callback(self._cb)
                 self.mqtt.subscribe(self.cmd_topic)
-                self.mqtt.publish(self.state_topic, b"online", retain=True)
+                # 重连时重发最后真实状态(没有则 online),避免 retained 被 online 覆盖、要拨一下才同步
+                self.mqtt.publish(self.state_topic, self._last_pub or b"online", retain=True)
+                self._last_ping = time.ticks_ms()
             except Exception:
                 self.mqtt = None
 
@@ -72,10 +76,17 @@ class Net:
             if self.mqtt and self._pending is not None:
                 try:
                     self.mqtt.publish(self.state_topic, self._pending, retain=True)
+                    self._last_pub = self._pending     # 记住最后真实状态,供重连重发
                     self._pending = None
                 except Exception:
                     self.mqtt = None
         now = time.ticks_ms()
+        if self.mqtt and time.ticks_diff(now, self._last_ping) > 25000:   # keepalive 心跳:每25s发PINGREQ,防broker 60s超时踢线(根治频繁掉线重连)
+            self._last_ping = now
+            try:
+                self.mqtt.ping()
+            except Exception:
+                self.mqtt = None
         if time.ticks_diff(now, self._last) > 3000:    # 每 3s 自愈
             self._last = now
             if not netprov.wifi_ok():
