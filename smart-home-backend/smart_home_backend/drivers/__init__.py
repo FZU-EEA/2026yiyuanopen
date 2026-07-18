@@ -29,7 +29,7 @@ Broadcast = Callable[[str], Awaitable[None]]
 # Phase 8 sibling modules can coexist).  `state.py` still imports these
 # from `smart_home_backend.drivers`, so we re-export them unchanged.
 # ---------------------------------------------------------------------------
-from ._legacy import Driver, HassDriver, InMemoryDriver, MqttDriver  # noqa: F401
+from ._legacy import Driver, HassDriver, InMemoryDriver, MqttDriver, _MqttBus  # noqa: F401
 
 __all__ = [
     "Broadcast",
@@ -37,4 +37,5 @@ __all__ = [
     "HassDriver",
     "InMemoryDriver",
     "MqttDriver",
+    "_MqttBus",
 ]
