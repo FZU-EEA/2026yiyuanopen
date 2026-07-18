@@ -21,10 +21,10 @@ extra_devices:
     max: 100
     unit: "%"
     value_label: 亮度
-  - id: living.sh_fan
+  - id: living.sh_curtain
     room: living
-    name: 客厅风扇
-    type: fan
+    name: 客厅窗帘
+    type: curtain
     on: false
   - id: living.sh_door
     room: living
@@ -48,11 +48,11 @@ devices:
     protocol: tasmota
     set_topic: sweet_home/led/living/cmd
     state_topic: sweet_home/led/living/state
-  - id: living.sh_fan
+  - id: living.sh_curtain
     driver: mqtt
     protocol: tasmota
-    set_topic: sweet_home/servo/living/cmd
-    state_topic: sweet_home/servo/living/state
+    set_topic: sweet_home/curtain/living/cmd
+    state_topic: sweet_home/curtain/living/state
   - id: living.sh_door
     driver: mqtt
     protocol: tasmota
