@@ -36,9 +36,9 @@ extra_devices:
     name: 客厅屏幕
     type: tv
     on: false
-    value: 3
+    value: 5
     min: 0
-    max: 8
+    max: 10
     unit: "档"
     value_label: 音量
 
