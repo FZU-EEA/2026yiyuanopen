@@ -13,7 +13,7 @@ mqtt:
 extra_devices:
   - id: living.sh_led
     room: living
-    name: 客厅灯带
+    name: 卧室灯带
     type: light
     on: false
     value: 100
@@ -28,7 +28,7 @@ extra_devices:
     on: false
   - id: living.sh_door
     room: living
-    name: 客厅门
+    name: 家门
     type: lock
     on: false
   - id: living.sh_screen
