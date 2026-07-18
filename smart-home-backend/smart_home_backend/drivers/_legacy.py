@@ -161,6 +161,11 @@ class MqttDriver:
                 s = payload.strip().strip('"')
                 if s.upper() in ("ON", "OFF"):
                     return {"on": s.upper() == "ON"}
+                if s.upper().startswith("VOL:"):     # 设备回传音量 VOL:N → value
+                    try:
+                        return {"value": float(s[4:])}
+                    except ValueError:
+                        return None
                 # Dimmer cmnd replies are integers
                 try:
                     return {"value": float(s)}
