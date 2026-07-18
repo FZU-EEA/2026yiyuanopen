@@ -2,19 +2,22 @@ from machine import Pin, PWM
 import time
 
 
-# Only edit these values for the no-limit-switch motor test.
-SERVO_GPIO = 4
-FORWARD_TRIGGER_GPIO = 5
-REVERSE_TRIGGER_GPIO = 6
-FORWARD_RUN_MS = 3500
+# Only edit these values for the no-limit-switch TT motor test.
+MOTOR_PWM_GPIO = 4
+MOTOR_IN1_GPIO = 7
+MOTOR_IN2_GPIO = 8
+MOTOR_STBY_GPIO = 9
+FORWARD_TRIGGER_GPIO = 6
+REVERSE_TRIGGER_GPIO = 5
+FORWARD_RUN_MS = 3000
 REVERSE_RUN_MS = 3000
-STOP_PULSE_US = 1450
-FORWARD_SPEED_OFFSET_US = 175
-REVERSE_SPEED_OFFSET_US = 175
+MOTOR_PWM_FREQUENCY_HZ = 20_000
+MOTOR_DUTY_U16 = 22500
+MOTOR_STOP_MODE = "COAST"  # COAST = free stop, BRAKE = short brake
 INITIAL_CURTAIN_POSITION = "UNKNOWN"
+ENFORCE_OPEN_CLOSE_ALTERNATION = True  # True = open/close must alternate
 
 
-_PWM_FREQUENCY_HZ = 50
 _DEBOUNCE_MS = 40
 
 _STOP = 0
@@ -68,18 +71,21 @@ class DebouncedTrigger:
 
 
 class TimedMotor:
-    def __init__(self, signal_gpio):
-        self.pin = Pin(signal_gpio, Pin.OUT, value=0)
+    def __init__(self, pwm_gpio, in1_gpio, in2_gpio, stby_gpio):
+        self.pwm_pin = Pin(pwm_gpio, Pin.OUT, value=0)
+        self.in1 = Pin(in1_gpio, Pin.OUT, value=0)
+        self.in2 = Pin(in2_gpio, Pin.OUT, value=0)
+        self.stby = Pin(stby_gpio, Pin.OUT, value=0)
         self.pwm = PWM(
-            self.pin,
-            freq=_PWM_FREQUENCY_HZ,
+            self.pwm_pin,
+            freq=MOTOR_PWM_FREQUENCY_HZ,
             duty_u16=0,
         )
         self.mode = None
         self.deadline_ms = None
         self.stop()
 
-    def request(self, mode, duration_ms, speed_offset_us, now_ms):
+    def request(self, mode, duration_ms, duty_u16, now_ms):
         if self.is_busy():
             print("Motor busy: ignored {} request".format(
                 self._mode_name(mode),
@@ -89,35 +95,35 @@ class TimedMotor:
         if (
             mode not in (_FORWARD, _REVERSE)
             or duration_ms <= 0
-            or speed_offset_us <= 0
+            or duty_u16 <= 0
+            or duty_u16 > 65535
         ):
             self.stop()
             return False
 
-        return self._start(mode, duration_ms, speed_offset_us, now_ms)
+        return self._start(mode, duration_ms, duty_u16, now_ms)
 
     def is_busy(self):
         return self.mode in (_FORWARD, _REVERSE)
 
-    def _start(self, mode, duration_ms, speed_offset_us, now_ms):
+    def _start(self, mode, duration_ms, duty_u16, now_ms):
+        self.stby.value(1)
         if mode == _FORWARD:
-            pulse_us = STOP_PULSE_US + speed_offset_us
+            self.in1.value(0)
+            self.in2.value(1)
             label = "FORWARD"
         else:
-            pulse_us = STOP_PULSE_US - speed_offset_us
+            self.in1.value(1)
+            self.in2.value(0)
             label = "REVERSE"
 
-        if pulse_us <= 0:
-            self.stop()
-            return False
-
-        self._write_pulse_us(pulse_us)
+        self._write_duty_u16(duty_u16)
         self.mode = mode
         self.deadline_ms = time.ticks_add(now_ms, duration_ms)
-        print("Motor mode={}, run={}ms, pulse={}us".format(
+        print("Motor mode={}, run={}ms, duty_u16={}".format(
             label,
             duration_ms,
-            pulse_us,
+            duty_u16,
         ))
         return True
 
@@ -136,30 +142,42 @@ class TimedMotor:
             self.mode == _STOP
             and self.deadline_ms is None
         )
-        if already_stopped:
-            return
-        self._write_pulse_us(STOP_PULSE_US)
+        self._write_stop_outputs()
         self.mode = _STOP
         self.deadline_ms = None
-        print("Motor mode=STOP, pulse={}us".format(STOP_PULSE_US))
+        if not already_stopped:
+            print("Motor mode=STOP, mode={}".format(MOTOR_STOP_MODE))
+
+    def _write_stop_outputs(self):
+        stop_mode = MOTOR_STOP_MODE.upper()
+        if stop_mode == "BRAKE":
+            self.stby.value(1)
+            self.in1.value(1)
+            self.in2.value(1)
+            self._write_duty_u16(65535)
+            return
+
+        self._write_duty_u16(0)
+        self.in1.value(0)
+        self.in2.value(0)
+        self.stby.value(0)
 
     @staticmethod
     def _mode_name(mode):
         return "FORWARD" if mode == _FORWARD else "REVERSE"
 
-    def _write_pulse_us(self, pulse_us):
-        pulse_ns = pulse_us * 1000
+    def _write_duty_u16(self, duty_u16):
         try:
-            self.pwm.duty_ns(pulse_ns)
+            self.pwm.duty_u16(duty_u16)
         except RuntimeError as exc:
             if "inactive" not in str(exc).lower():
                 raise
             self.pwm = PWM(
-                self.pin,
-                freq=_PWM_FREQUENCY_HZ,
+                self.pwm_pin,
+                freq=MOTOR_PWM_FREQUENCY_HZ,
                 duty_u16=0,
             )
-            self.pwm.duty_ns(pulse_ns)
+            self.pwm.duty_u16(duty_u16)
 
 
 def select_action(
@@ -211,6 +229,9 @@ class CurtainStateMachine:
             reverse_triggered,
             motor_busy,
         )
+        if not ENFORCE_OPEN_CLOSE_ALTERNATION:
+            return action
+
         if action == _FORWARD and self.position == _CURTAIN_OPEN:
             print("Curtain already OPEN: ignored OPEN request")
             return None
@@ -237,15 +258,25 @@ class CurtainStateMachine:
 
 
 def main():
-    # Make STOP the first hardware command issued by the program.
-    motor = TimedMotor(SERVO_GPIO)
+    motor = TimedMotor(
+        MOTOR_PWM_GPIO,
+        MOTOR_IN1_GPIO,
+        MOTOR_IN2_GPIO,
+        MOTOR_STBY_GPIO,
+    )
     curtain = CurtainStateMachine(INITIAL_CURTAIN_POSITION)
     now_ms = time.ticks_ms()
     forward_trigger = DebouncedTrigger(FORWARD_TRIGGER_GPIO, now_ms)
     reverse_trigger = DebouncedTrigger(REVERSE_TRIGGER_GPIO, now_ms)
 
-    print("No-limit-switch timed motor controller")
+    print("No-limit-switch TB6612 timed curtain controller")
     print("Curtain initial position={}".format(curtain.position_name()))
+    print("TB6612 PWMA=GPIO{}, AIN1=GPIO{}, AIN2=GPIO{}, STBY=GPIO{}".format(
+        MOTOR_PWM_GPIO,
+        MOTOR_IN1_GPIO,
+        MOTOR_IN2_GPIO,
+        MOTOR_STBY_GPIO,
+    ))
     print("GPIO{} -> FORWARD {}ms".format(
         FORWARD_TRIGGER_GPIO,
         FORWARD_RUN_MS,
@@ -282,14 +313,14 @@ def main():
             motor.request(
                 _FORWARD,
                 FORWARD_RUN_MS,
-                FORWARD_SPEED_OFFSET_US,
+                MOTOR_DUTY_U16,
                 now_ms,
             )
         elif action == _REVERSE:
             motor.request(
                 _REVERSE,
                 REVERSE_RUN_MS,
-                REVERSE_SPEED_OFFSET_US,
+                MOTOR_DUTY_U16,
                 now_ms,
             )
         time.sleep_ms(2)
