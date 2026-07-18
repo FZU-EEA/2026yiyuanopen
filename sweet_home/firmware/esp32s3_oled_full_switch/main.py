@@ -499,6 +499,11 @@ def main():
         s = "ON" if oled.is_on else "OFF"       # tasmota 状态解码只认 ON/OFF
         if s != _last_state[0]:
             _last_state[0] = s; net.publish(s)
+    _last_vol = [None]
+    def pub_vol():                              # 音量回传:变了就发 VOL:N,后端解析成 value(物理按键/远程/开机都同步)
+        v = oled.volume
+        if v != _last_vol[0]:
+            _last_vol[0] = v; net.publish("VOL:%d" % v)
     pub_state()
 
     print("GPIO5: home; GPIO6: OFF; GPIO4/7: volume; GPIO10/11: video")
@@ -563,6 +568,7 @@ def main():
 
         net.tick()
         pub_state()
+        pub_vol()
         time.sleep_ms(2)
 
 
