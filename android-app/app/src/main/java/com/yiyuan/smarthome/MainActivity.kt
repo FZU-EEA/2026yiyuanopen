@@ -278,7 +278,7 @@ private fun ServerSettingsDialog(vm: AppViewModel, demoMode: Boolean, onDismiss:
                 if (!cloud) vm.setServer(host, port.toIntOrNull() ?: 8765, token)
                 vm.setLidarServer(lidarHost, lidarPort.toIntOrNull() ?: 8095)
                 vm.setEcServer(ecHost, ecPort.toIntOrNull() ?: 5000)
-                vm.changeMonitorPort(monPort.toIntOrNull() ?: 8093)
+                vm.changeMonitorPort(monPort.toIntOrNull() ?: 8090)
                 onDismiss()
             }) { Text("保存") }
         },
