@@ -11,6 +11,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: android-app
@@ -39,6 +41,14 @@ jobs:
           name: app-debug-apk
           path: android-app/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish APK to release app-v1.0
+        if: success()
+        run: |
+          cp app/build/outputs/apk/debug/*.apk yiyuan-smarthome.apk
+          gh release upload app-v1.0 yiyuan-smarthome.apk --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   preview:
     needs: build
