@@ -40,8 +40,8 @@ MAX_TARGETS = 3
 # OX/SX 解法:y=0→px=0, y=Y_SPAN→px=灯长  →  OX=0, SX=灯长/Y_SPAN
 # 若发现光斑左右反了→ SX 取负(同时 OX 要重新按上式解,变成 OX=灯长, SX=-灯长/Y_SPAN)
 _STRIP_LEN = 249 * (1.0 / 60)          # ≈4.15m
-Y_SPAN = 4.0                          # 米,实测活动范围(y: 0~此值)映到整条灯条
-CAL = {"OX": 0.0, "SX": _STRIP_LEN / Y_SPAN, "OY": 0.0, "SY": 1.0}
+X_SPAN = 4.0                          # 米,人沿走廊(平行灯条)左右(x,±)活动范围,居中映到整条灯条
+CAL = {"OX": _STRIP_LEN / 2.0, "SX": _STRIP_LEN / X_SPAN, "OY": 0.0, "SY": 1.0}
 
 # ---- 跟踪 / 平滑 / 行为 ----
 GATE       = 1.2           # m,就近匹配门限(同后端 radar_mmwave.GATE)

@@ -16,8 +16,9 @@ def to_corridor(target, cal):
     px(灯条位置) ← y ;  py(远近/聚焦程度) ← |x|
     """
     if "x" in target and "y" in target:
-        depth = target["x"]
-        lateral = target["y"]
+        # 实测: x=左右(±,平行灯条)->灯条位置; y=深度(>0,垂直灯条)->远近/聚焦
+        lateral = target["x"]
+        depth = target["y"]
     else:
         lateral, depth = polar_to_local(target["theta"], target["r"])
     px = cal["OX"] + cal["SX"] * lateral        # 沿灯条位置 (m)

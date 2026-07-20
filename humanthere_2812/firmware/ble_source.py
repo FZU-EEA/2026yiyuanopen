@@ -22,7 +22,7 @@ if bluetooth is not None:
     _SERVICE = (_SERVICE_UUID, (_CHAR,))
 
 
-def parse_touches(raw, max_targets, y_span, py_max):
+def parse_touches(raw, max_targets, x_span, py_max):
     """纯函数,可在 PC 上单测。raw: bytes/bytearray → [{"x","y","v"}](跟雷达帧同形状)。
     非法/过短数据返回 []（当没有触摸,不炸)。"""
     if not raw or len(raw) < 1:
@@ -37,8 +37,8 @@ def parse_touches(raw, max_targets, y_span, py_max):
             break
         u = ((raw[off] << 8) | raw[off + 1]) / 65535.0
         v = ((raw[off + 2] << 8) | raw[off + 3]) / 65535.0
-        y = u * y_span            # 左右 → 灯条位置(跟 geometry.to_corridor 的 y 语义一致)
-        x = -(v * py_max)         # 远近 → 深度(沿用"深度为负"的既有约定,geometry 会 abs())
+        x = (u - 0.5) * x_span    # 左右触摸 → 平行位置(x, ±居中, 与 geometry 新语义一致)
+        y = v * py_max            # 上下触摸 → 深度(y, >0)
         out.append({"x": x, "y": y, "v": 0.0})
     return out
 
@@ -74,7 +74,7 @@ class BleSource:
             conn_handle, attr_handle = data
             if attr_handle == self._handle:
                 raw = self.ble.gatts_read(self._handle)
-                self.latest = parse_touches(raw, self.cfg.MAX_TARGETS, self.cfg.Y_SPAN, self.cfg.PY_MAX)
+                self.latest = parse_touches(raw, self.cfg.MAX_TARGETS, self.cfg.X_SPAN, self.cfg.PY_MAX)
                 self._last = time.ticks_ms()
 
     def current(self):

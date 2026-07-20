@@ -26,15 +26,15 @@ assert approx(xr, 2.0) and abs(yr) < 1e-6, (xr, yr)
 off, scale = geometry.solve_affine_1d(0.0, 0.0, 2.0, 3.0)
 assert approx(scale, 1.5) and approx(off, 0.0), (off, scale)
 
-# 真实路径:上游 radar 发笛卡尔 (x,y)。实测确认 x=深度(越大越远,取绝对值)、y=左右(灯条位置)
+# 真实路径:上游 radar 发笛卡尔 (x,y)。实测确认 x=左右(±,平行灯条)=灯条位置、y=深度(>0,垂直灯条)=远近
 # OX/SX 随标定方案变化,下面全部用 cfg.CAL 动态算期望值,不硬编码米数/比例(标定改过好几版了,
 # 教训是任何写死具体数值的断言,标定一变就得跟着改,不如直接引用 cfg.CAL 的值)
 OX = cfg.CAL["OX"]
 SX = cfg.CAL["SX"]
-px, py = geometry.to_corridor({"x": 0.1, "y": 0.0}, cfg.CAL)
-assert approx(px, OX) and approx(py, 0.1), (px, py)          # y=0、深度0.1m → 很近(聚焦)
-px, py = geometry.to_corridor({"x": -4.0, "y": 0.5}, cfg.CAL)
-assert approx(px, OX + SX * 0.5) and approx(py, 4.0), (px, py)    # 深度|-4.0|=4.0m → 远(泛光);负号被 abs() 消掉
+px, py = geometry.to_corridor({"x": 0.0, "y": 0.1}, cfg.CAL)
+assert approx(px, OX) and approx(py, 0.1), (px, py)          # x=0→灯条中点; y=深度0.1m → 很近(聚焦)
+px, py = geometry.to_corridor({"x": -2.0, "y": 4.0}, cfg.CAL)
+assert approx(px, OX + SX * -2.0) and approx(py, 4.0), (px, py)   # x=-2→灯条左侧; y=深度4.0m → 远(泛光)
 print("[geometry] ok")
 
 # ---- mqtt CSV 解析(与上游 radar_mmwave 的 $M 帧对齐)----
@@ -163,22 +163,22 @@ def _encode_touch(u, v):
     return bytes(((uu >> 8) & 0xFF, uu & 0xFF, (vv >> 8) & 0xFF, vv & 0xFF))
 
 
-assert parse_touches(b"", cfg.MAX_TARGETS, cfg.Y_SPAN, cfg.PY_MAX) == []       # 空数据不炸
-assert parse_touches(bytes((0,)), cfg.MAX_TARGETS, cfg.Y_SPAN, cfg.PY_MAX) == []  # 显式"0个触摸"
+assert parse_touches(b"", cfg.MAX_TARGETS, cfg.X_SPAN, cfg.PY_MAX) == []       # 空数据不炸
+assert parse_touches(bytes((0,)), cfg.MAX_TARGETS, cfg.X_SPAN, cfg.PY_MAX) == []  # 显式"0个触摸"
 
-raw1 = bytes((1,)) + _encode_touch(0.0, 0.0)      # 左上角:最左(u=0) 最近(v=0)
-d1 = parse_touches(raw1, cfg.MAX_TARGETS, cfg.Y_SPAN, cfg.PY_MAX)
-assert len(d1) == 1 and approx(d1[0]["y"], 0.0, eps=1e-3) and approx(d1[0]["x"], 0.0, eps=1e-3), d1
+raw1 = bytes((1,)) + _encode_touch(0.0, 0.0)      # 左上角:最左(u=0→x=-X_SPAN/2) 最近(v=0→y=0)
+d1 = parse_touches(raw1, cfg.MAX_TARGETS, cfg.X_SPAN, cfg.PY_MAX)
+assert len(d1) == 1 and approx(d1[0]["x"], -cfg.X_SPAN / 2.0, eps=1e-2) and approx(d1[0]["y"], 0.0, eps=1e-3), d1
 
-raw2 = bytes((1,)) + _encode_touch(1.0, 1.0)      # 右下角:最右(u=1) 最远(v=1)
-d2 = parse_touches(raw2, cfg.MAX_TARGETS, cfg.Y_SPAN, cfg.PY_MAX)
-assert len(d2) == 1 and approx(d2[0]["y"], cfg.Y_SPAN, eps=1e-2), d2
-assert approx(abs(d2[0]["x"]), cfg.PY_MAX, eps=1e-2), d2   # x 是负的(沿用深度约定),取绝对值比
+raw2 = bytes((1,)) + _encode_touch(1.0, 1.0)      # 右下角:最右(u=1→x=+X_SPAN/2) 最远(v=1→y=PY_MAX)
+d2 = parse_touches(raw2, cfg.MAX_TARGETS, cfg.X_SPAN, cfg.PY_MAX)
+assert len(d2) == 1 and approx(d2[0]["x"], cfg.X_SPAN / 2.0, eps=1e-2), d2   # x=+X_SPAN/2 → 灯条右端
+assert approx(d2[0]["y"], cfg.PY_MAX, eps=1e-2), d2   # y=深度=PY_MAX → 最远
 
 # 两指同时触摸 → 两个检测,数量超过 MAX_TARGETS 会被截断
 raw3 = bytes((2,)) + _encode_touch(0.2, 0.3) + _encode_touch(0.8, 0.1)
-d3 = parse_touches(raw3, cfg.MAX_TARGETS, cfg.Y_SPAN, cfg.PY_MAX)
+d3 = parse_touches(raw3, cfg.MAX_TARGETS, cfg.X_SPAN, cfg.PY_MAX)
 assert len(d3) == 2, d3
-print("[ble_source] ok  单指(%.2f,%.2f)/双指 解析正确,越界数据不炸" % (d1[0]["y"], d1[0]["x"]))
+print("[ble_source] ok  单指(x=%.2f,y=%.2f)/双指 解析正确,越界数据不炸" % (d1[0]["x"], d1[0]["y"]))
 
 print("\nALL PURE TESTS PASSED")
