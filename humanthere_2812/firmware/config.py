@@ -2,7 +2,8 @@
 # 参考 spec: docs/superpowers/specs/2026-07-03-humanthere-2812-design.md
 
 # ---- 灯条 ----
-LED_PIN     = 8            # WS2812 数据脚
+LED_PIN     = 2            # WS2812 数据脚 —— XIAO ESP32-S3: GPIO2=D1 焊盘(干净IO)。
+#   避开 D8/D9(GPIO7/8)=板载SD卡SPI脚有上拉;板载黄灯在GPIO21(非RGB)。可用GPIO仅1-9/43/44。
 LED_COUNT   = 249          # 实测:4m×60/m=240 + 另接9颗 = 249(总长≈4.15m)
 COLOR_ORDER = "RGB"        # 台架若红显绿→改 "GRB"(DSLamp 面板曾是 GRB)
 PITCH       = 1.0 / 60     # 米/灯

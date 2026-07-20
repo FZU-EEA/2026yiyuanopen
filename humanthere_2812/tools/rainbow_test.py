@@ -5,7 +5,7 @@ import machine
 import neopixel
 import time
 
-PIN   = 8        # 信号脚 GPIO8(与 config.LED_PIN 一致);换脚改这里
+PIN   = 2        # 信号脚 GPIO2=D1(与 config.LED_PIN 一致);换脚改这里
 N     = 180      # 灯珠数;台架只接了几颗就改小
 LEVEL = 80       # 亮度上限 0..255(3.3V 供电别拉满,控电流/发热)
 
