@@ -598,8 +598,20 @@ private fun PowerHero(ui: UiState) {
 fun SensorScreen(ui: UiState, vm: AppViewModel) {
     val m = ui.ec200u
     if (m == null && !ui.connected) { Loading(ui.statusLine); return }
-    var showMap by remember { mutableStateOf(false) }
-    if (showMap) MapDialog(vm.ecCloud.mapUrl()) { showMap = false }
+    // 内嵌 WebView 在部分国产手机上渲染不出 Leaflet(系统 WebView 组件老旧),
+    // 而系统浏览器能正常打开同一个 /map,所以地图改用系统浏览器 Intent 打开。
+    val mapCtx = androidx.compose.ui.platform.LocalContext.current
+    val openMap = {
+        runCatching {
+            mapCtx.startActivity(
+                android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(vm.ecCloud.mapUrl())
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+        Unit
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -613,7 +625,7 @@ fun SensorScreen(ui: UiState, vm: AppViewModel) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row { StatusChip(ui.ec200uHasData, "EC200U · 在线", "EC200U · 暂无数据") }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) { MapEntryCard(m?.lat, m?.lon, m?.fix) { showMap = true } }
+        item(span = { GridItemSpan(maxLineSpan) }) { MapEntryCard(m?.lat, m?.lon, m?.fix) { openMap() } }
         item(span = { GridItemSpan(maxLineSpan) }) { TtsCard(vm) }
         item(span = { GridItemSpan(maxLineSpan) }) { AlarmCard(ui, vm) }
         item(span = { GridItemSpan(maxLineSpan) }) { CrashSmsCard(ui, vm) }
@@ -668,7 +680,7 @@ fun SensorScreen(ui: UiState, vm: AppViewModel) {
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                GpsCard(m.lat, m.lon, m.alt, m.sats, m.fix, m.spd, m.utc) { showMap = true }
+                GpsCard(m.lat, m.lon, m.alt, m.sats, m.fix, m.spd, m.utc) { openMap() }
             }
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("环境数据") }
             item { MetricTile(Icons.Default.Thermostat, Tok.Orange, "温度", m.temp?.f1(), "°C") }

@@ -13,8 +13,8 @@ android {
         applicationId = "com.yiyuan.smarthome"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1-map"
+        versionCode = 3
+        versionName = "1.2-map"
     }
     buildTypes {
         release {
