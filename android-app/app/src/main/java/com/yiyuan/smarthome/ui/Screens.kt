@@ -761,7 +761,11 @@ private fun MapDialog(url: String, onDismiss: () -> Unit) {
                             settings.domStorageEnabled = true
                             settings.loadWithOverviewMode = true
                             settings.useWideViewPort = true
-                            loadUrl(url)
+                            // 地图页(/map)不带 cache 头,WebView 会缓存旧页导致改了服务器也不刷新。
+                            // 关掉缓存 + URL 带时间戳,保证每次打开都拉最新的地图页。
+                            settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+                            val bust = (if (url.contains("?")) "&" else "?") + "t=" + System.currentTimeMillis()
+                            loadUrl(url + bust)
                         }
                     },
                     onRelease = { it.destroy() })
