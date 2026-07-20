@@ -75,7 +75,14 @@ class MqttSource:
         if self.client is None:
             return
         try:
-            self.client.check_msg()   # 非阻塞收(含处理 broker 回的 PINGRESP)
+            # ★排空积压(消除延迟):雷达~20Hz,每轮只处理1条会越积越久(实测~10s延迟)。
+            # 连续 check_msg 读完 socket 里所有待处理帧,latest 只保留最新(last-wins)。
+            # 用 rx_count 判断是否读空(比 check_msg 返回值跨版本更稳);最多 200 条兜底防卡死。
+            for _ in range(200):
+                before = self.rx_count
+                self.client.check_msg()      # 空缓冲返回 None、不加 rx_count
+                if self.rx_count == before:
+                    break
         except OSError:
             self._reconnect()
             return
