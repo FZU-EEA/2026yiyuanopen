@@ -41,9 +41,14 @@ MAX_TARGETS = 3
 # 实测活动范围,按需调整这个 4)。
 # OX/SX 解法:y=0→px=0, y=Y_SPAN→px=灯长  →  OX=0, SX=灯长/Y_SPAN
 # 若发现光斑左右反了→ SX 取负(同时 OX 要重新按上式解,变成 OX=灯长, SX=-灯长/Y_SPAN)
-_STRIP_LEN = 249 * (1.0 / 60)          # ≈4.15m
-X_SPAN = 4.0                          # 米,人沿走廊(平行灯条)左右(x,±)活动范围,居中映到整条灯条
-CAL = {"OX": _STRIP_LEN / 2.0, "SX": _STRIP_LEN / X_SPAN, "OY": 0.0, "SY": 1.0}
+_STRIP_LEN = LED_COUNT * PITCH         # 灯条物理长度(米)= 实际灯数×每灯间距。改 LED_COUNT 会自动跟着变
+# 两点标定(2026-07-21 实测):人站灯条两端记录雷达 y(沿灯条=平行轴)
+Y_START = 1.08     # 起点(灯0)处雷达 y
+Y_END   = 5.06     # 终点(最后一颗灯)处雷达 y
+# px(沿灯条位置)← y:  y=Y_START->px=0, y=Y_END->px=_STRIP_LEN
+# 若发现光斑左右反了(你往起点走它往终点跑)→ 把 Y_START 和 Y_END 的值对调即可
+_SX = _STRIP_LEN / (Y_END - Y_START)
+CAL = {"OX": -_SX * Y_START, "SX": _SX, "OY": 0.0, "SY": 1.0}   # py(远近)← |x|(深度轴)
 
 # ---- 跟踪 / 平滑 / 行为 ----
 GATE       = 1.2           # m,就近匹配门限(同后端 radar_mmwave.GATE)
