@@ -43,6 +43,7 @@ class MqttSource:
         self.latest = []
         self._last = time.ticks_ms()
         self._last_poll_reconnect = time.ticks_ms()   # 看门狗:上次重连尝试的时间
+        self._last_ping = time.ticks_ms()             # 上次主动发 PINGREQ 的时间
         self.rx_count = 0   # 临时诊断:收到几帧有效数据
 
     def connect(self):
@@ -74,13 +75,22 @@ class MqttSource:
         if self.client is None:
             return
         try:
-            self.client.check_msg()   # 非阻塞
+            self.client.check_msg()   # 非阻塞收(含处理 broker 回的 PINGRESP)
         except OSError:
             self._reconnect()
             return
-        # 看门狗:连接"假装还活着"但静默死掉(跨公网/NAT常见,check_msg()不报错)——
-        # 太久没收到任何有效帧就强制重连,不能只依赖 OSError。
         now = time.ticks_ms()
+        # ★关键:纯订阅方(只收雷达帧、自己不 publish)必须定期主动发 PINGREQ,
+        # 否则 broker 到 keepalive(30s)没收到本端任何包,就把我们当死连接踢掉(反复重连)。
+        if time.ticks_diff(now, self._last_ping) > self.cfg.MQTT_PING_MS:
+            self._last_ping = now
+            try:
+                self.client.ping()
+            except OSError:
+                self._reconnect()
+                return
+        # 看门狗(放宽):连接"假装还活着"但静默死掉时的兜底。已有 ping 探活,这里设长,
+        # 避免"雷达没人=没数据"被误判成死连接而狂重连(没数据时重连也拿不到数据)。
         if (time.ticks_diff(now, self._last) > self.cfg.MQTT_WATCHDOG_MS
                 and time.ticks_diff(now, self._last_poll_reconnect) > self.cfg.MQTT_WATCHDOG_MS):
             self._last_poll_reconnect = now
@@ -91,7 +101,9 @@ class MqttSource:
         try:
             self.client.connect()
             self.client.subscribe(self.cfg.MQTT_TOPIC)
-            self._last = time.ticks_ms()   # 重连成功后重置计时,避免立刻又被看门狗判定超时
+            now = time.ticks_ms()
+            self._last = now          # 重连成功后重置计时,避免立刻又被看门狗判定超时
+            self._last_ping = now     # 重连后重置心跳计时
         except Exception as e:
             print("mqtt reconnect fail:", e)
 

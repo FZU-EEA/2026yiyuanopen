@@ -2,8 +2,9 @@
 # 参考 spec: docs/superpowers/specs/2026-07-03-humanthere-2812-design.md
 
 # ---- 灯条 ----
-LED_PIN     = 2            # WS2812 数据脚 —— XIAO ESP32-S3: GPIO2=D1 焊盘(干净IO)。
-#   避开 D8/D9(GPIO7/8)=板载SD卡SPI脚有上拉;板载黄灯在GPIO21(非RGB)。可用GPIO仅1-9/43/44。
+LED_PIN     = 2            # WS2812 数据脚 = GPIO2。普通 ESP32-S3:接排针标"2"的脚,任意空闲GPIO均可
+#   (避开 strapping 脚 GPIO0/3/45/46、USB 19/20、flash/PSRAM 26-37、板载RGB 48)。
+#   XIAO ESP32-S3 则接 D1 焊盘(=GPIO2);别用 D8/D9=GPIO7/8(板载SD卡SPI脚有上拉)。
 LED_COUNT   = 249          # 实测:4m×60/m=240 + 另接9颗 = 249(总长≈4.15m)
 COLOR_ORDER = "RGB"        # 台架若红显绿→改 "GRB"(DSLamp 面板曾是 GRB)
 PITCH       = 1.0 / 60     # 米/灯
@@ -51,7 +52,8 @@ FADE_IN    = 0.12          # 每帧 alpha 增量(出现淡入)
 FADE_OUT   = 0.08          # 每帧 alpha 减量(消失淡出)
 TARGET_TIMEOUT = 600       # ms,单目标多久没匹配开始淡出(对齐后端 HOLD=0.6s)
 FEED_STALE = 1500          # ms,整条 MQTT 多久没有效帧就当无人(渲染层面:无人渐隐)
-MQTT_WATCHDOG_MS = 8000    # ms,连接"假死"(check_msg不报错但收不到任何消息)超过此值强制重连
+MQTT_WATCHDOG_MS = 60000   # ms,放宽:已有 ping 探活,这里当兜底(没数据别狂重连)
+MQTT_PING_MS     = 15000   # ms,纯订阅方主动发 PINGREQ 的间隔(必须 < keepalive=30s)
 
 # ---- 网络 ----
 # 注:接了 netprov 一键配网后,WiFi 由 App 配网存 flash;下面两行仅作 netprov 未配网时的参考,实际不再直接使用
