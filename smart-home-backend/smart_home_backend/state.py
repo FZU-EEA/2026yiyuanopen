@@ -104,6 +104,14 @@ class _TimeSeriesBuffer:
         return out
 
 
+# After a local command (toggle / set_value / scene), ignore inbound real-device
+# state feedback that CONTRADICTS the commanded state for this long. A retained /
+# stale / lagging MQTT state_topic message must not revert a just-issued command
+# (2026-07 home-mode "set succeeds then snaps back" fix). Confirming feedback
+# (matching the command) clears the window early; anything after it is trusted.
+_COMMAND_ECHO_WINDOW = 3.0
+
+
 class StateStore:
     def __init__(self, persist_path: Path):
         self.persist_path = persist_path
@@ -134,6 +142,10 @@ class StateStore:
         # Dedupe noisy slider events: maps device_id -> last value we
         # wrote into the activity log.
         self._last_logged_value: dict[str, float] = {}
+        # device_id → (commanded_at, desired_on|None, desired_value|None), for the
+        # echo-suppression window (see _COMMAND_ECHO_WINDOW). Set by every local
+        # command path; read by the MQTT inbound state callback to drop stale reverts.
+        self._pending_cmd: dict[str, tuple[float, Optional[bool], Optional[float]]] = {}
         # ---- Phase B: real-device bindings (optional) ----
         # `_config` is empty by default; populated by `load()` if a
         # `devices.yaml` is found. `_mqtt_bus` stays None when the
@@ -797,6 +809,7 @@ class StateStore:
             prev_on = dev.on
             new_on = await driver.apply_on(dev, not dev.on)
             dev.on = new_on
+            self._pending_cmd[device_id] = (time.time(), new_on, None)
             self._account_on_time_transition(device_id, prev_on, new_on)
             self._revision += 1
             self._persist()
@@ -821,10 +834,13 @@ class StateStore:
             driver = self._drivers[device_id]
             new_value = await driver.apply_value(dev, value)
             dev.value = new_value
+            desired_on: Optional[bool] = None
             if turn_on_if_needed and not dev.on:
                 prev_on = dev.on
                 dev.on = await driver.apply_on(dev, True)
+                desired_on = dev.on
                 self._account_on_time_transition(device_id, prev_on, dev.on)
+            self._pending_cmd[device_id] = (time.time(), desired_on, new_value)
             self._revision += 1
             self._persist()
             await self._broadcast_device(room, dev)
@@ -1470,6 +1486,22 @@ class StateStore:
             if not delta:
                 return
             async with self._lock:
+                # Echo-suppression (2026-07 revert fix): within the command window,
+                # drop any inbound field that CONTRADICTS what we just commanded —
+                # a retained/stale/lagging device report must not snap the UI back.
+                pend = self._pending_cmd.get(dev_id)
+                if pend is not None:
+                    cmd_at, want_on, want_val = pend
+                    if time.time() - cmd_at < _COMMAND_ECHO_WINDOW:
+                        if "on" in delta and want_on is not None and bool(delta["on"]) != want_on:
+                            del delta["on"]
+                        if "value" in delta and want_val is not None \
+                                and abs(float(delta["value"]) - want_val) > 0.5:
+                            del delta["value"]
+                        if not delta:
+                            return  # nothing left after suppression
+                    else:
+                        self._pending_cmd.pop(dev_id, None)  # window elapsed → trust device
                 changed = False
                 if "on" in delta and delta["on"] != dev.on:
                     dev.on = bool(delta["on"])

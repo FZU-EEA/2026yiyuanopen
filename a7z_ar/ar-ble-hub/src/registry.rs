@@ -51,11 +51,19 @@ pub const AR_NET_SVC: u128 = 0x5c8e7a00_9b21_4c3e_9a10_9d6f5b3a0000;
 /// UUIDs to seed the BlueZ discovery filter with: the membership marker plus
 /// every connectable source's service. A device is surfaced if it advertises
 /// any of these — so foreign devices never reach our scan loop.
-pub fn discovery_uuids() -> [Uuid; 3] {
+///
+/// RADAR_SVC was missing here until 2026-07-19: the omni radar (GAP "ar_radar")
+/// was then only findable via the membership marker, so a crowded scan window
+/// could drop it before its advert surfaced ("有时候连不到"). Per
+/// ar-network-spec/23-ble-radar-protocol.md:82 the filter must carry
+/// {membership, radar-svc}. Callers iterate this array, so its length is free
+/// to grow — see ble::apply_discovery_filter (`.into_iter().collect()`).
+pub fn discovery_uuids() -> [Uuid; 4] {
     [
         Uuid::from_u128(AR_NET_SVC),
         Uuid::from_u128(HELMET_SVC),
         Uuid::from_u128(GLOVE_SVC),
+        Uuid::from_u128(RADAR_SVC),
     ]
 }
 

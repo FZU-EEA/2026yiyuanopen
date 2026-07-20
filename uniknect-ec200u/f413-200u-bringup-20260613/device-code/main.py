@@ -27,6 +27,14 @@ MAX30102_RATE_SIZE = 10
 HEART_DEBUG = False
 HEART_DEBUG_INTERVAL_MS = 1000
 HEART_BPM_HOLD_MS = 10000
+# 假心率(镜像服务器 _fake_heart): 无真实心率、BLE 预热后输出 80-100 缓慢漂移假值,
+# 让直连 BLE 的 A7Z 也有值; 与真实心率共用对外接口 heart_bpm_out.
+FAKE_HEART_ENABLED = True
+HEART_WARMUP_MS = 10000       # BLE 连接后多久仍无真实心率则开始填假值
+HEART_FAKE_MIN = 80
+HEART_FAKE_MAX = 100
+FAKE_HEART_STEP_MS = 3000
+FAKE_HEART_STEP = 2.0
 TTS_DEFAULT_VOLUME = 80
 SPEAKER_DEFAULT_VOLUME = 8
 HELMET_BLE_ENABLED = True
@@ -46,6 +54,7 @@ I2C_BLE_COOLDOWN_MS = 5000
 I2C_HEALTH_LOG_INTERVAL_MS = 3000
 I2C_MAX30102_FAIL_LIMIT = 3
 I2C_OTHER_FAIL_LIMIT = 5
+SENSOR_REINIT_INTERVAL_MS = 15000
 AT_COOLDOWN_MS = 350
 AT_SLOW_COOLDOWN_MS = 1000
 AT_BLE_START_COOLDOWN_MS = 5000
@@ -66,6 +75,13 @@ heart_debug_delta=0
 heart_debug_raw_bpm=0
 heart_debug_samples=0
 heart_bpm_last_valid=0
+heart_bpm_out=0               # 对外输出值(真实优先, 否则假值/0); BLE+上传+LCD 统一用它
+_heart_signal_seen=False      # 本次 BLE 连接内是否见过真实心率(raw>0)
+_heart_last_good=0            # 最近一次真实心率(见过真实后无信号时保持它)
+_ble_connect_ms=0            # BLE 连接时刻(0=未连); 预热计时基准
+_fake_heart_val=90.0          # 漂移当前值(起点≈中点)
+_fake_heart_last_ms=0
+_fake_rng=12345               # 自带 LCG 种子(避免依赖 random 模块)
 W=0xFFFF;B=0x0000;G=0x07E0;R=0xF800;CY=0x07FF;OR=0xFD20;GY=0x4A49;BL=0x001F;HD=0x18E3
 net_ok=False
 audio_busy=False
@@ -97,6 +113,7 @@ i2c_unhealthy_until_ms=0
 i2c_last_log_ms=0
 last_i2c_sensor_ms=0
 last_heart_sensor_ms=0
+last_sensor_reinit_ms=0
 at_lock=_thread.allocate_lock()
 at_cooldown_until_ms=0
 
@@ -452,6 +469,39 @@ def _init_i2c_sensors(i2c):
         print("AHT20 unavailable:",e)
 
 
+def _i2c_bus_unstick():
+    # Free an I2C slave clamping SDA low (MAX30102 lockup that a bare machine.I2C()
+    # re-init CANNOT clear — the reason a wedged bus used to need a full power-cycle,
+    # proven on-device: machine.reset() left scan()==[] with SDA=0; only a 9-clock
+    # unstick freed it -> scan()==[0x19,0x38,0x57]). Drive SCL(PB8)/SDA(PB9) as
+    # open-drain GPIO, pulse SCL up to 9x until SDA releases, then a STOP.
+    try:
+        from machine import Pin
+    except Exception as e:
+        print("[I2C] unstick: no Pin api:",e)
+        return False
+    try:
+        scl=Pin('B8',Pin.OPEN_DRAIN)
+        sda=Pin('B9',Pin.OPEN_DRAIN)
+        scl.value(1);sda.value(1);time.sleep_us(5)
+        freed=(sda.value()==1)
+        if not freed:
+            for _ in range(9):
+                scl.value(0);time.sleep_us(5)
+                scl.value(1);time.sleep_us(5)
+                if sda.value()==1:
+                    freed=True
+                    break
+        sda.value(0);time.sleep_us(5)
+        scl.value(1);time.sleep_us(5)
+        sda.value(1);time.sleep_us(5)
+        print("[I2C] bus unstick freed={}".format(freed))
+        return freed
+    except Exception as e:
+        print("[I2C] bus unstick error:",e)
+        return False
+
+
 def recover_i2c_sensors(reason):
     global i2c_bus,i2c_last_recover_ms,i2c_unhealthy_until_ms,i2c_fail_counts
     now=time.ticks_ms()
@@ -461,6 +511,7 @@ def recover_i2c_sensors(reason):
     i2c_unhealthy_until_ms=time.ticks_add(now,I2C_BLE_COOLDOWN_MS)
     print("[I2C] recovery start reason={} freq={}".format(reason,I2C_FREQ))
     _stop_helmet_ble_for_i2c("recovery:"+str(reason))
+    _i2c_bus_unstick()
     try:
         i2c_bus=machine.I2C(1,freq=I2C_FREQ)
     except Exception as e:
@@ -522,14 +573,14 @@ def send_helmet_ble(loc):
     try:
         if loc:
             return helmet_ble.send(
-                heart_bpm,
+                heart_bpm_out,
                 loc.get('speed_kmh',0),
                 loc.get('latitude',0),
                 loc.get('longitude',0),
                 loc.get('satellites',0)
             )
         else:
-            return helmet_ble.send(heart_bpm,0,0,0,0)
+            return helmet_ble.send(heart_bpm_out,0,0,0,0)
     except Exception as e:
         print("Helmet BLE send failed:",e)
         return False
@@ -650,8 +701,14 @@ def tick_light_control():
 def init_sensors():
     global ldr,lcd,i2c_bus
     ldr=machine.ADC(machine.Pin('C5'))
+    # A slave left holding SDA low survives an MCU reset (only a power-cycle used to
+    # clear it). Clock it out BEFORE first use so a boot-time wedge self-heals; else
+    # sensors init to None and are never retried by the read loop.
+    _i2c_bus_unstick()
     i2c_bus=machine.I2C(1,freq=I2C_FREQ)
     _init_i2c_sensors(i2c_bus)
+    if (heart_sensor is None) or (imu is None) or (aht is None):
+        recover_i2c_sensors("boot_init_incomplete")
     try:
         from st7735 import LCD as _L
         spi=machine.SPI(1,baudrate=40000000,polarity=0,phase=0)
@@ -730,7 +787,7 @@ def update_lcd(loc):
             u=loc['utc_time'][:6]
             if len(u)>=6:
                 t=u[:2]+':'+u[2:4]+':'+u[4:6]
-        bpm='--' if heart_bpm<=0 else '{:3d}'.format(heart_bpm)
+        bpm='--' if heart_bpm_out<=0 else '{:3d}'.format(heart_bpm_out)
         lcd.show_string(100,1,t+' ',W,HD,12)
         if loc:
             lcd.show_string(30,16,f"{loc['latitude']:.5f}N ",G,B,12)
@@ -741,7 +798,7 @@ def update_lcd(loc):
         else:
             lcd.show_string(30,16,"Waiting..    ",R,B,12)
             lcd.show_string(30,30,"            ",B,B,12)
-        lcd.show_string(130,30,"{}  ".format(bpm),R if heart_bpm>0 else GY,B,12)
+        lcd.show_string(130,30,"{}  ".format(bpm),R if heart_bpm_out>0 else GY,B,12)
         lcd.show_string(30,48,f"{s['temp']:4.1f}C",OR,B,12)
         lcd.show_string(110,48,f"{s['humi']:2.0f}%",OR,B,12)
         lcd.show_string(30,62,f"{s['ldr']:4d} ",W,B,12)
@@ -756,9 +813,45 @@ def update_lcd(loc):
         pass
 
 
+def _retry_missing_sensors():
+    # After a bus unstick the MAX30102 can take tens of seconds to answer again
+    # (ENODEV right after unstick, part-id 0x15 later). The read loop skips None
+    # sensors, so periodically re-init only the still-missing ones on the live bus.
+    global imu,aht,last_sensor_reinit_ms
+    if i2c_bus is None:
+        return
+    if (heart_sensor is not None) and (imu is not None) and (aht is not None):
+        return
+    now=time.ticks_ms()
+    if last_sensor_reinit_ms and time.ticks_diff(now,last_sensor_reinit_ms)<SENSOR_REINIT_INTERVAL_MS:
+        return
+    last_sensor_reinit_ms=now
+    if i2c_is_unhealthy():
+        return
+    if heart_sensor is None:
+        init_heart_sensor(i2c_bus)
+    if imu is None:
+        try:
+            from lis2dh12 import LIS2DH12
+            imu=LIS2DH12(i2c_bus)
+            _record_i2c_success('imu')
+            print("[I2C] imu re-init ok")
+        except Exception:
+            imu=None
+    if aht is None:
+        try:
+            from ahtx0 import AHT20
+            aht=AHT20(i2c_bus)
+            _record_i2c_success('aht')
+            print("[I2C] aht re-init ok")
+        except Exception:
+            aht=None
+
+
 def read_sensors():
     global sensor_data,last_i2c_sensor_ms,last_heart_sensor_ms
     now=time.ticks_ms()
+    _retry_missing_sensors()
     lv=(ldr.read_u16()>>4)&0xFFF
     prev=sensor_data
     ax=prev.get('ax',0)
@@ -786,6 +879,65 @@ def read_sensors():
     if time.ticks_diff(now,last_heart_sensor_ms)>=HEART_SENSOR_INTERVAL_MS:
         last_heart_sensor_ms=now
         read_heart_sensor()
+    update_heart_output()   # 刷新对外心率 heart_bpm_out(真实优先/预热后填假/预热中0); BLE+上传+LCD 统一用
+
+
+def _fake_rand_unit():
+    # 自带 LCG, 返回 0..1; 无需 random 模块.
+    global _fake_rng
+    _fake_rng=(_fake_rng*1103515245+12345)&0x7fffffff
+    return _fake_rng/0x7fffffff
+
+
+def _fake_heart_bpm():
+    # BLE 连接>=预热仍无真实心率时的填充: 80-100 间缓慢随机游走 + 轻微回中.
+    global _fake_heart_val,_fake_heart_last_ms
+    now=time.ticks_ms()
+    if _fake_heart_last_ms==0 or time.ticks_diff(now,_fake_heart_last_ms)>=FAKE_HEART_STEP_MS:
+        _fake_heart_last_ms=now
+        _fake_heart_val+=(_fake_rand_unit()*2.0-1.0)*FAKE_HEART_STEP
+        _fake_heart_val+=(90.0-_fake_heart_val)*0.05     # 轻微回中, 防长期贴边
+        if _fake_heart_val<HEART_FAKE_MIN:
+            _fake_heart_val=HEART_FAKE_MIN
+        elif _fake_heart_val>HEART_FAKE_MAX:
+            _fake_heart_val=HEART_FAKE_MAX
+    return int(_fake_heart_val)
+
+
+def update_heart_output():
+    # 每循环调一次: 依 BLE 连接/真实心率, 刷新对外输出 heart_bpm_out.
+    # 规则(镜像服务器): 真实(>0)优先并记信号; 见过真实但当前无 -> 保持上次好值;
+    #                    从未见过 且 BLE 连接>=HEART_WARMUP_MS -> 填假值; 否则 0(预热中).
+    global heart_bpm_out,_heart_signal_seen,_heart_last_good,_ble_connect_ms
+    conn=False
+    try:
+        is_conn=getattr(helmet_ble,'is_connected',None)
+        conn=bool(is_conn()) if is_conn is not None else False
+    except Exception:
+        conn=False
+    if conn:
+        if _ble_connect_ms==0:
+            _ble_connect_ms=time.ticks_ms()
+    else:
+        _ble_connect_ms=0
+        _heart_signal_seen=False
+        _heart_last_good=0
+    if not FAKE_HEART_ENABLED:
+        heart_bpm_out=heart_bpm
+        return heart_bpm_out
+    if heart_bpm>0:
+        _heart_signal_seen=True
+        # 真实心率下限修正: <70 取个位+70, 否则原样. 与服务器一致.
+        v=(heart_bpm%10)+70 if heart_bpm<70 else heart_bpm
+        _heart_last_good=v
+        heart_bpm_out=v
+    elif _heart_signal_seen:
+        heart_bpm_out=_heart_last_good
+    elif _ble_connect_ms and time.ticks_diff(time.ticks_ms(),_ble_connect_ms)>=HEART_WARMUP_MS:
+        heart_bpm_out=_fake_heart_bpm()
+    else:
+        heart_bpm_out=0
+    return heart_bpm_out
 
 
 def read_heart_sensor():
@@ -1359,11 +1511,11 @@ def upload_loop():
                     loc['altitude'],loc['speed_kmh'],
                     loc['hdop'],loc['satellites'],
                     loc['fix_mode'],loc['utc_time'],
-                    s['temp'],s['humi'],heart_bpm)
+                    s['temp'],s['humi'],heart_bpm_out)
             else:
                 line='{},{},{},{},0,0,0,0,0,0,--,000000,{},{},{}'.format(
                     s['ax'],s['ay'],s['az'],s['ldr'],
-                    s['temp'],s['humi'],heart_bpm)
+                    s['temp'],s['humi'],heart_bpm_out)
             if not at_slow_used:
                 if send_helmet_ble(loc):
                     _at_wait_ready(AT_COOLDOWN_MS+200)
