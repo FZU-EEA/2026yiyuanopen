@@ -175,6 +175,20 @@ data class EcAlertConfig(
     val number: String = "",
 )
 
+/** EC200U 碰撞短信配置(云 5000 /sms/config):开关 / 号码 / 内容。和 web 一致。 */
+data class EcSmsConfig(
+    val enabled: Boolean = false,
+    val number: String = "",
+    val text: String = "检测到碰撞，请求救援！",
+)
+
+/** EC200U 实时遥测里的碰撞预警状态(云 5000 /data/latest 的 crash_pending/crash_remain,
+ * 由 0705+ 设备固件上报)。pending=设备正处于 15s 取消窗口;remain=剩余秒。 */
+data class EcCrashPending(
+    val pending: Boolean = false,
+    val remain: Int = 0,
+)
+
 /** 人体存在传感器(E54-24LD12B,后端 presence_update / GET /api/presence 的 sensors 项)。 */
 data class PresenceInfo(
     val id: String,

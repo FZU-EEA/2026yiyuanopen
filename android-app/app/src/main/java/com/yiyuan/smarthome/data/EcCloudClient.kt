@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -97,4 +98,56 @@ class EcCloudClient(
     // ---- 紧急呼叫 ----
     suspend fun call(number: String): Int = postJson("/call", buildJsonObject { put("number", number) })
     suspend fun hangup(): Int = postJson("/hangup", buildJsonObject { })
+
+    // ---- 碰撞短信配置(开关 / 号码 / 内容) ----
+    suspend fun fetchSms(): EcSmsConfig? {
+        val body = getBody("/sms/config") ?: return null
+        return runCatching {
+            val o = json.parseToJsonElement(body).jsonObject["config"]?.jsonObject ?: return null
+            EcSmsConfig(
+                enabled = o["enabled"]?.jsonPrimitive?.booleanOrNull ?: false,
+                number = o["number"]?.jsonPrimitive?.contentOrNull ?: "",
+                text = o["text"]?.jsonPrimitive?.contentOrNull ?: "检测到碰撞，请求救援！",
+            )
+        }.getOrNull()
+    }
+
+    /** 发一条测试短信(不改配置)。 */
+    suspend fun sendSms(number: String, text: String): Int =
+        postJson("/sms", buildJsonObject { put("number", number); put("text", text) })
+
+    /**
+     * 统一「保存到设备」——和 web 的 saveCrash 完全一致:POST /crash/save 会下发 CFG:CRASH
+     * 到设备并持久化。这是唯一真正让碰撞配置(阈值/号码/开关)到达设备的接口。
+     */
+    suspend fun saveCrash(
+        callNumber: String, callEnabled: Boolean, threshold: Double,
+        smsNumber: String, smsEnabled: Boolean, smsText: String,
+    ): Int = postJson("/crash/save", buildJsonObject {
+        put("call_number", callNumber)
+        put("call_enabled", callEnabled)
+        put("threshold", threshold)
+        put("sms_number", smsNumber)
+        put("sms_enabled", smsEnabled)
+        put("sms_text", smsText)
+    })
+
+    /** 测试触发(服务器 force 触发一次拨号/短信,不经设备本地检测)。 */
+    suspend fun triggerTest(): Int =
+        postJson("/alert/trigger", buildJsonObject { put("g", 99.9) })
+
+    /** 碰撞预警 15s 窗口内取消:下发 CRASH:CANCEL,设备停红灯/不拨号/不发短信。 */
+    suspend fun cancelCrash(): Int = postJson("/crash/cancel", buildJsonObject { })
+
+    /** 拉实时遥测里的碰撞预警状态(crash_pending / crash_remain),用于原生取消横幅倒计时。 */
+    suspend fun fetchCrashPending(): EcCrashPending? {
+        val body = getBody("/data/latest") ?: return null
+        return runCatching {
+            val o = json.parseToJsonElement(body).jsonObject
+            EcCrashPending(
+                pending = (o["crash_pending"]?.jsonPrimitive?.intOrNull ?: 0) == 1,
+                remain = o["crash_remain"]?.jsonPrimitive?.intOrNull ?: 0,
+            )
+        }.getOrNull()
+    }
 }

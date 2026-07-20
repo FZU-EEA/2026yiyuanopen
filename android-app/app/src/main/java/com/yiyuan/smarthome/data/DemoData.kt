@@ -71,6 +71,8 @@ object DemoData {
             presence = presenceSensors(0.0),
             ecConfig = EcConfig(phoneNumber = "13800138000", emergencyPhone = "120", threshold = 25.0),
             ecAlert = EcAlertConfig(enabled = true, threshold = 25.0, number = "120"),
+            ecSms = EcSmsConfig(enabled = true, number = "120", text = "检测到碰撞，请求救援！"),
+            ecCrashPending = true, ecCrashRemain = 12,   // 演示:展示原生碰撞取消横幅
             xiaomi = xiaomiDevices(),
             powerHistory = List(40) { 600.0 + 400 * kotlin.math.sin(it / 5.0) + (it % 7) * 30 },
             heartHistory = List(40) { 72.0 + 6 * kotlin.math.sin(it / 4.0) },

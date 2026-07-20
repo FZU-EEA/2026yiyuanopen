@@ -607,12 +607,16 @@ fun SensorScreen(ui: UiState, vm: AppViewModel) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (ui.ecCrashPending) item(span = { GridItemSpan(maxLineSpan) }) {
+            CrashCancelBanner(ui.ecCrashRemain) { vm.ecCancelCrash() }
+        }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row { StatusChip(ui.ec200uHasData, "EC200U · 在线", "EC200U · 暂无数据") }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { MapEntryCard(m?.lat, m?.lon, m?.fix) { showMap = true } }
         item(span = { GridItemSpan(maxLineSpan) }) { TtsCard(vm) }
         item(span = { GridItemSpan(maxLineSpan) }) { AlarmCard(ui, vm) }
+        item(span = { GridItemSpan(maxLineSpan) }) { CrashSmsCard(ui, vm) }
         if (ui.asr.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
             GlassSurface(shape = Tile) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -877,6 +881,102 @@ private fun AlarmCard(ui: UiState, vm: AppViewModel) {
                 Spacer(Modifier.height(10.dp))
                 PhoneRow("常用电话", cfg?.phoneNumber ?: "", Icons.Default.Person,
                     onSave = { vm.ecSetPhone(it) }, onCall = { vm.ecCall(it) })
+                Spacer(Modifier.height(14.dp))
+                // 碰撞判定在设备本地运行:改完开关/阈值/号码/短信后,必须点「保存到设备」
+                // 才会下发 CFG:CRASH 到设备并持久化(和 web 一致)。
+                Text("碰撞判定在设备本地运行 · 改完点「保存到设备」才生效",
+                    fontSize = 11.sp, color = Tok.Text3)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { vm.ecSaveCrash() }, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Tok.Blue),
+                        shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Default.Save, null, Modifier.size(18.dp), tint = Color.White)
+                        Spacer(Modifier.width(6.dp))
+                        Text("保存到设备", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { vm.ecTestAlert() }, shape = RoundedCornerShape(12.dp)) {
+                        Text("测试", color = Tok.Orange, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* ── EC200U 碰撞短信(独立开关 + 号码 + 内容:达阈值时随拨号一起发,和 web 一致) ── */
+@Composable
+private fun CrashSmsCard(ui: UiState, vm: AppViewModel) {
+    val sms = ui.ecSms
+    val on = sms?.enabled ?: false
+    GlassSurface(shape = Tile, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).background(Tok.BlueTint, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Sms, null, Modifier.size(21.dp), tint = Tok.Blue)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("碰撞短信", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Tok.Text1)
+                    Text(if (on) "碰撞时发送求救短信" else "已关闭", fontSize = 12.sp, color = Tok.Text3)
+                }
+                Switch(checked = on, onCheckedChange = { vm.ecSetSmsEnabled(it) })
+            }
+            Spacer(Modifier.height(12.dp))
+            var num by remember(sms != null) { mutableStateOf(sms?.number ?: "") }
+            OutlinedTextField(
+                value = num,
+                onValueChange = { num = it.filter { c -> c.isDigit() || c == '+' }; vm.ecSetSmsNumber(num) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("短信号码(空=用报警号码)", fontSize = 12.sp) },
+                leadingIcon = { Icon(Icons.Default.Phone, null, Modifier.size(18.dp), tint = Tok.Text3) },
+                singleLine = true, shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            )
+            Spacer(Modifier.height(10.dp))
+            var txt by remember(sms != null) { mutableStateOf(sms?.text ?: "检测到碰撞，请求救援！") }
+            OutlinedTextField(
+                value = txt,
+                onValueChange = { if (it.length <= 100) { txt = it; vm.ecSetSmsText(it) } },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("短信内容(纯文本，不含GPS)", fontSize = 12.sp) },
+                shape = RoundedCornerShape(14.dp), maxLines = 3,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row {
+                OutlinedButton(onClick = { vm.ecSendSmsTest() }, shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Default.Send, null, Modifier.size(16.dp), tint = Tok.Blue)
+                    Spacer(Modifier.width(6.dp))
+                    Text("发测试短信", color = Tok.Blue)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text("开关/号码/内容改完,回上面点「保存到设备」生效",
+                    fontSize = 11.sp, color = Tok.Text3,
+                    modifier = Modifier.align(Alignment.CenterVertically))
+            }
+        }
+    }
+}
+
+/* ── EC200U 碰撞预警取消横幅(设备触发后 15s 内可取消:停红灯/不拨号/不发短信) ── */
+@Composable
+private fun CrashCancelBanner(remain: Int, onCancel: () -> Unit) {
+    Surface(color = Color(0xFFC62828), shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Warning, null, Modifier.size(22.dp), tint = Color.White)
+                Spacer(Modifier.width(8.dp))
+                Text("碰撞报警触发！$remain 秒后自动拨号+短信",
+                    fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = onCancel,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+                shape = RoundedCornerShape(10.dp)) {
+                Text("取消报警", color = Color(0xFFC62828), fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
         }
     }

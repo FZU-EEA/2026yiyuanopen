@@ -52,9 +52,12 @@ data class UiState(
     val simTarget: MmwaveTarget? = null,          // 当前手动放的目标(米)
     val presenceOnline: Boolean = false,
     val presence: List<PresenceInfo> = emptyList(),
-    // EC200U 云控制(TTS / 报警 / 配置)
+    // EC200U 云控制(TTS / 报警 / 短信 / 配置)
     val ecConfig: EcConfig? = null,
     val ecAlert: EcAlertConfig? = null,
+    val ecSms: EcSmsConfig? = null,
+    val ecCrashPending: Boolean = false,   // 设备正处于碰撞预警 15s 取消窗口
+    val ecCrashRemain: Int = 0,            // 剩余秒
     // DSLamp 台灯(MQTT)
     val lamps: List<LampInfo> = emptyList(),
     // 米家设备(MIoT 云 + 电视 6095)
@@ -200,7 +203,85 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val cfg = ecCloud.fetchConfig()
             val alert = ecCloud.fetchAlert()
-            _ui.update { it.copy(ecConfig = cfg ?: it.ecConfig, ecAlert = alert ?: it.ecAlert) }
+            val sms = ecCloud.fetchSms()
+            _ui.update { it.copy(
+                ecConfig = cfg ?: it.ecConfig,
+                ecAlert = alert ?: it.ecAlert,
+                ecSms = sms ?: it.ecSms,
+            ) }
+        }
+        startEcCrashWatch()
+    }
+
+    /** 轮询云端 /data/latest 的 crash_pending/crash_remain,驱动原生碰撞取消横幅倒计时。 */
+    private var ecCrashJob: kotlinx.coroutines.Job? = null
+    private fun startEcCrashWatch() {
+        if (_ui.value.demoMode || ecCrashJob?.isActive == true) return
+        ecCrashJob = viewModelScope.launch {
+            while (true) {
+                val p = ecCloud.fetchCrashPending()
+                if (p != null) _ui.update { it.copy(ecCrashPending = p.pending, ecCrashRemain = p.remain) }
+                delay(1500)
+            }
+        }
+    }
+
+    /** 「保存到设备」——和 web 一致,POST /crash/save 下发 CFG:CRASH 到设备并持久化。
+     * 这是唯一真正让碰撞配置到达设备的入口(拨号号码取紧急联系人)。 */
+    fun ecSaveCrash() {
+        if (_ui.value.demoMode) { _events.tryEmit("演示模式:不下发"); return }
+        val s = _ui.value
+        val callNum = (s.ecConfig?.emergencyPhone ?: s.ecAlert?.number ?: "").trim()
+        val callEn = s.ecAlert?.enabled ?: false
+        val thr = s.ecAlert?.threshold ?: s.ecConfig?.threshold ?: 25.0
+        val smsNum = (s.ecSms?.number ?: "").trim()
+        val smsEn = s.ecSms?.enabled ?: false
+        val smsText = s.ecSms?.text ?: "检测到碰撞，请求救援！"
+        viewModelScope.launch {
+            val code = ecCloud.saveCrash(callNum, callEn, thr, smsNum, smsEn, smsText)
+            _events.tryEmit(if (code in 200..299) "已保存并下发到设备" else "保存失败(设备离线?下次在线自动下发)")
+        }
+    }
+
+    fun ecSetSmsEnabled(on: Boolean) {
+        _ui.update { it.copy(ecSms = (it.ecSms ?: EcSmsConfig()).copy(enabled = on)) }
+    }
+    fun ecSetSmsNumber(number: String) {
+        _ui.update { it.copy(ecSms = (it.ecSms ?: EcSmsConfig()).copy(number = number.trim())) }
+    }
+    fun ecSetSmsText(text: String) {
+        _ui.update { it.copy(ecSms = (it.ecSms ?: EcSmsConfig()).copy(text = text)) }
+    }
+
+    /** 发一条测试短信(用当前短信号码,空则用报警号码)。 */
+    fun ecSendSmsTest() {
+        if (_ui.value.demoMode) return
+        val s = _ui.value
+        val num = (s.ecSms?.number?.ifBlank { null }
+            ?: s.ecConfig?.emergencyPhone ?: s.ecAlert?.number ?: "").trim()
+        if (num.isEmpty()) { _events.tryEmit("先填短信号码或紧急联系人"); return }
+        val text = s.ecSms?.text ?: "检测到碰撞，请求救援！"
+        viewModelScope.launch {
+            val code = ecCloud.sendSms(num, text)
+            _events.tryEmit(if (code in 200..299) "测试短信已下发 $num" else "短信下发失败(设备离线?)")
+        }
+    }
+
+    /** 测试触发碰撞报警(服务器 force)。 */
+    fun ecTestAlert() {
+        if (_ui.value.demoMode) return
+        viewModelScope.launch {
+            val code = ecCloud.triggerTest()
+            _events.tryEmit(if (code in 200..299) "已触发测试报警" else "触发失败(设备离线?)")
+        }
+    }
+
+    /** 碰撞预警 15s 窗口内取消(和 web 横幅的取消按钮一致)。 */
+    fun ecCancelCrash() {
+        _ui.update { it.copy(ecCrashPending = false) }   // 立即收起横幅,后台确认
+        viewModelScope.launch {
+            val code = ecCloud.cancelCrash()
+            _events.tryEmit(if (code in 200..299) "已取消碰撞报警" else "取消失败")
         }
     }
 
