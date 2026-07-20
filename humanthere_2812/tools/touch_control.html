@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>humanthere_2812 触屏蓝牙控制</title>
+<style>
+  html,body{margin:0;padding:0;background:#111;color:#eee;font-family:sans-serif;
+             height:100%;overflow:hidden;touch-action:none;}
+  #bar{display:flex;gap:8px;align-items:center;padding:10px;flex-wrap:wrap}
+  button{font-size:16px;padding:8px 16px;border-radius:8px;border:none;
+          background:#3a7;color:#fff}
+  button:disabled{background:#555;color:#999}
+  #status{font-size:14px;color:#9cf}
+  #stage{position:relative;margin:10px;border:2px solid #666;border-radius:8px;
+          background:linear-gradient(to bottom, #223 0%, #a53 100%);
+          height:calc(100vh - 90px);}
+  .label{position:absolute;left:50%;transform:translateX(-50%);font-size:20px;
+          opacity:.55;pointer-events:none;letter-spacing:4px}
+  #labelFar{top:8px}
+  #labelNear{bottom:8px}
+  .dot{position:absolute;width:34px;height:34px;border-radius:50%;
+       background:radial-gradient(circle,#fff,#7cf 60%,transparent 75%);
+       transform:translate(-50%,-50%);pointer-events:none;
+       box-shadow:0 0 20px 6px rgba(150,220,255,.7)}
+  #hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+        opacity:.4;font-size:15px;pointer-events:none;text-align:center}
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="btnConn">连接蓝牙 humanthere2812</button>
+  <span id="status">未连接</span>
+</div>
+<div id="stage">
+  <div class="label" id="labelFar">远 / 泛光 FAR</div>
+  <div class="label" id="labelNear">近 / 聚焦 NEAR</div>
+  <div id="hint">触摸/拖动这片区域模拟人的位置<br>支持多指=多个目标</div>
+</div>
+
+<script>
+const SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+const CHAR_UUID    = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+const MAX_TOUCHES  = 3;
+const SEND_HZ      = 25;
+
+const stage = document.getElementById('stage');
+const btnConn = document.getElementById('btnConn');
+const statusEl = document.getElementById('status');
+
+let characteristic = null;
+let activeTouches = new Map();   // id -> {u,v}
+let dotEls = new Map();          // id -> DOM element
+let lastSend = 0;
+
+function setStatus(msg, ok) {
+  statusEl.textContent = msg;
+  statusEl.style.color = ok ? "#9f9" : "#9cf";
+}
+
+async function connectBLE() {
+  try {
+    setStatus("请求设备中...", false);
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ name: "humanthere2812" }],
+      optionalServices: [SERVICE_UUID],
+    });
+    setStatus("连接 GATT...", false);
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    characteristic = await service.getCharacteristic(CHAR_UUID);
+    setStatus("已连接: " + device.name, true);
+    btnConn.textContent = "已连接";
+    btnConn.disabled = true;
+    device.addEventListener('gattserverdisconnected', () => {
+      characteristic = null;
+      setStatus("蓝牙已断开", false);
+      btnConn.textContent = "连接蓝牙 humanthere2812";
+      btnConn.disabled = false;
+    });
+  } catch (e) {
+    setStatus("连接失败: " + e.message, false);
+  }
+}
+btnConn.addEventListener('click', connectBLE);
+
+function encodeTouches(list) {
+  const n = Math.min(list.length, MAX_TOUCHES);
+  const buf = new Uint8Array(1 + n * 4);
+  buf[0] = n;
+  for (let i = 0; i < n; i++) {
+    const { u, v } = list[i];
+    const uu = Math.min(65535, Math.max(0, Math.round(u * 65535)));
+    const vv = Math.min(65535, Math.max(0, Math.round(v * 65535)));
+    buf[1 + i*4]     = (uu >> 8) & 0xff;
+    buf[1 + i*4 + 1] = uu & 0xff;
+    buf[1 + i*4 + 2] = (vv >> 8) & 0xff;
+    buf[1 + i*4 + 3] = vv & 0xff;
+  }
+  return buf;
+}
+
+async function sendTouches() {
+  if (!characteristic) return;
+  const now = performance.now();
+  if (now - lastSend < 1000 / SEND_HZ) return;
+  lastSend = now;
+  const list = Array.from(activeTouches.values());
+  try {
+    await characteristic.writeValueWithoutResponse(encodeTouches(list));
+  } catch (e) { /* 写入偶尔失败不致命,下一帧重试 */ }
+}
+
+function posToUV(clientX, clientY) {
+  const rect = stage.getBoundingClientRect();
+  const u = (clientX - rect.left) / rect.width;
+  const v = (clientY - rect.top) / rect.height;   // 屏幕从上到下: 上=远(v小) 下=近(v大)... 见下方翻转
+  return {
+    u: Math.min(1, Math.max(0, u)),
+    v: Math.min(1, Math.max(0, 1 - v)),   // 翻转:屏幕顶部(远)->v=1(远,配合设备端 v=1 代表最远)
+  };
+}
+
+function updateDot(id, u, v) {
+  let el = dotEls.get(id);
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'dot';
+    stage.appendChild(el);
+    dotEls.set(id, el);
+  }
+  const rect = stage.getBoundingClientRect();
+  el.style.left = (u * rect.width) + "px";
+  el.style.top = ((1 - v) * rect.height) + "px";
+}
+
+function removeDot(id) {
+  const el = dotEls.get(id);
+  if (el) { el.remove(); dotEls.delete(id); }
+}
+
+// ---- 触屏(多指) ----
+stage.addEventListener('touchstart', onTouch, { passive: false });
+stage.addEventListener('touchmove', onTouch, { passive: false });
+stage.addEventListener('touchend', onTouchEnd, { passive: false });
+stage.addEventListener('touchcancel', onTouchEnd, { passive: false });
+
+function onTouch(ev) {
+  ev.preventDefault();
+  for (const t of ev.touches) {
+    const { u, v } = posToUV(t.clientX, t.clientY);
+    activeTouches.set(t.identifier, { u, v });
+    updateDot(t.identifier, u, v);
+  }
+  sendTouches();
+}
+function onTouchEnd(ev) {
+  ev.preventDefault();
+  const stillDown = new Set(Array.from(ev.touches).map(t => t.identifier));
+  for (const id of Array.from(activeTouches.keys())) {
+    if (!stillDown.has(id)) { activeTouches.delete(id); removeDot(id); }
+  }
+  lastSend = 0;   // 强制立即发一次(哪怕已抬手也要马上告诉设备"没人了")
+  sendTouches();
+}
+
+// ---- 鼠标(桌面测试用,单点) ----
+const MOUSE_ID = 'mouse';
+let mouseDown = false;
+stage.addEventListener('mousedown', e => {
+  mouseDown = true;
+  const { u, v } = posToUV(e.clientX, e.clientY);
+  activeTouches.set(MOUSE_ID, { u, v });
+  updateDot(MOUSE_ID, u, v);
+  sendTouches();
+});
+window.addEventListener('mousemove', e => {
+  if (!mouseDown) return;
+  const { u, v } = posToUV(e.clientX, e.clientY);
+  activeTouches.set(MOUSE_ID, { u, v });
+  updateDot(MOUSE_ID, u, v);
+  sendTouches();
+});
+window.addEventListener('mouseup', () => {
+  if (!mouseDown) return;
+  mouseDown = false;
+  activeTouches.delete(MOUSE_ID);
+  removeDot(MOUSE_ID);
+  lastSend = 0;
+  sendTouches();
+});
+
+if (!navigator.bluetooth) {
+  setStatus("此浏览器不支持 Web Bluetooth(iOS Safari 不支持,换 Chrome/Edge/安卓)", false);
+  btnConn.disabled = true;
+}
+</script>
+</body>
+</html>
