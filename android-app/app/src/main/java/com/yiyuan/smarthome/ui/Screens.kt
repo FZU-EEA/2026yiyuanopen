@@ -757,6 +757,8 @@ private fun MapDialog(url: String, onDismiss: () -> Unit) {
                     factory = { ctx ->
                         WebView(ctx).apply {
                             webViewClient = WebViewClient()
+                            // 主动清掉 WebView 旧缓存(即使覆盖安装也清),避免拿到之前那个坏的空白地图页。
+                            clearCache(true)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.loadWithOverviewMode = true
