@@ -1,0 +1,33 @@
+backup_dir=D:\code\quactel\综测代码\backups\current_complete_20260804_021448\board_files_20260804_021505
+dirs=3
+files=25
+errors=0
+
+[FILES]
+67	lib/alg/__init__.py
+957	lib/alg/number_algorithms.py
+5258	lib/alg/operators.py
+623	lib/alg/text_format.py
+113	lib/alg/text_join.py
+137	lib/kit/__init__.py
+3488	lib/kit/audio_storage.py
+16888	lib/kit/ble_modes.py
+4545	lib/kit/buttons.py
+779	lib/kit/compat.py
+2996	lib/kit/display.py
+9589	lib/kit/io_tests.py
+1076	lib/kit/leds.py
+1403	lib/kit/menu.py
+393	lib/kit/preflight.py
+1481	lib/kit/report.py
+3477	lib/kit/runtime.py
+2724	lib/kit/sensors.py
+1657	lib/kit/serial_tests.py
+708	lib/kit/text_format.py
+72	boot.py
+3792	config.py
+60735	easy_api.py
+5476	main.py
+12601	universal_main.py
+
+[ERRORS]

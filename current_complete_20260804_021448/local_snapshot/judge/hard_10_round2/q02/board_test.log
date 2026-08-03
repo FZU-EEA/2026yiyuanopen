@@ -1,0 +1,149 @@
+UPLOAD_PASS bytes=3739 sha256=57b1c044440dc3a44f4747f062fd834aa858b1a7ef0d0ca7f9bbae2f4412628e source=D:\code\quactel\综测代码\uniknect-micropython\competition-offline-kit\judge\hard_10_round2\q02\main.py
+
+MPY: sync filesystems
+MPY: soft reboot
+uart_obj->uart_id = 2, irqn = 5
+BLE initialized
+[0;37m2026-08-04 01:08:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTCFG="dataformat",2.[0m
+[0;37m2026-08-04 01:08:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTPWR=0.[0m
+[0;37m2026-08-04 01:08:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTLERCVM=0.[0m
+[0;37m2026-08-04 01:08:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTPWR=1.[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTLERCVM=0.[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTNAME=0,"Uniknect_BLE_DEMO".[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATADV=1,128,160,0,1,7,0.[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTADVDATA=26,"0201061209556E696B6E6563745F424C455F44454D4F03031218".[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTLEADDR?.[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QBTLEADDR: "cae09cb6049c"..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSS=0,1,65520,1.[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSC=0,0,58,1,65521.[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"7265616479".[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCD=0,0,3,1,10498,2,"0000".[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSSC=1,1.[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTADV=1.[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QAUDMOD=2.[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+Audio initialized
+X:-1.70 Y:-1.53 Z:9.06
+[0;37m2026-08-04 01:08:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"583A2D312E373020593A2D312E3533205A3A392E3036".[0m
+[0;37m2026-08-04 01:08:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+TOTAL:12.30
+[0;37m2026-08-04 01:08:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"544F54414C3A31322E3330".[0m
+[0;37m2026-08-04 01:08:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[TEST][BUZZER][SKIP] set BUZZER_PIN
+[0;34m2026-08-04 01:08:39 [INFO ]  [ql.audio.c]	[ql_audio_set_speaker_volume():491][4256]	Set speaker volume level: 5[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+CLVL=5.[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;34m2026-08-04 01:08:39 [INFO ]  [ql.audio.c]	[ql_audio_tts_play():324][4256]	Play TTS: mode=1, device=0, text=00540049004C005400200041004C00410052004D[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QTTS=1,"00540049004C005400200041004C00410052004D",0.[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q02_alarm.txt",1.[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QFOPEN: 4099..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [0]: [0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [1]: +QFOPEN: 4099[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFWRITE=4099,4.[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: CONNECT..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: +QFWRITE: 4,4..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: ..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: OK..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFCLOSE=4099.[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:39 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+X:-1.63 Y:-1.46 Z:9.04
+[0;37m2026-08-04 01:08:40 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"583A2D312E363320593A2D312E3436205A3A392E3034".[0m
+[0;37m2026-08-04 01:08:40 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:40 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+TOTAL:12.13
+[0;37m2026-08-04 01:08:40 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"544F54414C3A31322E3133".[0m
+[0;37m2026-08-04 01:08:40 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:40 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+X:-1.65 Y:-1.53 Z:9.04
+[0;37m2026-08-04 01:08:41 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"583A2D312E363520593A2D312E3533205A3A392E3034".[0m
+[0;37m2026-08-04 01:08:41 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:41 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+TOTAL:12.22
+[0;37m2026-08-04 01:08:41 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"544F54414C3A31322E3232".[0m
+[0;37m2026-08-04 01:08:41 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:41 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:08:42 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:42 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QTTS: 0..[0m
+X:-1.65 Y:-1.53 Z:9.06
+[0;37m2026-08-04 01:08:42 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"583A2D312E363520593A2D312E3533205A3A392E3036".[0m
+[0;37m2026-08-04 01:08:42 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:42 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+TOTAL:12.24
+[0;37m2026-08-04 01:08:42 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"544F54414C3A31322E3234".[0m
+[0;37m2026-08-04 01:08:42 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:42 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+X:-1.65 Y:-1.53 Z:9.06
+[0;37m2026-08-04 01:08:43 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"583A2D312E363520593A2D312E3533205A3A392E3036".[0m
+[0;37m2026-08-04 01:08:43 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:43 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+TOTAL:12.24
+[0;37m2026-08-04 01:08:43 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"544F54414C3A31322E3234".[0m
+[0;37m2026-08-04 01:08:43 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:43 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+X:-1.74 Y:-1.48 Z:9.00
+[0;37m2026-08-04 01:08:44 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"583A2D312E373420593A2D312E3438205A3A392E3030".[0m
+[0;37m2026-08-04 01:08:44 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:44 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+TOTAL:12.22
+[0;37m2026-08-04 01:08:44 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"544F54414C3A31322E3232".[0m
+[0;37m2026-08-04 01:08:44 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:44 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+X:-1.67 Y:-1.51 Z:9.10
+[0;37m2026-08-04 01:08:45 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"583A2D312E363720593A2D312E3531205A3A392E3130".[0m
+[0;37m2026-08-04 01:08:45 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:45 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+TOTAL:12.28
+[0;37m2026-08-04 01:08:45 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"544F54414C3A31322E3238".[0m
+[0;37m2026-08-04 01:08:45 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:08:45 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+Traceback (most recent call last):
+  File "main.py", line 118, in <module>
+  File "main.py", line 114, in main
+  File "easy_api.py", line 235, in delay
+  File "lib/kit/compat.py", line 33, in sleep_ms
+KeyboardInterrupt: 
+MicroPython v1.27.0-preview on 2026-07-21; NUCLEO-F413ZH with STM32F413
+Type "help()" for more information.
+>>> 

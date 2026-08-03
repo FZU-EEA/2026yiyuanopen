@@ -1,0 +1,2200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>easy_api main.py 生成器</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --panel: #ffffff;
+      --ink: #172033;
+      --muted: #667085;
+      --line: #d7ddea;
+      --blue: #2563eb;
+      --red: #c2410c;
+      --green: #11845b;
+      --chip: #eef4ff;
+      --shadow: 0 10px 30px rgba(23, 32, 51, .08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: Arial, "Microsoft YaHei", sans-serif;
+    }
+    header {
+      padding: 18px 24px;
+      color: #fff;
+      background: linear-gradient(135deg, #172033, #2f5c9f);
+    }
+    h1 { margin: 0 0 6px; font-size: 24px; }
+    header p { margin: 0; color: #dbeafe; }
+    .layout {
+      display: grid;
+      grid-template-columns: 330px minmax(420px, 1fr) minmax(480px, .95fr);
+      gap: 14px;
+      padding: 14px;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .panel h2 {
+      margin: 0;
+      padding: 12px 14px;
+      font-size: 16px;
+      border-bottom: 1px solid var(--line);
+      background: #fbfcff;
+    }
+    .section { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+    .section:last-child { border-bottom: 0; }
+    .hint { color: var(--muted); font-size: 12px; line-height: 1.45; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+    .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 8px 0; }
+    label { display: block; margin: 4px 0; color: var(--muted); font-size: 12px; }
+    input, select, button {
+      font: inherit;
+    }
+    input, select {
+      width: 100%;
+      padding: 7px 8px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--ink);
+    }
+    button {
+      border: 0;
+      border-radius: 9px;
+      padding: 8px 11px;
+      background: var(--blue);
+      color: #fff;
+      cursor: pointer;
+    }
+    button.secondary { background: #475467; }
+    button.ghost { background: #edf2f7; color: var(--ink); }
+    button.danger { background: var(--red); }
+    button.small { padding: 5px 8px; font-size: 12px; border-radius: 7px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+    .chip {
+      display: inline-block;
+      border: 1px solid #bfd0ff;
+      border-radius: 999px;
+      padding: 6px 9px;
+      background: var(--chip);
+      color: #1d4ed8;
+      cursor: pointer;
+      font-size: 12px;
+      user-select: none;
+    }
+    .chip:hover { background: #dbeafe; }
+    .chip[draggable="true"] { cursor: grab; }
+    .chip[draggable="true"]:active { cursor: grabbing; }
+    .chip.kind-start { background: #e0f2fe; border-color: #7dd3fc; color: #075985; }
+    .chip.kind-sensor { background: #dcfce7; border-color: #86efac; color: #166534; }
+    .chip.kind-display { background: #fef3c7; border-color: #fcd34d; color: #92400e; }
+    .chip.kind-control { background: #fae8ff; border-color: #e879f9; color: #86198f; }
+    .chip.kind-operator { background: #ecfccb; border-color: #84cc16; color: #3f6212; }
+    .chip.kind-comm { background: #ede9fe; border-color: #c4b5fd; color: #5b21b6; }
+    .chip.kind-custom { background: #f1f5f9; border-color: #cbd5e1; color: #334155; }
+    .chip.disabled { cursor: not-allowed; opacity: 0.45; }
+    .chip .zone {
+      display: inline-block;
+      margin-left: 6px;
+      padding-left: 6px;
+      border-left: 1px solid currentColor;
+      opacity: 0.72;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .category-title {
+      margin: 12px 0 6px;
+      color: #344054;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      background: #fbfcff;
+    }
+    .toolbar-divider {
+      width: 1px;
+      min-height: 28px;
+      margin: 0 4px;
+      background: var(--line);
+    }
+    .view-state {
+      align-self: center;
+      min-width: 52px;
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+    }
+    .workspace-viewport {
+      position: relative;
+      min-height: 2500px;
+      overflow: hidden;
+      overscroll-behavior: none;
+      border: 2px solid transparent;
+      background:
+        linear-gradient(#ffffff, #ffffff) padding-box,
+        repeating-linear-gradient(135deg, #e2e8f0 0 8px, #f8fafc 8px 16px) border-box;
+    }
+    .workspace-viewport::-webkit-scrollbar {
+      display: none;
+    }
+    .workspace-viewport.is-active {
+      border-color: #60a5fa;
+      box-shadow: inset 0 0 0 2px rgba(37, 99, 235, .12);
+    }
+    .workspace-viewport.is-panning {
+      cursor: grabbing;
+      user-select: none;
+    }
+    .workspace-canvas {
+      position: relative;
+      min-width: 1600px;
+      min-height: 2500px;
+      transform-origin: 0 0;
+      transition: transform .12s ease;
+      will-change: transform;
+    }
+    .workspace-viewport.is-panning .workspace-canvas {
+      transition: none;
+    }
+    .workspace {
+      position: relative;
+      display: block;
+      min-width: 1600px;
+      min-height: 2500px;
+      padding: 0;
+      background: transparent;
+    }
+    .workspace.drag-over,
+    .workspace-zone-body.drag-over {
+      outline: 3px dashed #2563eb;
+      outline-offset: -8px;
+      background: #eff6ff;
+    }
+    .workspace-zone {
+      position: absolute;
+      width: 520px;
+      margin: 0;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, .82);
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(23, 32, 51, .10);
+    }
+    .workspace-zone.is-dragging {
+      opacity: .92;
+      box-shadow: 0 14px 34px rgba(23, 32, 51, .18);
+    }
+    .workspace-zone-header {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 11px;
+      border-bottom: 1px solid var(--line);
+      background: #f8fafc;
+      color: #344054;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: move;
+      user-select: none;
+    }
+    .workspace-zone-header span {
+      color: var(--muted);
+      font-weight: 400;
+      font-size: 12px;
+    }
+    .workspace-zone-body {
+      display: flex;
+      flex-wrap: wrap;
+      align-content: flex-start;
+      align-items: flex-start;
+      gap: 10px;
+      min-height: 78px;
+      padding: 12px;
+    }
+    .drop-hint {
+      width: 100%;
+      border: 2px dashed #b6c3d7;
+      border-radius: 14px;
+      padding: 26px 14px;
+      text-align: center;
+      color: var(--muted);
+      background: #fbfdff;
+    }
+    .drop-hint strong { color: var(--ink); }
+    .drop-hint .zone-guide {
+      max-width: 620px;
+      margin: 0 auto 14px;
+      text-align: left;
+      line-height: 1.7;
+    }
+    .block {
+      flex: 0 1 auto;
+      width: fit-content;
+      min-width: 270px;
+      max-width: 460px;
+      border: 1px solid var(--line);
+      border-radius: 13px 24px 24px 13px;
+      background: #fff;
+      overflow: hidden;
+      cursor: grab;
+      box-shadow: 0 4px 14px rgba(23, 32, 51, .08);
+      transition: transform .12s ease, box-shadow .12s ease, outline-color .12s ease;
+    }
+    .block:hover { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(23, 32, 51, .12); }
+    .block:active { cursor: grabbing; }
+    .block.dragging { opacity: .55; }
+    .block.drop-before {
+      outline: 3px solid #2563eb;
+      outline-offset: 4px;
+      box-shadow: 0 0 0 6px rgba(37, 99, 235, .13), 0 10px 26px rgba(23, 32, 51, .16);
+    }
+    .nest-area {
+      margin-top: 10px;
+      padding: 10px 10px 2px 18px;
+      border-left: 5px solid #e879f9;
+      border-radius: 12px;
+      background: rgba(250, 232, 255, .45);
+      min-height: 58px;
+    }
+    .nest-area.drag-over {
+      outline: 2px dashed #9333ea;
+      outline-offset: -5px;
+      background: #faf5ff;
+    }
+    .nest-hint {
+      margin-bottom: 8px;
+      padding: 12px;
+      border: 1px dashed #c084fc;
+      border-radius: 10px;
+      color: #7e22ce;
+      background: #fff;
+      font-size: 12px;
+      text-align: center;
+    }
+    .block.kind-start { border-color: #7dd3fc; }
+    .block.kind-start .block-title { background: #e0f2fe; }
+    .block.kind-sensor { border-color: #86efac; }
+    .block.kind-sensor .block-title { background: #dcfce7; }
+    .block.kind-display { border-color: #fcd34d; }
+    .block.kind-display .block-title { background: #fef3c7; }
+    .block.kind-control { border-color: #e879f9; }
+    .block.kind-control .block-title { background: #fae8ff; }
+    .block.kind-operator { border-color: #84cc16; }
+    .block.kind-operator .block-title { background: #ecfccb; }
+    .block.kind-comm { border-color: #c4b5fd; }
+    .block.kind-comm .block-title { background: #ede9fe; }
+    .block.kind-custom { border-color: #cbd5e1; }
+    .block.kind-custom .block-title { background: #f1f5f9; }
+    .block-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--line);
+    }
+    .block-title strong { font-size: 14px; }
+    .block-title span { color: var(--muted); font-size: 12px; }
+    .block-body { padding: 8px; }
+    .block-tools { white-space: nowrap; opacity: .35; transition: opacity .12s ease; }
+    .block:hover .block-tools { opacity: 1; }
+    pre {
+      margin: 0;
+      min-height: 620px;
+      overflow: visible;
+      padding: 14px;
+      background: #0b1220;
+      color: #dbeafe;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .status {
+      padding: 8px 14px;
+      border-top: 1px solid var(--line);
+      background: #f0fdf4;
+      color: var(--green);
+      font-size: 12px;
+    }
+    .api-box {
+      max-height: 360px;
+      overflow: auto;
+      padding-right: 4px;
+    }
+    @media (max-width: 1180px) {
+      .layout { grid-template-columns: 1fr; }
+      pre { min-height: 540px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>easy_api main.py 生成器</h1>
+    <p>离线积木式代码生成工具。选择 easy_api 功能块后，复制或下载 main.py。</p>
+  </header>
+
+  <div class="layout">
+    <aside class="panel">
+      <h2>1. 参数设置</h2>
+      <div class="section">
+        <div class="row">
+          <div><label>DISPLAY_CYCLES</label><input id="displayCycles" value="None"></div>
+          <div><label>BUTTON_POLL_MS</label><input id="buttonPollMs" type="number" value="20"></div>
+        </div>
+        <div class="row">
+          <div><label>SENSOR_REFRESH_MS</label><input id="sensorRefreshMs" type="number" value="1000"></div>
+          <div><label>保留小数位</label><input id="defaultDigits" type="number" min="0" max="6" value="2"></div>
+        </div>
+        <div class="row3">
+          <div><label>UART2 / USART_B</label><input id="uartId" type="number" value="2" readonly></div>
+          <div><label>串口波特率</label><input id="uartBaudrate" type="number" value="115200"></div>
+          <div><label>TIMEOUT_MS</label><input id="uartTimeout" type="number" value="1000"></div>
+        </div>
+        <p class="hint">题目串口固定使用 UART2 / USART_B，对接电脑 COM43；REPL 烧录和调试使用 COM17。小数统一使用 api.baoliuxiaoshu(变量, 位数)。</p>
+      </div>
+
+      <h2>2. 示例模板</h2>
+      <div class="section chips">
+        <button class="ghost small" data-action="standard-structure">标准结构：快速+慢速</button>
+        <button class="ghost small" data-action="template" data-template="full">全功能展示</button>
+        <button class="ghost small" data-action="template" data-template="basic">基础传感器</button>
+        <button class="ghost small" data-action="template" data-template="location">LTE/BLE/GNSS/LBS 定位</button>
+        <button class="danger small" data-action="clear">清空</button>
+      </div>
+
+      <h2>3. 添加功能块</h2>
+      <div class="section">
+        <div class="category-title">常用功能块</div>
+        <div class="chips">
+          <span class="chip kind-start" draggable="true" data-action="add" data-type="enable">启用模块<span class="zone">启动区</span></span>
+          <span class="chip kind-control" draggable="true" data-action="add" data-type="fastloop">快速轮询框<span class="zone">实际功能区 / 快速区</span></span>
+          <span class="chip kind-display" draggable="true" data-action="add" data-type="slowloop">慢速刷新框<span class="zone">实际功能区 / 慢速区</span></span>
+          <span class="chip kind-sensor" draggable="true" data-action="add" data-type="read">读取变量<span class="zone">慢速/快速</span></span>
+          <span class="chip kind-sensor" draggable="true" data-action="add" data-type="format">保留小数<span class="zone">慢速区</span></span>
+          <span class="chip kind-start" draggable="true" data-action="add" data-type="varinit">初始化变量<span class="zone">启动区</span></span>
+          <span class="chip kind-custom" draggable="true" data-action="add" data-type="setvar">设置变量<span class="zone">快速/慢速</span></span>
+          <span class="chip kind-custom" draggable="true" data-action="add" data-type="changevar">变量增减<span class="zone">快速/慢速</span></span>
+          <span class="chip kind-custom" draggable="true" data-action="add" data-type="listappend">列表追加<span class="zone">快速/慢速</span></span>
+          <span class="chip kind-display" draggable="true" data-action="add" data-type="lcd">LCD 显示<span class="zone">慢速区</span></span>
+          <span class="chip kind-comm" draggable="true" data-action="add" data-type="serial">串口发送<span class="zone">慢速区 / 通信展示</span></span>
+          <span class="chip kind-custom" draggable="true" data-action="add" data-type="paramapi">参数接口<span class="zone">按用途</span></span>
+          <span class="chip kind-sensor" draggable="true" data-action="add" data-type="sort">数字排序<span class="zone">慢速区</span></span>
+          <span class="chip kind-sensor" draggable="true" data-action="add" data-type="stat">最大最小平均<span class="zone">慢速区</span></span>
+          <span class="chip kind-sensor" draggable="true" data-action="add" data-type="join">文字拼接<span class="zone">慢速区 / 通信展示</span></span>
+          <span class="chip kind-control" draggable="true" data-action="add" data-type="if">如果判断<span class="zone">快速/慢速</span></span>
+          <span class="chip kind-control" draggable="true" data-action="add" data-type="while">条件循环<span class="zone">实际功能区</span></span>
+          <span class="chip kind-control" draggable="true" data-action="add" data-type="button">执行动作<span class="zone">快速区</span></span>
+        </div>
+        <div class="category-title">Scratch 风格运算功能块</div>
+        <div class="chips">
+          <span class="chip kind-operator" draggable="true" data-action="add" data-type="numberop">数字运算<span class="zone">快速/慢速</span></span>
+          <span class="chip kind-operator" draggable="true" data-action="add" data-type="mathop">数学函数<span class="zone">快速/慢速</span></span>
+          <span class="chip kind-operator" draggable="true" data-action="add" data-type="logicop">比较与逻辑<span class="zone">快速/慢速</span></span>
+          <span class="chip kind-operator" draggable="true" data-action="add" data-type="textop">文本运算<span class="zone">快速/慢速</span></span>
+        </div>
+        <div class="category-title">按分类启用模块</div>
+        <div id="modulePalette"></div>
+      </div>
+
+      <h2>4. easy_api 接口分类</h2>
+      <div class="section">
+        <label>搜索接口</label>
+        <input id="apiSearch" placeholder="lcd / uart / gnss / baoliuxiaoshu">
+        <p class="hint">接口显示为 api.函数名|中文功能。设置类接口推荐放启动区；读取、显示、串口发送和控制动作放 main 函数区。</p>
+        <div id="apiPalette" class="api-box"></div>
+      </div>
+    </aside>
+
+    <main class="panel">
+      <h2>5. 程序功能块</h2>
+      <div class="toolbar">
+        <button data-action="refresh">刷新代码</button>
+        <button class="secondary" data-action="copy">复制 main.py</button>
+        <button class="secondary" data-action="download">下载 main.py</button>
+        <button class="secondary" data-action="download-html">下载已配置 HTML</button>
+        <span class="toolbar-divider"></span>
+        <button class="ghost small" data-action="view-zoom-out">缩小</button>
+        <button class="ghost small" data-action="view-zoom-in">放大</button>
+        <button class="ghost small" data-action="view-reset">重置</button>
+        <button class="ghost small" data-action="view-left">左移</button>
+        <button class="ghost small" data-action="view-right">右移</button>
+        <button class="ghost small" data-action="view-up">上移</button>
+        <button class="ghost small" data-action="view-down">下移</button>
+        <span id="workspaceViewState" class="view-state">100%</span>
+      </div>
+      <div id="workspaceViewport" class="workspace-viewport">
+        <div id="workspaceCanvas" class="workspace-canvas">
+          <div id="workspace" class="workspace" data-dropzone="workspace"></div>
+        </div>
+      </div>
+      <div id="status" class="status">准备就绪。</div>
+    </main>
+
+    <section class="panel">
+      <h2>6. 生成的 main.py</h2>
+      <pre id="codePreview"></pre>
+    </section>
+  </div>
+
+  <script>
+    "use strict";
+
+    const MODULE_CATEGORIES = [
+      { name: "系统 / 人机交互", items: [["led","LED 灯"],["anjian","按键"],["timer","定时器"],["hmi","HMI 菜单"]] },
+      { name: "传感器", items: [["guangmin","光敏 ADC"],["i2c","I2C 总线"],["wenhumi","温湿度"],["jiasudu","加速度计"]] },
+      { name: "IO / 输出", items: [["gpio","GPIO"],["pwm","PWM"],["fengmingqi","蜂鸣器"],["lcd","LCD 屏幕"],["spi","SPI"]] },
+      { name: "串口 / 存储 / 音频", items: [["uart","UART 串口"],["rs232","RS232"],["rs485","RS485"],["cunchu","存储卡"],["yinpin","音频"]] },
+      { name: "无线 / 定位", items: [["lte","LTE"],["ble","BLE"],["gnss","GNSS"],["lbs","LBS 基站定位"]] }
+    ];
+
+    const API_CATEGORIES = [
+      { name: "System / 系统", apis: ["init","status","delay","millis","preflight","ready","testall"] },
+      { name: "LED / 指示灯", apis: ["led","setled","ledoff","ledrun","testled"] },
+      { name: "Key / 按键", apis: ["anjian","readanjian","readanjianadc","waitkey","iskey","testanjian"] },
+      { name: "Sensor / 传感器", apis: ["guangmin","readguangmin","readguangmin_percent","readguangmin_all","wenhumi","readwendu","readshidu","jiasudu","readx","readyaxis","readz"] },
+      { name: "IO-Bus / GPIO与总线", apis: ["i2c","scani2c","gpio","setgpio","readgpio","timer","after","every","pwm","startpwm","stoppwm","spi","sendspi"] },
+      { name: "LCD-Text / 屏幕与文本", apis: ["lcd","clearlcd","showlcd","showlcdtemp","lcdtempactive","lcdline","lcdvalue","showstatus"] },
+      { name: "Algorithm / 算法与运算", apis: ["baoliuxiaoshu","shuzipaixu","zuidazhi","zuixiao","pingjunzhi","pin_jie","yunsuan","suijishu","shuxue","bijiao","luoji","wenbenchangdu","wenbenzifu","wenbenbaohan","zhuanshuzi","zhuanwenzi"] },
+      { name: "UART / 串口", apis: ["uart","setuart","senduart","readuart","readuarttext","waituart","rs232","sendrs232","rs485","sendrs485"] },
+      { name: "Storage-Audio / 存储与音频", apis: ["cunchu","writefile","readfile","removefile","yinpin","recordstart","recordstop","record","recordtimed","updateaudio","playfile","play","stopplay","playstop","tts","say","settts","setttsparams","setvolume","volume","readvolume"] },
+      { name: "Wireless-Location / 无线与定位", apis: ["lte","readlte","ble","setblemode","bleserver","bleclient","scanble","connectble","discoverble","readble","readbleclient","readbledata","sendble","readblehandle","writeblehandle","gnss","readgnss","readgnsslat","readgnsslon","lbs","readlbs","readlocation"] },
+      { name: "HMI / 人机交互", apis: ["hmi","menu","runhmi","testhmi"] }
+    ];
+
+    const API_LABELS = {
+      init: "初始化easy_api", status: "读取系统状态", delay: "延时等待", millis: "读取运行毫秒数", preflight: "模块预检查", ready: "就绪检查", testall: "全功能自检",
+      led: "LED模块启用", setled: "设置LED状态", ledoff: "关闭全部LED", ledrun: "LED流水灯", testled: "LED测试",
+      anjian: "按键模块启用", readanjian: "读取按键事件", readanjianadc: "读取五向键ADC", waitkey: "等待按键", iskey: "判断按键是否按住", testanjian: "按键测试",
+      guangmin: "光敏模块启用", readguangmin: "读取光敏值", readguangmin_percent: "读取光敏百分比", readguangmin_all: "读取光敏全部信息",
+      wenhumi: "温湿度模块启用", readwendu: "读取温度", readshidu: "读取湿度",
+      jiasudu: "加速度模块启用", readx: "读取X轴加速度", readyaxis: "读取Y轴加速度", readz: "读取Z轴加速度",
+      i2c: "I2C模块启用", scani2c: "扫描I2C地址", gpio: "GPIO模块启用", setgpio: "设置GPIO电平", readgpio: "读取GPIO电平",
+      timer: "定时器模块启用", after: "延后执行", every: "周期执行", pwm: "PWM模块启用", startpwm: "启动PWM", stoppwm: "停止PWM",
+      spi: "SPI模块启用", sendspi: "SPI发送数据",
+      lcd: "LCD模块启用", clearlcd: "LCD清屏", showlcd: "LCD指定行列显示", showlcdtemp: "LCD临时显示", lcdtempactive: "临时显示是否有效", lcdline: "LCD整行显示", lcdvalue: "LCD变量显示", showstatus: "LCD显示状态",
+      baoliuxiaoshu: "保留指定小数位", shuzipaixu: "数字排序", zuidazhi: "求最大值", zuixiao: "求最小值", pingjunzhi: "求平均值", pin_jie: "文字拼接",
+      yunsuan: "加减乘除等数字运算", suijishu: "生成范围随机数", shuxue: "Scratch数学函数", bijiao: "比较两个值", luoji: "与或非逻辑运算",
+      wenbenchangdu: "读取文本长度", wenbenzifu: "读取第几个字符", wenbenbaohan: "判断文本是否包含", zhuanshuzi: "文字转数字", zhuanwenzi: "数值转文字",
+      uart: "UART2模块启用", setuart: "设置UART2参数", senduart: "UART2发送", readuart: "UART2读取原始数据", readuarttext: "UART2读取新文字", waituart: "UART2等待接收",
+      rs232: "RS232模块启用", sendrs232: "RS232发送", rs485: "RS485模块启用", sendrs485: "RS485发送",
+      cunchu: "存储卡模块启用", writefile: "写入文件", readfile: "读取文件", removefile: "删除文件",
+      yinpin: "音频模块启用", recordstart: "开始录音", recordstop: "停止录音", record: "阻塞式定时录音", recordtimed: "非阻塞定时录音", updateaudio: "更新定时录音状态", playfile: "播放本地音频", play: "播放音频", stopplay: "停止播放", playstop: "停止播放别名",
+      tts: "TTS播放文字", say: "TTS播放别名", settts: "设置TTS参数", setttsparams: "设置TTS参数别名", setvolume: "设置扬声器音量", volume: "读取或设置音量", readvolume: "读取音量",
+      lte: "LTE模块启用", readlte: "读取LTE信息",
+      ble: "蓝牙模式及名称设置", setblemode: "BLE模式及目标设置", bleserver: "BLE服务端启用", bleclient: "BLE客户端启用", scanble: "BLE扫描", connectble: "BLE连接", discoverble: "BLE发现服务", readble: "读取BLE状态", readbleclient: "读取BLE状态别名", readbledata: "读取一条BLE新消息", sendble: "BLE发送数据", readblehandle: "BLE读取句柄", writeblehandle: "BLE写入句柄",
+      gnss: "GNSS模块启用", readgnss: "读取GNSS信息", readgnsslat: "读取GNSS纬度", readgnsslon: "读取GNSS经度",
+      lbs: "LBS模块启用", readlbs: "读取LBS定位", readlocation: "GNSS优先LBS兜底定位",
+      hmi: "HMI模块启用", menu: "HMI菜单", runhmi: "运行HMI", testhmi: "HMI测试"
+    };
+
+    const API_DEFAULT_PLACEMENT = {
+      init: "startup", led: "startup", anjian: "startup", guangmin: "startup", i2c: "startup", wenhumi: "startup", jiasudu: "startup",
+      gpio: "startup", timer: "startup", pwm: "startup", spi: "startup", lcd: "startup", uart: "startup", setuart: "startup",
+      rs232: "startup", rs485: "startup", cunchu: "startup", yinpin: "startup", settts: "startup", setttsparams: "startup", setvolume: "startup",
+      lte: "startup", ble: "startup", setblemode: "startup", bleserver: "startup", bleclient: "startup", gnss: "startup", lbs: "startup", hmi: "startup",
+      readanjian: "fast", readanjianadc: "fast", readuarttext: "fast", readbledata: "fast", waitkey: "fast", waituart: "fast", updateaudio: "fast", lcdtempactive: "fast", millis: "fast",
+      readguangmin: "slow", readguangmin_percent: "slow", readguangmin_all: "slow", readwendu: "slow", readshidu: "slow", readx: "slow", readyaxis: "slow", readz: "slow",
+      scani2c: "slow", readuart: "slow", readlte: "slow", readble: "slow", readbleclient: "slow", readgnss: "slow", readgnsslat: "slow", readgnsslon: "slow", readlbs: "slow", readlocation: "slow"
+    };
+
+    const PARAM_API_PRESETS = [
+      { key: "gpio_read", label: "GPIO \u8bfb\u53d6\u5230\u53d8\u91cf", outputVar: "gpio_value", a: "D3", b: "", c: "" },
+      { key: "gpio_write", label: "GPIO \u8f93\u51fa\u9ad8\u4f4e\u7535\u5e73", outputVar: "", a: "D3", b: "1", c: "" },
+      { key: "pwm_start", label: "PWM \u542f\u52a8", outputVar: "", a: "D3", b: "1000", c: "50" },
+      { key: "pwm_stop", label: "PWM \u505c\u6b62", outputVar: "", a: "", b: "", c: "" },
+      { key: "i2c_scan", label: "I2C \u626b\u63cf\u5230\u53d8\u91cf", outputVar: "i2c_addrs", a: "", b: "", c: "" },
+      { key: "spi_send", label: "SPI \u53d1\u9001\u5230\u53d8\u91cf", outputVar: "spi_result", a: "test", b: "", c: "" },
+      { key: "uart_wait", label: "UART2 \u7b49\u5f85\u63a5\u6536\u5230\u53d8\u91cf", outputVar: "uart_read_text", a: "10000", b: "", c: "" },
+      { key: "file_write", label: "\u5b58\u50a8\u5361\u5199\u6587\u4ef6", outputVar: "", a: "SD:test.txt", b: "hello", c: "" },
+      { key: "file_write_var", label: "存储卡写变量到文件", outputVar: "", a: "SD:test.txt", b: "show_text", c: "" },
+      { key: "file_read", label: "\u5b58\u50a8\u5361\u8bfb\u6587\u4ef6\u5230\u53d8\u91cf", outputVar: "file_text", a: "SD:test.txt", b: "1024", c: "" },
+      { key: "file_remove", label: "\u5b58\u50a8\u5361\u5220\u9664\u6587\u4ef6", outputVar: "", a: "SD:test.txt", b: "", c: "" },
+      { key: "record_audio", label: "\u5f55\u97f3\u4e00\u6bb5\u65f6\u95f4", outputVar: "", a: "SD:competition_test.wav", b: "1500", c: "" },
+      { key: "record_timed", label: "非阻塞定时录音", outputVar: "", a: "SD:competition_test.wav", b: "10000", c: "" },
+      { key: "play_audio", label: "\u64ad\u653e\u672c\u5730\u97f3\u9891", outputVar: "", a: "SD:competition_test.wav", b: "", c: "" },
+      { key: "play_audio_nowait", label: "非阻塞播放本地音频", outputVar: "", a: "SD:competition_test.wav", b: "", c: "" },
+      { key: "tts_say", label: "TTS \u64ad\u653e\u6587\u5b57", outputVar: "", a: "Quectel test", b: "", c: "" },
+      { key: "tts_say_nowait", label: "非阻塞 TTS 播放文字", outputVar: "", a: "光线暗", b: "", c: "" },
+      { key: "set_volume", label: "\u626c\u58f0\u5668\u97f3\u91cf", outputVar: "", a: "8", b: "", c: "" },
+      { key: "rs232_send", label: "RS232 \u53d1\u9001\u6587\u5b57", outputVar: "", a: "RS232_SEND", b: "", c: "" },
+      { key: "rs485_send", label: "RS485 \u53d1\u9001\u6587\u5b57", outputVar: "", a: "RS485_SEND", b: "", c: "" },
+      { key: "ble_mode", label: "BLE \u8bbe\u7f6e server/client", outputVar: "", a: "client", b: "Uniknect_BLE_DEMO", c: "" },
+      { key: "ble_scan", label: "BLE client \u626b\u63cf\u5230\u53d8\u91cf", outputVar: "ble_scan_list", a: "5000", b: "Uniknect_BLE_DEMO", c: "" },
+      { key: "ble_connect", label: "BLE client \u8fde\u63a5\u76ee\u6807", outputVar: "ble_connected", a: "Uniknect_BLE_DEMO", b: "10000", c: "" },
+      { key: "ble_discover", label: "BLE client \u53d1\u73b0\u670d\u52a1", outputVar: "ble_discovered", a: "5000", b: "", c: "" },
+      { key: "ble_read_handle", label: "BLE client \u8bfb\u53e5\u67c4", outputVar: "ble_read_ok", a: "", b: "", c: "" },
+      { key: "ble_write_handle", label: "BLE client \u5199\u53e5\u67c4", outputVar: "ble_write_ok", a: "", b: "BLE TEST", c: "" },
+      { key: "ble_send", label: "BLE \u53d1\u9001\u6587\u5b57", outputVar: "", a: "BLE TEST", b: "", c: "" },
+      { key: "ble_send_var", label: "BLE 发送变量", outputVar: "", a: "show_text", b: "", c: "" },
+      { key: "lcd_temp_var", label: "LCD 临时显示变量", outputVar: "", a: "show_text", b: "10000", c: "0" }
+    ];
+
+    const READ_PRESETS = [
+      { key: "light", label: "光敏值", varName: "light_value", expr: "api.readguangmin()", raw: false },
+      { key: "light_percent", label: "光敏百分比", varName: "light_percent", expr: "api.readguangmin_percent()", raw: false },
+      { key: "temperature", label: "温度", varName: "wendu", expr: "api.readwendu()", raw: false },
+      { key: "humidity", label: "湿度", varName: "shidu", expr: "api.readshidu()", raw: false },
+      { key: "axis_x", label: "加速度 X", varName: "x", expr: "api.readx()", raw: false },
+      { key: "axis_y", label: "加速度 Y", varName: "y", expr: "api.readyaxis()", raw: false },
+      { key: "axis_z", label: "加速度 Z", varName: "z", expr: "api.readz()", raw: false },
+      { key: "button", label: "按键事件", varName: "key_value", expr: "api.readanjian()", raw: true },
+      { key: "button_adc", label: "五向键 ADC", varName: "key_adc", expr: "api.readanjianadc()", raw: false },
+      { key: "millis", label: "定时器当前毫秒", varName: "now_ms", expr: "api.millis()", raw: false },
+      { key: "uart", label: "串口接收", varName: "uart_read_text", expr: "api.readuart()", raw: false },
+      { key: "uart_text", label: "UART2 新接收文字", varName: "uart_received_text", expr: "api.readuarttext()", raw: true },
+      { key: "lte", label: "LTE 信息", varName: "lte_read_text", expr: "api.readlte()", raw: false },
+      { key: "ble", label: "BLE 信息", varName: "ble_read_text", expr: "api.readble()", raw: false },
+      { key: "ble_data", label: "BLE 新接收文字", varName: "ble_received_text", expr: "api.readbledata()", raw: true },
+      { key: "volume", label: "扬声器音量", varName: "audio_volume", expr: "api.readvolume()", raw: false },
+      { key: "location_data", label: "GNSS/LBS 定位数据", varName: "location_data", expr: "api.readlocation()", raw: true },
+      { key: "location_source", label: "定位来源", varName: "location_source", expr: "location_data.get(\"source\") if location_data else \"NONE\"", raw: true },
+      { key: "lat_value", label: "纬度 Lat", varName: "lat_value", expr: "location_data.get(\"latitude\") if location_data else \"\"", raw: true },
+      { key: "lon_value", label: "经度 Lon", varName: "lon_value", expr: "location_data.get(\"longitude\") if location_data else \"\"", raw: true }
+    ];
+
+    const FORMAT_PRESETS = READ_PRESETS.map(p => ({
+      key: p.key,
+      sourceName: p.varName,
+      targetName: p.varName + "_text",
+      raw: !!p.raw
+    }));
+
+    const CONDITION_PRESETS = [
+      ["GPIO D3 为高电平", "api.readgpio(\"D3\") == 1"],
+      ["GPIO D3 为低电平", "api.readgpio(\"D3\") == 0"],
+      ["GPIO D2 为高电平", "api.readgpio(\"D2\") == 1"],
+      ["GPIO D2 为低电平", "api.readgpio(\"D2\") == 0"],
+      ["按住上键", "api.iskey(\"up\")"],
+      ["按住下键", "api.iskey(\"down\")"],
+      ["按住左键", "api.iskey(\"left\")"],
+      ["按住右键", "api.iskey(\"right\")"],
+      ["按住中间键", "api.iskey(\"center\")"],
+      ["光敏值大于 100", "api.readguangmin() > 100"]
+    ];
+
+    const DISPLAY_PRESETS = [
+      { key: "label_light", label: "文字：Light:", value: "Light:", isVar: false },
+      { key: "label_temp", label: "文字：T:", value: "T:", isVar: false },
+      { key: "label_humi", label: "文字：H:", value: "H:", isVar: false },
+      { key: "label_x", label: "文字：x:", value: "x:", isVar: false },
+      { key: "label_y", label: "文字：y:", value: "y:", isVar: false },
+      { key: "label_z", label: "文字：z:", value: "z:", isVar: false },
+      { key: "label_key", label: "文字：KEY:", value: "KEY:", isVar: false },
+      { key: "label_loc", label: "文字：LOC:", value: "LOC:", isVar: false },
+      { key: "label_lat", label: "文字：Lat:", value: "Lat:", isVar: false },
+      { key: "label_lon", label: "文字：Lon:", value: "Lon:", isVar: false },
+      { key: "label_uart", label: "文字： UART:", value: " UART:", isVar: false },
+      { key: "label_lte", label: "文字： LTE:", value: " LTE:", isVar: false },
+      { key: "label_ble", label: "文字： BLE:", value: " BLE:", isVar: false },
+      { key: "space", label: "文字：space", value: " ", isVar: false },
+      { key: "newline", label: "文字：\\r\\n", value: "\\r\\n", isVar: false },
+      { key: "light_value_text", label: "变量：light_value_text", value: "light_value_text", isVar: true },
+      { key: "wendu_text", label: "变量：wendu_text", value: "wendu_text", isVar: true },
+      { key: "shidu_text", label: "变量：shidu_text", value: "shidu_text", isVar: true },
+      { key: "x_text", label: "变量：x_text", value: "x_text", isVar: true },
+      { key: "y_text", label: "变量：y_text", value: "y_text", isVar: true },
+      { key: "z_text", label: "变量：z_text", value: "z_text", isVar: true },
+      { key: "key_value_text", label: "变量：key_value_text", value: "key_value_text", isVar: true },
+      { key: "key_adc_text", label: "变量：key_adc_text", value: "key_adc_text", isVar: true },
+      { key: "location_source_text", label: "变量：location_source_text", value: "location_source_text", isVar: true },
+      { key: "lat_value_text", label: "变量：lat_value_text", value: "lat_value_text", isVar: true },
+      { key: "lon_value_text", label: "变量：lon_value_text", value: "lon_value_text", isVar: true },
+      { key: "uart_read_text_text", label: "变量：uart_read_text_text", value: "uart_read_text_text", isVar: true },
+      { key: "lte_read_text_text", label: "变量：lte_read_text_text", value: "lte_read_text_text", isVar: true },
+      { key: "ble_read_text_text", label: "变量：ble_read_text_text", value: "ble_read_text_text", isVar: true }
+    ];
+
+    const ACTION_PRESETS = [
+      { key: "red_on", label: "红灯打开", expr: "api.setled(\"red\", 1)" },
+      { key: "red_off", label: "红灯关闭", expr: "api.setled(\"red\", 0)" },
+      { key: "green_on", label: "绿灯打开", expr: "api.setled(\"green\", 1)" },
+      { key: "green_off", label: "绿灯关闭", expr: "api.setled(\"green\", 0)" },
+      { key: "led_off", label: "全部 LED 关闭", expr: "api.ledoff()" },
+      { key: "beep", label: "蜂鸣器响一下", expr: "api.beep()" },
+      { key: "clear_lcd", label: "LCD 清屏", expr: "api.clearlcd()" },
+      { key: "uart_ok", label: "串口发送 OK", expr: "api.senduart(\"OK\\r\\n\")" },
+      { key: "record_start", label: "开始录音", expr: "api.recordstart()" },
+      { key: "record_stop", label: "停止录音", expr: "api.recordstop()" },
+      { key: "record_once", label: "录音一段时间", expr: "api.record()" },
+      { key: "play_file", label: "播放本地音频", expr: "api.playfile()" },
+      { key: "stop_play", label: "停止播放", expr: "api.stopplay()" },
+      { key: "tts_default", label: "TTS 播放默认文字", expr: "api.tts()" },
+      { key: "set_tts", label: "设置默认 TTS 参数", expr: "api.settts()" },
+      { key: "set_volume", label: "设置默认音量", expr: "api.setvolume()" }
+    ];
+
+    const ZERO_ARG_APIS = [
+      "init","status","ready","preflight","testall","millis","led","ledoff","ledrun","testled",
+      "anjian","readanjian","readanjianadc","waitanjian","waitshort","waitlong","testanjian",
+      "guangmin","readguangmin","readguangmin_percent","readguangmin_all","i2c","scani2c","wenhumi","readwenhumi","readwendu","readshidu",
+      "jiasudu","readjiasudu","readx","readyaxis","readz","gpio","testgpio","timer","testtimer",
+      "pwm","startpwm","stoppwm","readpwm","testpwm","fengmingqi","beep","lcd","clearlcd","lcdclear","lcdtempactive",
+      "showguangmin","showwenhumi","showjiasudu","showi2c","showstatus","testlcd","spi","sendspi","testspi",
+      "uart","readuart","waituart","testuart","rs232","readrs232","testrs232","rs485","readrs485","testrs485",
+      "cunchu","teststorage","yinpin","recordstart","recordstop","record","updateaudio","playfile","play","stopplay","playstop",
+      "tts","say","settts","setttsparams","setvolume","volume","readvolume","testaudio","lte","readlte","testlte","gnss","readgnss",
+      "readgnsslat","readgnsslon","testgnss","lbs","readlbs","readlbslat","readlbslon","readlocation",
+      "readlocationlat","readlocationlon","testlbs","ble","setblemode","bleserver","bleclient","scanble","connectble","discoverble","readble","readbleclient","readblehandle","testble","hmi","menu","runhmi","testhmi"
+    ];
+
+    function apiDisplayLabel(api) {
+      return "api." + api + "|" + (API_LABELS[api] || "接口调用");
+    }
+
+    function apiDefaultPlacement(api) {
+      return API_DEFAULT_PLACEMENT[api] || "slow";
+    }
+
+    function apiZoneLabel(api) {
+      const placement = apiDefaultPlacement(api);
+      if (placement === "startup") return "启动区";
+      if (placement === "fast") return "快速轮询";
+      return "慢速刷新";
+    }
+
+    const API_CALL_PRESETS = API_CATEGORIES
+      .flatMap(cat => cat.apis)
+      .filter(api => ZERO_ARG_APIS.includes(api))
+      .map(api => ({ key: api, name: api, label: apiDisplayLabel(api) + "()", expr: "api." + api + "()", placement: apiDefaultPlacement(api) }));
+
+    const BUILDER_SAVED_STATE = /*__BUILDER_SAVED_STATE__*/ null /*__END_BUILDER_SAVED_STATE__*/;
+
+    let blocks = [];
+    let nextId = 1;
+    let workspaceScale = 1;
+    let workspaceOffsetX = 0;
+    let workspaceOffsetY = 0;
+    let workspaceActive = false;
+    let workspacePan = null;
+    let zoneDrag = null;
+    const zoneLayout = {
+      startup: { x: 16, y: 16, width: 460 },
+      main: { x: 520, y: 16, width: 960 }
+    };
+
+    function uid() { return "b" + (nextId++); }
+    function quote(value) { return JSON.stringify(String(value == null ? "" : value)); }
+    function pythonTextLiteral(value) {
+      return quote(value).replace(/\\\\r/g, "\\r").replace(/\\\\n/g, "\\n").replace(/\\\\t/g, "\\t");
+    }
+    function byId(id) { return document.getElementById(id); }
+    function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
+    function setWorkspaceActive(active) {
+      workspaceActive = !!active;
+      const viewport = byId("workspaceViewport");
+      if (viewport && viewport.classList) {
+        if (workspaceActive) viewport.classList.add("is-active");
+        else viewport.classList.remove("is-active");
+      }
+      applyWorkspaceView();
+    }
+    function applyWorkspaceView() {
+      const canvas = byId("workspaceCanvas");
+      const state = byId("workspaceViewState");
+      if (!canvas || !canvas.style) return;
+      canvas.style.transform = "translate(" + workspaceOffsetX + "px, " + workspaceOffsetY + "px) scale(" + workspaceScale + ")";
+      if (state) state.textContent = Math.round(workspaceScale * 100) + "%" + (workspaceActive ? " 已选中" : "");
+    }
+    function adjustWorkspaceView(action) {
+      if (action === "view-zoom-in") workspaceScale = clamp(Math.round((workspaceScale + 0.1) * 10) / 10, 0.5, 1.8);
+      else if (action === "view-zoom-out") workspaceScale = clamp(Math.round((workspaceScale - 0.1) * 10) / 10, 0.5, 1.8);
+      else if (action === "view-left") workspaceOffsetX -= 80;
+      else if (action === "view-right") workspaceOffsetX += 80;
+      else if (action === "view-up") workspaceOffsetY -= 60;
+      else if (action === "view-down") workspaceOffsetY += 60;
+      else if (action === "view-reset") { workspaceScale = 1; workspaceOffsetX = 0; workspaceOffsetY = 0; }
+      applyWorkspaceView();
+    }
+    function zoomWorkspaceByWheel(deltaY) {
+      const direction = deltaY > 0 ? -1 : 1;
+      workspaceScale = clamp(Math.round((workspaceScale + direction * 0.1) * 10) / 10, 0.5, 1.8);
+      applyWorkspaceView();
+    }
+    function zoneStyle(zoneKey) {
+      const layout = zoneLayout[zoneKey] || zoneLayout.main;
+      return "left:" + layout.x + "px;top:" + layout.y + "px;width:" + layout.width + "px;";
+    }
+    function esc(value) {
+      return String(value == null ? "" : value)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+    function selected(a, b) { return String(a) === String(b) ? " selected" : ""; }
+    function boolField(value) { return value === true || value === 1 || value === "true" || value === "1"; }
+    function safeVarName(value, fallback) {
+      const raw = String(value == null ? "" : value).trim();
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(raw)) return raw;
+      return fallback || "value";
+    }
+    function displayPresetLabel(p) {
+      if (p.key === "space") return "文字：space";
+      if (p.key === "newline") return "文字：\\r\\n";
+      return (p.isVar ? "变量：" : "文字：") + p.value;
+    }
+    const OPTION_LABELS = {
+      up: "上",
+      down: "下",
+      left: "左",
+      right: "右",
+      center: "中间/确认",
+      user: "USER 按键",
+      press: "按下",
+      release: "松开",
+      short: "短按",
+      long: "长按",
+      repeat: "长按重复",
+      startup: "启动时",
+      fast: "快速轮询",
+      slow: "慢速刷新"
+    };
+    function options(values, current) {
+      return values.map(v => '<option value="' + esc(v) + '"' + selected(v, current) + '>' + esc(OPTION_LABELS[v] || v) + '</option>').join("");
+    }
+    function moduleOptions(current) {
+      return MODULE_CATEGORIES.flatMap(cat => cat.items)
+        .map(item => '<option value="' + item[0] + '"' + selected(item[0], current) + '>' + item[1] + ' / api.' + item[0] + '</option>').join("");
+    }
+    function readPresetByKey(key) {
+      return READ_PRESETS.find(p => p.key === key) || READ_PRESETS[0];
+    }
+    function formatPresetByKey(key) {
+      return FORMAT_PRESETS.find(p => p.key === key) || FORMAT_PRESETS[0];
+    }
+    function displayPresetByKey(key) {
+      return DISPLAY_PRESETS.find(p => p.key === key) || DISPLAY_PRESETS[0];
+    }
+    function actionPresetByKey(key) {
+      return ACTION_PRESETS.find(p => p.key === key) || ACTION_PRESETS[0];
+    }
+    function paramApiPresetByKey(key) {
+      return PARAM_API_PRESETS.find(p => p.key === key) || PARAM_API_PRESETS[0];
+    }
+    function apiPresetByKey(key) {
+      return API_CALL_PRESETS.find(p => p.key === key || p.name === key) || API_CALL_PRESETS[0];
+    }
+    function readPresetOptions(currentKey) {
+      return READ_PRESETS.map(p => '<option value="' + esc(p.key) + '"' + selected(p.key, currentKey) + '>' + esc(p.label) + '</option>').join("");
+    }
+    function displayPresetOptions(currentKey) {
+      return DISPLAY_PRESETS.map(p => '<option value="' + esc(p.key) + '"' + selected(p.key, currentKey) + '>' + esc(displayPresetLabel(p)) + '</option>').join("");
+    }
+    function actionPresetOptions(currentKey) {
+      return ACTION_PRESETS.map(p => '<option value="' + esc(p.key) + '"' + selected(p.key, currentKey) + '>' + esc(p.label) + '</option>').join("");
+    }
+    function paramApiOptions(currentKey) {
+      return PARAM_API_PRESETS.map(p => '<option value="' + esc(p.key) + '"' + selected(p.key, currentKey) + '>' + esc(p.label) + '</option>').join("");
+    }
+    function apiPresetOptions(currentKey) {
+      return API_CALL_PRESETS.map(p => '<option value="' + esc(p.key) + '"' + selected(p.key, currentKey) + '>' + esc(p.label) + '</option>').join("");
+    }
+    function digits() {
+      const n = parseInt(byId("defaultDigits").value, 10);
+      return Number.isFinite(n) ? Math.max(0, Math.min(6, n)) : 2;
+    }
+    function intLiteral(value, fallback, min, max) {
+      const n = parseInt(String(value == null ? "" : value).trim(), 10);
+      if (!Number.isFinite(n)) return String(fallback);
+      let safe = n;
+      if (min != null) safe = Math.max(min, safe);
+      if (max != null) safe = Math.min(max, safe);
+      return String(safe);
+    }
+    function inputIntLiteral(id, fallback, min, max) {
+      return intLiteral(byId(id).value, fallback, min, max);
+    }
+    function displayCyclesLiteral() {
+      const raw = String(byId("displayCycles").value || "").trim();
+      if (!raw || raw.toLowerCase() === "none") return "None";
+      return intLiteral(raw, "None", 0, 999999);
+    }
+    function indent(lines, n) {
+      const pad = " ".repeat(n);
+      return lines.filter(line => line !== "").map(line => pad + line);
+    }
+    function boolLiteral(value) { return String(value) === "true" ? "True" : "False"; }
+    function contentExpr(isVar, value) { return boolField(isVar) ? safeVarName(value, "value") : pythonTextLiteral(value); }
+    function numberOrStringLiteral(value, fallback) {
+      const raw = String(value == null ? "" : value).trim();
+      if (/^-?\d+(\.\d+)?$/.test(raw)) return raw;
+      return fallback != null ? fallback : quote(raw);
+    }
+    function numberListLiteral(value) {
+      const parts = String(value == null ? "" : value).split(/[?,\s]+/).map(x => x.trim()).filter(Boolean);
+      const nums = parts.filter(x => /^-?\d+(\.\d+)?$/.test(x));
+      return "[" + nums.join(", ") + "]";
+    }
+    function sourceExpr(mode, value) { return mode === "var" ? safeVarName(value, "values") : numberListLiteral(value); }
+    function joinArgExpr(mode, value) { return mode === "var" ? safeVarName(value, "value") : pythonTextLiteral(value); }
+    function typedValueExpr(mode, value) {
+      if (mode === "var") return safeVarName(value, "value");
+      if (mode === "text") return quote(value);
+      if (mode === "bool") return boolLiteral(value);
+      if (mode === "list") return numberListLiteral(value);
+      if (mode === "none") return "None";
+      return numberOrStringLiteral(value, "0");
+    }
+    function conditionExpr(block) {
+      const mode = block.conditionMode || "preset";
+      if (mode === "compare") {
+        const operator = ["==","!=",">",">=","<","<="].includes(block.conditionOperator) ? block.conditionOperator : "==";
+        if (block.conditionValueMode === "none") {
+          return safeVarName(block.conditionVar, "value") + (operator === "!=" ? " is not None" : " is None");
+        }
+        return safeVarName(block.conditionVar, "value") + " " + operator + " " + typedValueExpr(block.conditionValueMode, block.conditionValue);
+      }
+      if (mode === "keyevent" || mode === "keyeither") {
+        const eventVar = safeVarName(block.conditionEventVar, "key_event");
+        const key1 = quote(block.conditionKey1 || "center");
+        const eventName = quote(block.conditionEvent || "press");
+        if (mode === "keyeither") {
+          const key2 = quote(block.conditionKey2 || "right");
+          return eventVar + " and " + eventVar + "[0] in (" + key1 + ", " + key2 + ") and " + eventVar + "[1] == " + eventName;
+        }
+        return eventVar + " and " + eventVar + "[0] == " + key1 + " and " + eventVar + "[1] == " + eventName;
+      }
+      if (mode === "lcdinactive") return "not api.lcdtempactive()";
+      if (mode === "hasdata") return safeVarName(block.conditionDataVar, "received_text") + " is not None";
+      return block.condition || "True";
+    }
+    function syncReadPreset(block, key, preserveVarName) {
+      const preset = readPresetByKey(key);
+      const currentVarName = block.varName;
+      block.readKey = preset.key;
+      block.varName = preserveVarName ? (currentVarName || preset.varName) : preset.varName;
+      block.readExpr = preset.expr;
+    }
+
+    function syncFormatPreset(block, key, preserveNames) {
+      const preset = formatPresetByKey(key);
+      const currentSource = block.sourceName;
+      const currentTarget = block.targetName;
+      block.formatKey = preset.key;
+      block.sourceName = preserveNames ? (currentSource || preset.sourceName) : preset.sourceName;
+      block.targetName = preserveNames ? (currentTarget || preset.targetName) : preset.targetName;
+      block.keepRaw = !!preset.raw;
+    }
+
+    function syncDisplayPreset(block, fieldPrefix, key) {
+      const preset = displayPresetByKey(key);
+      block[fieldPrefix + "DisplayKey"] = preset.key;
+      block[fieldPrefix + "Text"] = preset.value;
+      block[fieldPrefix + "IsVar"] = !!preset.isVar;
+    }
+
+    function syncActionPreset(block, key) {
+      const preset = actionPresetByKey(key);
+      block.actionKey = preset.key;
+      block.actionExpr = preset.expr;
+    }
+
+    function syncParamApiPreset(block, key, preserveValues) {
+      const preset = paramApiPresetByKey(key);
+      block.paramApiKey = preset.key;
+      if (!preserveValues) {
+        block.paramOutputVar = preset.outputVar;
+        block.paramA = preset.a;
+        block.paramB = preset.b;
+        block.paramC = preset.c;
+      }
+    }
+
+    function syncApiPreset(block, key) {
+      const preset = apiPresetByKey(key);
+      block.apiKey = preset.key;
+      block.apiName = preset.name;
+      block.apiExpr = preset.expr;
+      block.placement = preset.placement || apiDefaultPlacement(preset.name);
+    }
+
+    function defaultBlock(type, extra) {
+      const block = {
+        id: uid(),
+        type,
+        module: "led",
+        enabled: "1",
+        bleMode: "server",
+        bleTarget: "Uniknect_BLE_DEMO",
+        readKey: "light",
+        varName: "light_value",
+        readExpr: "api.readguangmin()",
+        formatKey: "light",
+        sourceName: "light_value",
+        targetName: "light_value_text",
+        blockDigits: String(digits()),
+        keepRaw: false,
+        lcdDisplayKey: "label_light",
+        lcdText: "光照:",
+        lcdIsVar: false,
+        row: "0",
+        col: "0",
+        serialDisplayKey: "label_light",
+        serialText: "光照:",
+        serialIsVar: false,
+        paramApiKey: "gpio_read",
+        paramOutputVar: "gpio_value",
+        paramA: "D3",
+        paramB: "",
+        paramC: "",
+        sortTarget: "sorted_values",
+        sortSourceMode: "text",
+        sortSource: "3, 1, 2",
+        sortReverse: "false",
+        statTarget: "avg_value",
+        statFunc: "pingjunzhi",
+        statSourceMode: "text",
+        statSource: "1, 2, 3",
+        joinTarget: "show_text",
+        joinMode1: "text",
+        joinValue1: "Value:",
+        joinMode2: "var",
+        joinValue2: "light_value_text",
+        joinMode3: "text",
+        joinValue3: "\\r\\n",
+        joinMode4: "text",
+        joinValue4: "",
+        joinMode5: "text",
+        joinValue5: "",
+        joinMode6: "text",
+        joinValue6: "",
+        actionKey: "red_on",
+        actionExpr: "api.setled(\"red\", 1)",
+        apiKey: "status",
+        apiName: "status",
+        apiExpr: "api.status()",
+        placement: "slow",
+        initName: "value",
+        initType: "number",
+        initValue: "0",
+        setTarget: "value",
+        setValueMode: "number",
+        setValue: "0",
+        changeTarget: "count",
+        changeAmount: "1",
+        appendTarget: "values",
+        appendValueMode: "var",
+        appendValue: "light_percent",
+        numberTarget: "result",
+        numberLeftMode: "var",
+        numberLeft: "value_a",
+        numberOperator: "+",
+        numberRightMode: "number",
+        numberRight: "1",
+        mathTarget: "math_result",
+        mathOperator: "round",
+        mathValueMode: "var",
+        mathValue: "value",
+        logicTarget: "condition_result",
+        logicOperator: ">",
+        logicLeftMode: "var",
+        logicLeft: "value",
+        logicRightMode: "number",
+        logicRight: "0",
+        textTarget: "text_result",
+        textOperator: "length",
+        textLeftMode: "var",
+        textLeft: "text_value",
+        textRightMode: "text",
+        textRight: "test",
+        conditionMode: "preset",
+        conditionVar: "light_percent",
+        conditionOperator: ">",
+        conditionValueMode: "number",
+        conditionValue: "50",
+        conditionEventVar: "key_event",
+        conditionKey1: "center",
+        conditionKey2: "",
+        conditionEvent: "press",
+        conditionDataVar: "received_text",
+        condition: type === "while" ? "False" : "api.readgpio(\"D3\") == 1",
+        children: (type === "if" || type === "while" || type === "fastloop" || type === "slowloop") ? [] : undefined
+      };
+      const merged = Object.assign(block, extra || {});
+      if (type === "read") syncReadPreset(merged, merged.readKey, !!(extra && extra.varName));
+      if (type === "format") syncFormatPreset(merged, merged.formatKey || merged.readKey, !!(extra && (extra.sourceName || extra.targetName)));
+      if (type === "lcd" && extra && extra.lcdDisplayKey) syncDisplayPreset(merged, "lcd", merged.lcdDisplayKey);
+      if (type === "serial" && extra && extra.serialDisplayKey) syncDisplayPreset(merged, "serial", merged.serialDisplayKey);
+      if (type === "paramapi") syncParamApiPreset(merged, merged.paramApiKey, !!(extra && (extra.paramA || extra.paramB || extra.paramC || extra.paramOutputVar)));
+      if (type === "button") syncActionPreset(merged, merged.actionKey);
+      if (type === "api") {
+        const apiKey = extra && extra.apiKey ? extra.apiKey : (extra && extra.apiName ? extra.apiName : merged.apiKey);
+        syncApiPreset(merged, apiKey);
+      }
+      return merged;
+    }
+
+    function addBlock(type, extra) {
+      insertBlock(type, extra, null, "root");
+    }
+
+    function addStandardStructure() {
+      let added = false;
+      let fast = blocks.find(block => block.type === "fastloop");
+      if (!fast) {
+        fast = defaultBlock("fastloop", { children: [defaultBlock("slowloop")] });
+        blocks.push(fast);
+        added = true;
+      }
+      if (!(fast.children || []).some(child => child.type === "slowloop")) {
+        fast.children = fast.children || [];
+        fast.children.push(defaultBlock("slowloop"));
+        added = true;
+      }
+      if (added) renderWorkspace();
+      generateAndRender();
+    }
+
+    function walkBlocks(list, callback, parentId) {
+      list.forEach((block, index) => {
+        callback(block, index, list, parentId || "root");
+        if (block.children) walkBlocks(block.children, callback, block.id);
+      });
+    }
+
+    function allBlocks() {
+      const found = [];
+      walkBlocks(blocks, block => found.push(block));
+      return found;
+    }
+
+    function blockCount() {
+      return allBlocks().length;
+    }
+
+    function findBlockInfo(id, list, parentId) {
+      const current = list || blocks;
+      for (let i = 0; i < current.length; i += 1) {
+        const block = current[i];
+        if (block.id === id) return { block, list: current, index: i, parentId: parentId || "root" };
+        if (block.children) {
+          const child = findBlockInfo(id, block.children, block.id);
+          if (child) return child;
+        }
+      }
+      return null;
+    }
+
+    function childrenFor(parentId) {
+      if (!parentId || parentId === "root") return blocks;
+      const parent = findBlockInfo(parentId);
+      if (!parent || !parent.block.children) return null;
+      return parent.block.children;
+    }
+
+    function isDescendant(parentId, possibleChildId) {
+      const parent = findBlockInfo(parentId);
+      if (!parent || !parent.block.children) return false;
+      let found = false;
+      walkBlocks(parent.block.children, block => {
+        if (block.id === possibleChildId) found = true;
+      }, parentId);
+      return found;
+    }
+
+    function containsType(type) {
+      return allBlocks().some(block => block.type === type);
+    }
+
+    function blocksOfType(type) {
+      return allBlocks().filter(block => block.type === type);
+    }
+
+    function insertBlock(type, extra, beforeId, parentId) {
+      if (type === "slowloop" && (parentId || "root") === "root") {
+        let fast = blocks.find(block => block.type === "fastloop");
+        if (!fast) {
+          fast = defaultBlock("fastloop", { children: [defaultBlock("slowloop", extra)] });
+          blocks.push(fast);
+          renderWorkspace();
+          generateAndRender();
+          return;
+        }
+        fast.children = fast.children || [];
+        parentId = fast.id;
+        beforeId = null;
+      }
+      const targetList = childrenFor(parentId || "root") || blocks;
+      const block = defaultBlock(type, extra);
+      if (!beforeId) targetList.push(block);
+      else {
+        const targetIndex = targetList.findIndex(item => item.id === beforeId);
+        if (targetIndex >= 0) targetList.splice(targetIndex, 0, block);
+        else targetList.push(block);
+      }
+      renderWorkspace();
+      generateAndRender();
+    }
+
+    function titleFor(type) {
+      return {
+        enable: "启用模块",
+        fastloop: "快速轮询框",
+        slowloop: "慢速刷新框",
+        read: "读取变量",
+        format: "保留小数",
+        varinit: "初始化变量",
+        setvar: "设置变量",
+        changevar: "变量增减",
+        listappend: "列表追加",
+        numberop: "数字运算",
+        mathop: "数学函数",
+        logicop: "比较与逻辑",
+        textop: "文本运算",
+        lcd: "LCD 显示",
+        serial: "串口发送",
+        paramapi: "\u53c2\u6570\u63a5\u53e3",
+        sort: "\u6570\u5b57\u6392\u5e8f",
+        stat: "\u6700\u5927\u6700\u5c0f\u5e73\u5747",
+        join: "\u6587\u5b57\u62fc\u63a5",
+        button: "执行动作",
+        if: "如果判断",
+        while: "条件循环",
+        api: "easy_api 调用"
+      }[type] || "功能块";
+    }
+
+    function kindClass(type) {
+      return {
+        enable: "kind-start",
+        fastloop: "kind-control",
+        slowloop: "kind-display",
+        read: "kind-sensor",
+        format: "kind-sensor",
+        varinit: "kind-start",
+        setvar: "kind-custom",
+        changevar: "kind-custom",
+        listappend: "kind-custom",
+        numberop: "kind-operator",
+        mathop: "kind-operator",
+        logicop: "kind-operator",
+        textop: "kind-operator",
+        lcd: "kind-display",
+        serial: "kind-comm",
+        paramapi: "kind-custom",
+        sort: "kind-sensor",
+        stat: "kind-sensor",
+        join: "kind-sensor",
+        button: "kind-control",
+        if: "kind-control",
+        while: "kind-control",
+        api: "kind-custom"
+      }[type] || "kind-custom";
+    }
+
+    function moduleKind(module) {
+      if (["led","anjian","timer","hmi"].includes(module)) return "kind-control";
+      if (["guangmin","i2c","wenhumi","jiasudu"].includes(module)) return "kind-sensor";
+      if (["gpio","pwm","fengmingqi"].includes(module)) return "kind-control";
+      if (["lcd","spi"].includes(module)) return "kind-display";
+      if (["uart","rs232","rs485","cunchu","yinpin"].includes(module)) return "kind-comm";
+      if (["lte","ble","gnss","lbs"].includes(module)) return "kind-comm";
+      return "kind-start";
+    }
+
+    function moduleZoneLabel(module) {
+      if (["led","anjian","gpio","timer","pwm","fengmingqi"].includes(module)) return "启动区 / 快速区";
+      if (["guangmin","i2c","wenhumi","jiasudu","lcd","spi"].includes(module)) return "启动区 / 慢速区";
+      if (["uart","rs232","rs485","lte","ble","gnss","lbs"].includes(module)) return "启动区 / 慢速区";
+      if (["cunchu","yinpin","hmi"].includes(module)) return "启动区 / 慢速区";
+      return "启动区";
+    }
+
+    function apiKind(categoryName) {
+      if (categoryName.includes("传感器") || categoryName.includes("Sensor") || categoryName.includes("Algorithm")) return "kind-sensor";
+      if (categoryName.includes("LCD") || categoryName.includes("Text")) return "kind-display";
+      if (categoryName.includes("串口") || categoryName.includes("无线") || categoryName.includes("UART") || categoryName.includes("Wireless") || categoryName.includes("Audio") || categoryName.includes("Storage")) return "kind-comm";
+      if (categoryName.includes("LED") || categoryName.includes("按键") || categoryName.includes("Key") || categoryName.includes("IO") || categoryName.includes("HMI")) return "kind-control";
+      return "kind-custom";
+    }
+
+    function renderModulePalette() {
+      byId("modulePalette").innerHTML = MODULE_CATEGORIES.map(cat => {
+        const chips = cat.items.map(item =>
+          '<span class="chip ' + moduleKind(item[0]) + '" draggable="true" data-action="add-enable" data-module="' + item[0] + '">' + item[1] + '<span class="zone">' + moduleZoneLabel(item[0]) + '</span></span>'
+        ).join("");
+        return '<div class="category-title">' + cat.name + '</div><div class="chips">' + chips + '</div>';
+      }).join("");
+    }
+
+    function renderApiPalette() {
+      const filter = byId("apiSearch").value.trim().toLowerCase();
+      byId("apiPalette").innerHTML = API_CATEGORIES.map(cat => {
+        const apis = cat.apis.filter(api => !filter || api.toLowerCase().includes(filter) || apiDisplayLabel(api).toLowerCase().includes(filter));
+        if (!apis.length) return "";
+        const chips = apis.map(api => {
+          const label = esc(apiDisplayLabel(api));
+          const zone = esc(apiZoneLabel(api));
+          if (!ZERO_ARG_APIS.includes(api)) {
+            return '<span class="chip ' + apiKind(cat.name) + ' disabled" title="该接口需要参数，请使用读取、显示、串口、参数接口或执行动作专用积木">' + label + '<span class="zone">需参数</span></span>';
+          }
+          return '<span class="chip ' + apiKind(cat.name) + '" draggable="true" data-action="add-api" data-api="' + api + '" title="推荐放置：' + zone + '">' + label + '<span class="zone">' + zone + '</span></span>';
+        }).join("");
+        return '<div class="category-title">' + cat.name + '</div><div class="chips">' + chips + '</div>';
+      }).join("") || '<p class="hint">没有匹配到接口。</p>';
+    }
+
+    function renderWorkspace() {
+      const root = byId("workspace");
+      if (!blocks.length) {
+        root.innerHTML = '<div class="drop-hint">' +
+          '<div class="zone-guide">' +
+          '<div><strong>启动区：</strong>启用模块积木自动生成到 main.py 顶部，用来打开 LED、按键、传感器、LCD、UART、定位等能力。</div>' +
+          '<div><strong>实际功能区：</strong>点击或拖入快速轮询框和慢速刷新框；按键、GPIO、UART2 接收放快速轮询框，传感器、LCD、串口展示、存储、音频和定位放慢速刷新框。</div>' +
+          '<div><strong>常用功能块：</strong>左侧已经内置快速轮询框和慢速刷新框，点击“添加标准结构”会直接放入这两个现有功能块。</div>' +
+          '</div>' +
+          '<button class="ghost small" data-action="standard-structure">添加标准结构：快速轮询框 + 慢速刷新框</button>' +
+          '<p class="hint">也可以直接把左侧积木拖到这里，或点击左侧积木添加。</p>' +
+          '</div>';
+        applyWorkspaceView();
+        return;
+      }
+      const startupBlocks = [];
+      const mainBlocks = [];
+      blocks.forEach((block, index) => {
+        const item = { block, index };
+        if (block.type === "enable" || block.type === "varinit" || (block.type === "api" && block.placement === "startup")) startupBlocks.push(item);
+        else mainBlocks.push(item);
+      });
+      root.innerHTML =
+        renderWorkspaceZone("startup", "启动区", "启用模块、串口/BLE/TTS/音量等设置类接口放这里，生成在 main.py 顶部。", startupBlocks, "startup-zone") +
+        renderWorkspaceZone("main", "main 函数区", "快速轮询主循环在外层，慢速刷新框应放在快速轮询框内部。", mainBlocks, "main-zone");
+      applyWorkspaceView();
+    }
+
+    function renderWorkspaceZone(zoneKey, title, hint, items, cls) {
+      const content = items.map(item => renderBlock(item.block, item.index, "root")).join("") ||
+        '<div class="nest-hint">把对应功能块拖到这里；慢速刷新框建议拖进快速轮询框内部。</div>';
+      return '<div class="workspace-zone ' + cls + '" data-zone-key="' + esc(zoneKey) + '" style="' + zoneStyle(zoneKey) + '">' +
+        '<div class="workspace-zone-header" data-zone-drag="' + esc(zoneKey) + '"><strong>' + esc(title) + '</strong><span>' + esc(hint) + '｜拖动标题栏可移动区域</span></div>' +
+        '<div class="workspace-zone-body" data-dropzone="workspace">' + content + '</div></div>';
+    }
+
+    function renderBlock(block, index, parentId) {
+      return '<div class="block ' + kindClass(block.type) + '" draggable="true" data-id="' + block.id + '" data-parent-id="' + esc(parentId || "root") + '">' +
+        '<div class="block-title"><div><strong>' + titleFor(block.type) + '</strong> <span>#' + (index + 1) + '</span></div>' +
+        '<div class="block-tools"><button class="ghost small" data-action="move" data-dir="-1">上移</button> ' +
+        '<button class="ghost small" data-action="move" data-dir="1">下移</button> ' +
+        '<button class="danger small" data-action="remove">删除</button></div></div>' +
+        '<div class="block-body">' + renderBlockBody(block) + renderNestArea(block) + '</div></div>';
+    }
+
+    function renderNestArea(block) {
+      if (!["if", "while", "fastloop", "slowloop"].includes(block.type)) return "";
+      const childHtml = (block.children || []).map((child, index) => renderBlock(child, index, block.id)).join("");
+      return '<div class="nest-area" data-dropzone="nest" data-parent-id="' + block.id + '">' +
+        (childHtml || '<div class="nest-hint">把要包裹执行的积木拖到这里</div>') +
+        '</div>';
+    }
+
+    function renderBlockBody(block) {
+      if (block.type === "if" || block.type === "while") {
+        const presets = CONDITION_PRESETS.map(p => '<option value="' + esc(p[1]) + '"' + selected(p[1], block.condition) + '>' + esc(p[0]) + '</option>').join("");
+        let html = '<label>判断方式</label><select data-field="conditionMode">' +
+          '<option value="preset"' + selected(block.conditionMode, "preset") + '>常用预设</option>' +
+          '<option value="compare"' + selected(block.conditionMode, "compare") + '>变量比较</option>' +
+          '<option value="keyevent"' + selected(block.conditionMode, "keyevent") + '>单个按键事件</option>' +
+          '<option value="keyeither"' + selected(block.conditionMode, "keyeither") + '>两个按键任一事件</option>' +
+          '<option value="lcdinactive"' + selected(block.conditionMode, "lcdinactive") + '>LCD 临时消息已结束</option></select>';
+        if ((block.conditionMode || "preset") === "preset") {
+          html += '<label>条件预设</label><select data-action="condition-preset">' + presets + '</select>';
+        } else if (block.conditionMode === "compare") {
+          const compareOperators = block.conditionValueMode === "none" ? ["==","!="] : ["==","!=",">",">=","<","<="];
+          html += '<div class="row3"><div><label>变量名</label><input data-field="conditionVar" value="' + esc(block.conditionVar) + '"></div>' +
+            '<div><label>比较符</label><select data-field="conditionOperator">' + options(compareOperators, compareOperators.includes(block.conditionOperator) ? block.conditionOperator : "==") + '</select></div>' +
+            '<div><label>右侧类型</label><select data-field="conditionValueMode"><option value="number"' + selected(block.conditionValueMode, "number") + '>数字</option><option value="text"' + selected(block.conditionValueMode, "text") + '>文字</option><option value="var"' + selected(block.conditionValueMode, "var") + '>变量</option><option value="bool"' + selected(block.conditionValueMode, "bool") + '>布尔值</option><option value="none"' + selected(block.conditionValueMode, "none") + '>空值 None</option></select></div></div>' +
+            (block.conditionValueMode === "none" ? '<p class="hint">等于空值表示没有数据；不等于空值表示收到新数据。</p>' : '<label>右侧值</label><input data-field="conditionValue" value="' + esc(block.conditionValue) + '">');
+        } else if (block.conditionMode === "keyevent" || block.conditionMode === "keyeither") {
+          html += '<div class="row3"><div><label>按键事件变量</label><input data-field="conditionEventVar" value="' + esc(block.conditionEventVar) + '"></div>' +
+            '<div><label>按键 1</label><select data-field="conditionKey1">' + options(["user","up","down","left","right","center"], block.conditionKey1) + '</select></div>' +
+            (block.conditionMode === "keyeither" ? '<div><label>按键 2</label><select data-field="conditionKey2">' + options(["up","down","left","right","center","user"], block.conditionKey2 || "right") + '</select></div>' : '<div><label>事件</label><select data-field="conditionEvent">' + options(["press","release","short","long","repeat"], block.conditionEvent) + '</select></div>') + '</div>';
+          if (block.conditionMode === "keyeither") html += '<label>事件</label><select data-field="conditionEvent">' + options(["press","release","short","long","repeat"], block.conditionEvent) + '</select>';
+        }
+        return html + '<p class="hint">if/while 是包裹积木：把要执行的积木拖到内部。条件由输入框和选择项生成，不需要填写 Python 代码。</p>';
+      }
+      if (block.type === "fastloop") {
+        return '<p class="hint">\u5feb\u901f\u8f6e\u8be2\u6846\uff1a\u5185\u90e8\u79ef\u6728\u6bcf BUTTON_POLL_MS \u6267\u884c\u4e00\u6b21\uff0c\u9002\u5408\u6309\u952e\u3001GPIO\u3001UART2 \u63a5\u6536\u3002</p>';
+      }
+      if (block.type === "slowloop") {
+        return '<p class="hint">\u6162\u901f\u5237\u65b0\u6846\uff1a\u5185\u90e8\u79ef\u6728\u6bcf SENSOR_REFRESH_MS \u6267\u884c\u4e00\u6b21\uff0c\u9002\u5408\u4f20\u611f\u5668\u3001LCD\u3001\u4e32\u53e3\u5c55\u793a\u3001\u5b58\u50a8\u548c\u97f3\u9891\u3002</p>';
+      }
+      if (block.type === "enable") {
+        let html = '<div class="row"><div><label>\u6a21\u5757</label><select data-field="module">' + moduleOptions(block.module) + '</select></div>' +
+          '<div><label>\u542f\u7528\u72b6\u6001</label><select data-field="enabled"><option value="1"' + selected(block.enabled, "1") + '>\u542f\u7528 / 1</option><option value="0"' + selected(block.enabled, "0") + '>\u5173\u95ed / 0</option></select></div></div>';
+        if (block.module === "ble") {
+          html += '<div class="row"><div><label>BLE \u6a21\u5f0f</label><select data-field="bleMode"><option value="server"' + selected(block.bleMode || "server", "server") + '>server / \u677f\u5b50\u5e7f\u64ad\uff0c\u624b\u673a\u6216\u7535\u8111\u8fde\u63a5\u677f\u5b50</option><option value="client"' + selected(block.bleMode || "server", "client") + '>client / \u677f\u5b50\u626b\u63cf\u5e76\u8fde\u63a5\u5916\u90e8 BLE \u8bbe\u5907</option></select></div>' +
+            '<div><label>client \u76ee\u6807\u540d</label><input data-field="bleTarget" value="' + esc(block.bleTarget || "Uniknect_BLE_DEMO") + '"></div></div>' +
+            '<p class="hint">server \u6a21\u5f0f\u6700\u9002\u5408\u6bd4\u8d5b\u9a8c\u8bc1\uff1a\u677f\u5b50\u5e7f\u64ad\uff0c\u624b\u673a/\u7535\u8111\u8fde\u63a5\u677f\u5b50\uff1bclient \u6a21\u5f0f\u9700\u8981\u53e6\u4e00\u4e2a\u771f\u6b63\u7684 BLE \u5916\u8bbe\u914d\u5408\u3002</p>';
+        }
+        return html;
+      }
+      if (block.type === "varinit") {
+        return '<div class="row3"><div><label>变量名</label><input data-field="initName" value="' + esc(block.initName) + '"></div>' +
+          '<div><label>初始类型</label><select data-field="initType"><option value="number"' + selected(block.initType, "number") + '>数字</option><option value="text"' + selected(block.initType, "text") + '>文字</option><option value="list"' + selected(block.initType, "list") + '>数字列表</option><option value="bool"' + selected(block.initType, "bool") + '>布尔值</option><option value="none"' + selected(block.initType, "none") + '>空值 None</option></select></div>' +
+          '<div><label>初始值</label><input data-field="initValue" value="' + esc(block.initValue) + '"></div></div>' +
+          '<p class="hint">生成在 main() 内、while 循环前；数字列表留空时生成 []。</p>';
+      }
+      if (block.type === "setvar") {
+        return '<div class="row3"><div><label>目标变量</label><input data-field="setTarget" value="' + esc(block.setTarget) + '"></div>' +
+          '<div><label>值类型</label><select data-field="setValueMode"><option value="number"' + selected(block.setValueMode, "number") + '>数字</option><option value="text"' + selected(block.setValueMode, "text") + '>文字</option><option value="var"' + selected(block.setValueMode, "var") + '>变量</option><option value="list"' + selected(block.setValueMode, "list") + '>数字列表</option><option value="bool"' + selected(block.setValueMode, "bool") + '>布尔值</option><option value="none"' + selected(block.setValueMode, "none") + '>空值 None</option></select></div>' +
+          '<div><label>值</label><input data-field="setValue" value="' + esc(block.setValue) + '"></div></div>';
+      }
+      if (block.type === "changevar") {
+        return '<div class="row"><div><label>变量名</label><input data-field="changeTarget" value="' + esc(block.changeTarget) + '"></div>' +
+          '<div><label>增加量（负数表示减少）</label><input data-field="changeAmount" value="' + esc(block.changeAmount) + '"></div></div>';
+      }
+      if (block.type === "listappend") {
+        return '<div class="row3"><div><label>列表变量</label><input data-field="appendTarget" value="' + esc(block.appendTarget) + '"></div>' +
+          '<div><label>追加类型</label><select data-field="appendValueMode"><option value="var"' + selected(block.appendValueMode, "var") + '>变量</option><option value="number"' + selected(block.appendValueMode, "number") + '>数字</option><option value="text"' + selected(block.appendValueMode, "text") + '>文字</option></select></div>' +
+          '<div><label>追加内容</label><input data-field="appendValue" value="' + esc(block.appendValue) + '"></div></div>';
+      }
+      if (block.type === "numberop") {
+        return '<label>结果保存到变量</label><input data-field="numberTarget" value="' + esc(block.numberTarget) + '">' +
+          '<div class="row3"><div><label>左值类型</label><select data-field="numberLeftMode"><option value="var"' + selected(block.numberLeftMode, "var") + '>变量</option><option value="number"' + selected(block.numberLeftMode, "number") + '>数字</option></select></div>' +
+          '<div><label>左值</label><input data-field="numberLeft" value="' + esc(block.numberLeft) + '"></div>' +
+          '<div><label>运算</label><select data-field="numberOperator">' + options(["+","-","*","/","//","%","**","random"], block.numberOperator) + '</select></div></div>' +
+          '<div class="row"><div><label>右值类型</label><select data-field="numberRightMode"><option value="var"' + selected(block.numberRightMode, "var") + '>变量</option><option value="number"' + selected(block.numberRightMode, "number") + '>数字</option></select></div>' +
+          '<div><label>右值</label><input data-field="numberRight" value="' + esc(block.numberRight) + '"></div></div>' +
+          '<p class="hint">支持加、减、乘、除、整除、取余、乘方和范围随机数；结果保存到变量，除数为 0 时返回 None。</p>';
+      }
+      if (block.type === "mathop") {
+        return '<div class="row3"><div><label>结果变量</label><input data-field="mathTarget" value="' + esc(block.mathTarget) + '"></div>' +
+          '<div><label>数学函数</label><select data-field="mathOperator">' + options(["round","abs","floor","ceil","sqrt","sin","cos","tan","asin","acos","atan","ln","log10","exp","pow10"], block.mathOperator) + '</select></div>' +
+          '<div><label>输入类型</label><select data-field="mathValueMode"><option value="var"' + selected(block.mathValueMode, "var") + '>变量</option><option value="number"' + selected(block.mathValueMode, "number") + '>数字</option></select></div></div>' +
+          '<label>输入值</label><input data-field="mathValue" value="' + esc(block.mathValue) + '">' +
+          '<p class="hint">三角函数输入使用角度；反三角函数输出角度。无法计算时返回 None。</p>';
+      }
+      if (block.type === "logicop") {
+        const logicUnary = block.logicOperator === "not";
+        return '<label>结果保存到布尔变量</label><input data-field="logicTarget" value="' + esc(block.logicTarget) + '">' +
+          '<div class="row3"><div><label>左值类型</label><select data-field="logicLeftMode"><option value="var"' + selected(block.logicLeftMode, "var") + '>变量</option><option value="number"' + selected(block.logicLeftMode, "number") + '>数字</option><option value="text"' + selected(block.logicLeftMode, "text") + '>文字</option><option value="bool"' + selected(block.logicLeftMode, "bool") + '>布尔值</option><option value="none"' + selected(block.logicLeftMode, "none") + '>空值 None</option></select></div>' +
+          '<div><label>左值</label><input data-field="logicLeft" value="' + esc(block.logicLeft) + '"></div>' +
+          '<div><label>比较或逻辑</label><select data-field="logicOperator">' + options(["==","!=",">",">=","<","<=","and","or","not"], block.logicOperator) + '</select></div></div>' +
+          (logicUnary ? '<p class="hint">not 只使用左值，结果可直接交给原有 if/while 的“变量比较”判断。</p>' : '<div class="row"><div><label>右值类型</label><select data-field="logicRightMode"><option value="var"' + selected(block.logicRightMode, "var") + '>变量</option><option value="number"' + selected(block.logicRightMode, "number") + '>数字</option><option value="text"' + selected(block.logicRightMode, "text") + '>文字</option><option value="bool"' + selected(block.logicRightMode, "bool") + '>布尔值</option><option value="none"' + selected(block.logicRightMode, "none") + '>空值 None</option></select></div><div><label>右值</label><input data-field="logicRight" value="' + esc(block.logicRight) + '"></div></div>');
+      }
+      if (block.type === "textop") {
+        const textUnary = ["length","to_number","to_text"].includes(block.textOperator);
+        return '<label>结果保存到变量</label><input data-field="textTarget" value="' + esc(block.textTarget) + '">' +
+          '<div class="row3"><div><label>文本运算</label><select data-field="textOperator">' + options(["length","letter","contains","to_number","to_text"], block.textOperator) + '</select></div>' +
+          '<div><label>输入类型</label><select data-field="textLeftMode"><option value="var"' + selected(block.textLeftMode, "var") + '>变量</option><option value="text"' + selected(block.textLeftMode, "text") + '>文字</option><option value="number"' + selected(block.textLeftMode, "number") + '>数字</option></select></div>' +
+          '<div><label>输入内容</label><input data-field="textLeft" value="' + esc(block.textLeft) + '"></div></div>' +
+          (textUnary ? '<p class="hint">length 计算长度；to_number 转为数字；to_text 转为文字。</p>' : '<div class="row"><div><label>第二项类型</label><select data-field="textRightMode"><option value="var"' + selected(block.textRightMode, "var") + '>变量</option><option value="text"' + selected(block.textRightMode, "text") + '>文字</option><option value="number"' + selected(block.textRightMode, "number") + '>数字/字符位置</option></select></div><div><label>第二项</label><input data-field="textRight" value="' + esc(block.textRight) + '"></div></div>');
+      }
+      if (block.type === "read") {
+        return '<label>读取内容</label><select data-action="read-preset">' + readPresetOptions(block.readKey) + '</select>' +
+          '<div class="row"><div><label>保存到变量</label><input data-field="varName" value="' + esc(block.varName) + '"></div>' +
+          '<div><label>模块作用</label><input value="读取后保存到变量" disabled></div></div>' +
+          '<p class="hint">本模块只负责读取并保存数据。需要显示时，请再连接“保留小数”“LCD 显示”或“串口发送”积木。</p>';
+      }
+      if (block.type === "format") {
+        return '<div class="row3"><div><label>读取变量</label><input data-field="sourceName" value="' + esc(block.sourceName) + '"></div>' +
+          '<div><label>展示变量</label><input data-field="targetName" value="' + esc(block.targetName) + '"></div>' +
+          '<div><label>小数位</label><input data-field="blockDigits" type="number" min="0" max="6" value="' + esc(block.blockDigits) + '"></div></div>' +
+          '<p class="hint">从读取变量生成展示变量：展示变量 = api.baoliuxiaoshu(读取变量, 小数位)。</p>';
+      }
+      if (block.type === "lcd") {
+        return '<div class="row3"><div><label>\u884c\u6570</label><input data-field="row" type="number" value="' + esc(block.row) + '"></div>' +
+          '<div><label>\u5217\u6570</label><input data-field="col" type="number" value="' + esc(block.col) + '"></div>' +
+          '<div><label>\u663e\u793a\u7c7b\u578b</label><select data-field="lcdIsVar"><option value="false"' + selected(boolField(block.lcdIsVar), false) + '>\u6587\u5b57</option><option value="true"' + selected(boolField(block.lcdIsVar), true) + '>\u53d8\u91cf</option></select></div></div>' +
+          '<label>\u663e\u793a\u5185\u5bb9</label><input data-field="lcdText" value="' + esc(block.lcdText) + '">' +
+          '<p class="hint">api.showlcd(\u6587\u5b57\u6216\u53d8\u91cf, \u884c\u6570, \u5217\u6570)\uff1b\u53d8\u91cf\u6539\u540d\u540e\u76f4\u63a5\u8f93\u5165\u65b0\u53d8\u91cf\u540d\u3002</p>';
+      }
+      if (block.type === "serial") {
+        return '<div class="row"><div><label>\u53d1\u9001\u7c7b\u578b</label><select data-field="serialIsVar"><option value="false"' + selected(boolField(block.serialIsVar), false) + '>\u6587\u5b57</option><option value="true"' + selected(boolField(block.serialIsVar), true) + '>\u53d8\u91cf</option></select></div>' +
+          '<div><label>\u53d1\u9001\u5185\u5bb9</label><input data-field="serialText" value="' + esc(block.serialText) + '"></div></div>' +
+          '<p class="hint">\u53ea\u4f7f\u7528 UART2 / USART_B\uff1aapi.senduart(\u6587\u5b57\u6216\u53d8\u91cf)\u3002\u9700\u8981\u6362\u884c\u65f6\uff0c\u7c7b\u578b\u9009\u6587\u5b57\uff0c\u5185\u5bb9\u586b \\r\\n\u3002</p>';
+      }
+      if (block.type === "paramapi") {
+        return '<label>\u63a5\u53e3\u7c7b\u578b</label><select data-action="param-api-preset">' + paramApiOptions(block.paramApiKey) + '</select>' +
+          '<div class="row"><div><label>\u8f93\u51fa\u53d8\u91cf</label><input data-field="paramOutputVar" value="' + esc(block.paramOutputVar) + '"></div>' +
+          '<div><label>\u53c2\u6570 1</label><input data-field="paramA" value="' + esc(block.paramA) + '"></div></div>' +
+          '<div class="row"><div><label>\u53c2\u6570 2</label><input data-field="paramB" value="' + esc(block.paramB) + '"></div>' +
+          '<div><label>\u53c2\u6570 3</label><input data-field="paramC" value="' + esc(block.paramC) + '"></div></div>' +
+          '<p class="hint">GPIO/PWM/SPI/I2C/UART2/\u5b58\u50a8/\u97f3\u9891/BLE \u5e26\u53c2\u6570\u63a5\u53e3\uff0c\u4e0d\u9700\u8981\u5199 Python \u4ee3\u7801\u3002</p>';
+      }
+      if (block.type === "sort") {
+        return '<div class="row"><div><label>\u8bfb\u53d6\u6765\u6e90</label><select data-field="sortSourceMode"><option value="text"' + selected(block.sortSourceMode, "text") + '>\u76f4\u63a5\u8f93\u5165\u6570\u5b57</option><option value="var"' + selected(block.sortSourceMode, "var") + '>\u53d8\u91cf</option></select></div>' +
+          '<div><label>\u8f93\u51fa\u53d8\u91cf</label><input data-field="sortTarget" value="' + esc(block.sortTarget) + '"></div></div>' +
+          '<label>\u6570\u5b57\u5217\u8868\u6216\u53d8\u91cf\u540d</label><input data-field="sortSource" value="' + esc(block.sortSource) + '">' +
+          '<label>\u6392\u5e8f\u65b9\u5411</label><select data-field="sortReverse"><option value="false"' + selected(block.sortReverse, "false") + '>\u4ece\u5c0f\u5230\u5927</option><option value="true"' + selected(block.sortReverse, "true") + '>\u4ece\u5927\u5230\u5c0f</option></select>';
+      }
+      if (block.type === "stat") {
+        return '<div class="row3"><div><label>\u7b97\u6cd5</label><select data-field="statFunc"><option value="pingjunzhi"' + selected(block.statFunc, "pingjunzhi") + '>\u5e73\u5747\u503c</option><option value="zuidazhi"' + selected(block.statFunc, "zuidazhi") + '>\u6700\u5927\u503c</option><option value="zuixiao"' + selected(block.statFunc, "zuixiao") + '>\u6700\u5c0f\u503c</option></select></div>' +
+          '<div><label>\u8bfb\u53d6\u6765\u6e90</label><select data-field="statSourceMode"><option value="text"' + selected(block.statSourceMode, "text") + '>\u76f4\u63a5\u8f93\u5165\u6570\u5b57</option><option value="var"' + selected(block.statSourceMode, "var") + '>\u53d8\u91cf</option></select></div>' +
+          '<div><label>\u8f93\u51fa\u53d8\u91cf</label><input data-field="statTarget" value="' + esc(block.statTarget) + '"></div></div>' +
+          '<label>\u6570\u5b57\u5217\u8868\u6216\u53d8\u91cf\u540d</label><input data-field="statSource" value="' + esc(block.statSource) + '">';
+      }
+      if (block.type === "join") {
+        return '<label>\u8f93\u51fa\u53d8\u91cf</label><input data-field="joinTarget" value="' + esc(block.joinTarget) + '">' +
+          '<div class="row"><div><label>\u7b2c1\u9879\u7c7b\u578b</label><select data-field="joinMode1"><option value="text"' + selected(block.joinMode1, "text") + '>\u6587\u5b57</option><option value="var"' + selected(block.joinMode1, "var") + '>\u53d8\u91cf</option></select></div><div><label>\u7b2c1\u9879\u5185\u5bb9</label><input data-field="joinValue1" value="' + esc(block.joinValue1) + '"></div></div>' +
+          '<div class="row"><div><label>\u7b2c2\u9879\u7c7b\u578b</label><select data-field="joinMode2"><option value="text"' + selected(block.joinMode2, "text") + '>\u6587\u5b57</option><option value="var"' + selected(block.joinMode2, "var") + '>\u53d8\u91cf</option></select></div><div><label>\u7b2c2\u9879\u5185\u5bb9</label><input data-field="joinValue2" value="' + esc(block.joinValue2) + '"></div></div>' +
+          '<div class="row"><div><label>\u7b2c3\u9879\u7c7b\u578b</label><select data-field="joinMode3"><option value="text"' + selected(block.joinMode3, "text") + '>\u6587\u5b57</option><option value="var"' + selected(block.joinMode3, "var") + '>\u53d8\u91cf</option></select></div><div><label>\u7b2c3\u9879\u5185\u5bb9</label><input data-field="joinValue3" value="' + esc(block.joinValue3) + '"></div></div>' +
+          '<div class="row"><div><label>第4项类型</label><select data-field="joinMode4"><option value="text"' + selected(block.joinMode4, "text") + '>文字</option><option value="var"' + selected(block.joinMode4, "var") + '>变量</option></select></div><div><label>第4项内容</label><input data-field="joinValue4" value="' + esc(block.joinValue4) + '"></div></div>' +
+          '<div class="row"><div><label>第5项类型</label><select data-field="joinMode5"><option value="text"' + selected(block.joinMode5, "text") + '>文字</option><option value="var"' + selected(block.joinMode5, "var") + '>变量</option></select></div><div><label>第5项内容</label><input data-field="joinValue5" value="' + esc(block.joinValue5) + '"></div></div>' +
+          '<div class="row"><div><label>第6项类型</label><select data-field="joinMode6"><option value="text"' + selected(block.joinMode6, "text") + '>文字</option><option value="var"' + selected(block.joinMode6, "var") + '>变量</option></select></div><div><label>第6项内容</label><input data-field="joinValue6" value="' + esc(block.joinValue6) + '"></div></div>';
+      }
+      if (block.type === "button") {
+        return '<label>执行动作</label><select data-action="action-preset">' + actionPresetOptions(block.actionKey) + '</select>' +
+          '<p class="hint">这里只选择动作，不包含按键判断。要按键触发时，把它拖进 if/while，并在条件中选择按键。</p>';
+      }
+      if (block.type === "api") {
+        return '<div class="row"><div><label>API 调用</label><select data-action="api-call-preset">' + apiPresetOptions(block.apiKey) + '</select></div>' +
+          '<div><label>放置位置</label><select data-field="placement">' + options(["startup","fast","slow"], block.placement) + '</select></div></div>' +
+          '<p class="hint">这里只提供无必填参数的 easy_api 调用；需要参数的接口请使用专用积木。</p>';
+      }
+      return '<p class="hint">未知积木类型，建议删除后重新拖入。</p>';
+    }
+
+    function updateBlockFromField(target) {
+      const wrap = target.closest(".block");
+      if (!wrap) return;
+      const info = findBlockInfo(wrap.dataset.id);
+      if (!info) return;
+      const block = info.block;
+      const field = target.dataset.field;
+      if (!field) return;
+      if (target.type === "checkbox") block[field] = target.checked;
+      else if (field === "lcdIsVar" || field === "serialIsVar" || field === "keepRaw") block[field] = target.value === "true";
+      else block[field] = target.value;
+      if (field === "placement" || field === "module" || field === "conditionMode" || field === "conditionValueMode" ||
+          field === "numberOperator" || field === "logicOperator" || field === "textOperator") renderWorkspace();
+      generateAndRender();
+    }
+
+    function applyReadPreset(target) {
+      const wrap = target.closest(".block");
+      if (!wrap || !target.value) return;
+      const info = findBlockInfo(wrap.dataset.id);
+      if (!info) return;
+      const block = info.block;
+      syncReadPreset(block, target.value);
+      renderWorkspace();
+      generateAndRender();
+    }
+
+    function applyDisplayPreset(target, fieldPrefix) {
+      const wrap = target.closest(".block");
+      if (!wrap || !target.value) return;
+      const info = findBlockInfo(wrap.dataset.id);
+      if (!info) return;
+      syncDisplayPreset(info.block, fieldPrefix, target.value);
+      renderWorkspace();
+      generateAndRender();
+    }
+
+    function applyActionPreset(target) {
+      const wrap = target.closest(".block");
+      if (!wrap || !target.value) return;
+      const info = findBlockInfo(wrap.dataset.id);
+      if (!info) return;
+      syncActionPreset(info.block, target.value);
+      renderWorkspace();
+      generateAndRender();
+    }
+
+    function applyApiPreset(target) {
+      const wrap = target.closest(".block");
+      if (!wrap || !target.value) return;
+      const info = findBlockInfo(wrap.dataset.id);
+      if (!info) return;
+      syncApiPreset(info.block, target.value);
+      renderWorkspace();
+      generateAndRender();
+    }
+
+    function applyConditionPreset(target) {
+      const wrap = target.closest(".block");
+      if (!wrap || !target.value) return;
+      const info = findBlockInfo(wrap.dataset.id);
+      if (!info) return;
+      info.block.conditionMode = "preset";
+      info.block.condition = target.value;
+      renderWorkspace();
+      generateAndRender();
+    }
+
+    function apiCallLine(block) {
+      return block.apiExpr || "api.status()";
+    }
+
+    function addLine(lines, level, line) {
+      lines.push(" ".repeat(level) + line);
+    }
+
+    function ensureLcdClear(lines, level, state) {
+      if (state.lcdCleared) return;
+      addLine(lines, level, "api.clearlcd()");
+      state.lcdCleared = true;
+    }
+
+    function paramApiLine(block) {
+      const key = block.paramApiKey || "gpio_read";
+      const out = safeVarName(block.paramOutputVar, "result");
+      const a = block.paramA || "";
+      const b = block.paramB || "";
+      const c = block.paramC || "";
+      if (key === "gpio_read") return out + " = api.readgpio(" + quote(a || "D3") + ")";
+      if (key === "gpio_write") return "api.setgpio(" + quote(a || "D3") + ", " + intLiteral(b, 1, 0, 1) + ")";
+      if (key === "pwm_start") return "api.startpwm(" + quote(a || "D3") + ", " + intLiteral(b, 1000, 1, 1000000) + ", " + intLiteral(c, 50, 0, 100) + ")";
+      if (key === "pwm_stop") return "api.stoppwm()";
+      if (key === "i2c_scan") return out + " = api.scani2c()";
+      if (key === "spi_send") return out + " = api.sendspi(" + quote(a || "test") + ")";
+      if (key === "uart_wait") return out + " = api.waituart(" + intLiteral(a, 10000, 0, 600000) + ")";
+      if (key === "file_write") return "api.writefile(" + quote(a || "SD:test.txt") + ", " + quote(b || "hello") + ")";
+      if (key === "file_write_var") return "api.writefile(" + quote(a || "SD:test.txt") + ", " + safeVarName(b, "show_text") + ")";
+      if (key === "file_read") return out + " = api.readfile(" + quote(a || "SD:test.txt") + ", " + intLiteral(b, 1024, 1, 65535) + ")";
+      if (key === "file_remove") return "api.removefile(" + quote(a || "SD:test.txt") + ")";
+      if (key === "record_audio") return "api.record(" + quote(a || "SD:competition_test.wav") + ", " + intLiteral(b, 1500, 1, 600000) + ")";
+      if (key === "record_timed") return "api.recordtimed(" + quote(a || "SD:competition_test.wav") + ", " + intLiteral(b, 10000, 1, 600000) + ")";
+      if (key === "play_audio") return "api.playfile(" + quote(a || "SD:competition_test.wav") + ")";
+      if (key === "play_audio_nowait") return "api.playfile(" + quote(a || "SD:competition_test.wav") + ", False)";
+      if (key === "tts_say") return "api.tts(" + quote(a || "Quectel test") + ")";
+      if (key === "tts_say_nowait") return "api.tts(" + quote(a || "光线暗") + ", False)";
+      if (key === "set_volume") return "api.setvolume(" + intLiteral(a, 8, 0, 11) + ")";
+      if (key === "rs232_send") return "api.sendrs232(" + quote(a || "RS232_SEND") + ")";
+      if (key === "rs485_send") return "api.sendrs485(" + quote(a || "RS485_SEND") + ")";
+      if (key === "ble_mode") return "api.setblemode(" + quote((a || "client").toLowerCase() === "server" ? "server" : "client") + ", " + quote(b || "Uniknect_BLE_DEMO") + ")";
+      if (key === "ble_scan") return out + " = api.scanble(" + intLiteral(a, 5000, 0, 60000) + ", " + quote(b || "Uniknect_BLE_DEMO") + ")";
+      if (key === "ble_connect") return out + " = api.connectble(" + quote(a || "Uniknect_BLE_DEMO") + ", " + intLiteral(b, 10000, 0, 60000) + ")";
+      if (key === "ble_discover") return out + " = api.discoverble(" + intLiteral(a, 5000, 0, 60000) + ")";
+      if (key === "ble_read_handle") return out + " = api.readblehandle(" + (a ? intLiteral(a, 0, 0, 65535) : "") + ")";
+      if (key === "ble_write_handle") return out + " = api.writeblehandle(" + intLiteral(a, 0, 0, 65535) + ", " + quote(b || "BLE TEST") + ")";
+      if (key === "ble_send") return "api.sendble(" + quote(a || "BLE TEST") + (b ? ", " + intLiteral(b, 0, 0, 65535) : "") + ")";
+      if (key === "ble_send_var") return "api.sendble(" + safeVarName(a, "show_text") + ")";
+      if (key === "lcd_temp_var") return "api.showlcdtemp(" + safeVarName(a, "show_text") + ", " + intLiteral(b, 10000, 0, 600000) + ", " + intLiteral(c, 0, 0, 99) + ", 0)";
+      return "api.status()";
+    }
+
+    function emitBlock(block, lines, level, state, phase) {
+      if (block.type === "enable" || block.type === "varinit") return;
+      if (block.type === "fastloop") {
+        if (phase === "slow") {
+          (block.children || []).forEach(child => {
+            if (child.type === "slowloop") emitBlock(child, lines, level, state, phase);
+          });
+          return;
+        }
+        const before = lines.length;
+        (block.children || []).forEach(child => {
+          if (child.type !== "slowloop") emitBlock(child, lines, level, state, phase);
+        });
+        if (lines.length === before) addLine(lines, level, "pass");
+        return;
+      }
+      if (block.type === "slowloop") {
+        if (phase === "fast") return;
+        const before = lines.length;
+        (block.children || []).forEach(child => emitBlock(child, lines, level, state, phase));
+        if (lines.length === before) addLine(lines, level, "pass");
+        return;
+      }
+      if (block.type === "button") {
+        addLine(lines, level, block.actionExpr || "api.ledoff()");
+        return;
+      }
+      if (block.type === "if" || block.type === "while") {
+        addLine(lines, level, block.type + " " + conditionExpr(block) + ":");
+        const before = lines.length;
+        (block.children || []).forEach(child => emitBlock(child, lines, level + 4, state, phase));
+        if (lines.length === before) addLine(lines, level + 4, "pass");
+        return;
+      }
+      if (block.type === "read") {
+        const varName = safeVarName(block.varName, readPresetByKey(block.readKey).varName);
+        addLine(lines, level, varName + " = " + block.readExpr);
+        return;
+      }
+      if (block.type === "format") {
+        const preset = formatPresetByKey(block.formatKey);
+        const sourceName = safeVarName(block.sourceName, preset.sourceName);
+        const targetName = safeVarName(block.targetName, preset.targetName);
+        if (block.keepRaw) addLine(lines, level, targetName + " = str(" + sourceName + ")");
+        else addLine(lines, level, targetName + " = api.baoliuxiaoshu(" + sourceName + ", " + intLiteral(block.blockDigits, 2, 0, 6) + ")");
+        return;
+      }
+      if (block.type === "setvar") {
+        addLine(lines, level, safeVarName(block.setTarget, "value") + " = " + typedValueExpr(block.setValueMode, block.setValue));
+        return;
+      }
+      if (block.type === "changevar") {
+        addLine(lines, level, safeVarName(block.changeTarget, "count") + " += " + numberOrStringLiteral(block.changeAmount, "1"));
+        return;
+      }
+      if (block.type === "listappend") {
+        addLine(lines, level, safeVarName(block.appendTarget, "values") + ".append(" + typedValueExpr(block.appendValueMode, block.appendValue) + ")");
+        return;
+      }
+      if (block.type === "numberop") {
+        const target = safeVarName(block.numberTarget, "result");
+        const left = typedValueExpr(block.numberLeftMode, block.numberLeft);
+        const right = typedValueExpr(block.numberRightMode, block.numberRight);
+        if (block.numberOperator === "random") addLine(lines, level, target + " = api.suijishu(" + left + ", " + right + ")");
+        else addLine(lines, level, target + " = api.yunsuan(" + left + ", " + quote(block.numberOperator) + ", " + right + ")");
+        return;
+      }
+      if (block.type === "mathop") {
+        addLine(lines, level, safeVarName(block.mathTarget, "math_result") + " = api.shuxue(" + quote(block.mathOperator) + ", " + typedValueExpr(block.mathValueMode, block.mathValue) + ")");
+        return;
+      }
+      if (block.type === "logicop") {
+        const target = safeVarName(block.logicTarget, "condition_result");
+        const left = typedValueExpr(block.logicLeftMode, block.logicLeft);
+        const right = typedValueExpr(block.logicRightMode, block.logicRight);
+        if (["==","!=",">",">=","<","<="].includes(block.logicOperator)) addLine(lines, level, target + " = api.bijiao(" + left + ", " + quote(block.logicOperator) + ", " + right + ")");
+        else if (block.logicOperator === "not") addLine(lines, level, target + " = api.luoji(" + left + ", \"not\")");
+        else addLine(lines, level, target + " = api.luoji(" + left + ", " + quote(block.logicOperator) + ", " + right + ")");
+        return;
+      }
+      if (block.type === "textop") {
+        const target = safeVarName(block.textTarget, "text_result");
+        const left = typedValueExpr(block.textLeftMode, block.textLeft);
+        const right = typedValueExpr(block.textRightMode, block.textRight);
+        const calls = {
+          length: "api.wenbenchangdu(" + left + ")",
+          letter: "api.wenbenzifu(" + left + ", " + right + ")",
+          contains: "api.wenbenbaohan(" + left + ", " + right + ")",
+          to_number: "api.zhuanshuzi(" + left + ")",
+          to_text: "api.zhuanwenzi(" + left + ")"
+        };
+        addLine(lines, level, target + " = " + (calls[block.textOperator] || calls.length));
+        return;
+      }
+      if (block.type === "sort") {
+        addLine(lines, level, safeVarName(block.sortTarget, "sorted_values") + " = api.shuzipaixu(" + sourceExpr(block.sortSourceMode, block.sortSource) + ", " + boolLiteral(block.sortReverse) + ")");
+        return;
+      }
+      if (block.type === "stat") {
+        const fn = ["zuidazhi", "zuixiao", "pingjunzhi"].includes(block.statFunc) ? block.statFunc : "pingjunzhi";
+        addLine(lines, level, safeVarName(block.statTarget, "stat_value") + " = api." + fn + "(" + sourceExpr(block.statSourceMode, block.statSource) + ")");
+        return;
+      }
+      if (block.type === "join") {
+        const args = [1, 2, 3, 4, 5, 6].map(index => joinArgExpr(block["joinMode" + index], block["joinValue" + index]));
+        addLine(lines, level, safeVarName(block.joinTarget, "show_text") + " = api.pin_jie(" + args.join(", ") + ")");
+        return;
+      }
+      if (block.type === "paramapi") {
+        addLine(lines, level, paramApiLine(block));
+        return;
+      }
+      if (block.type === "lcd") {
+        ensureLcdClear(lines, level, state);
+        addLine(lines, level, "api.showlcd(" + contentExpr(block.lcdIsVar, block.lcdText) + ", " + intLiteral(block.row, 0, 0, 99) + ", " + intLiteral(block.col, 0, 0, 99) + ")");
+        return;
+      }
+      if (block.type === "serial") {
+        addLine(lines, level, "api.senduart(" + contentExpr(block.serialIsVar, block.serialText) + ")");
+        return;
+      }
+      if (block.type === "api") {
+        if (phase === "fast" && block.placement !== "startup") addLine(lines, level, apiCallLine(block));
+        else if (phase !== "fast" && block.placement !== "startup" && block.placement !== "fast") addLine(lines, level, apiCallLine(block));
+        return;
+      }
+    }
+    function generateMainCode() {
+      const startup = ["api.init()                 # initialize easy_api"];
+      const initializers = [];
+      const fast = [];
+      const slow = [];
+
+      allBlocks().forEach(block => {
+        if (block.type === "enable") {
+          if (block.module === "ble") startup.push("api.ble(" + block.enabled + ", " + quote(block.bleMode || "server") + ", " + quote(block.bleTarget || "Uniknect_BLE_DEMO") + ")");
+          else startup.push("api." + block.module + "(" + block.enabled + ")");
+        }
+        if (block.type === "varinit") initializers.push(safeVarName(block.initName, "value") + " = " + typedValueExpr(block.initType, block.initValue));
+        if (block.type === "api" && block.placement === "startup") startup.push(apiCallLine(block));
+      });
+      startup.push("api.setuart(UART_ID, UART_BAUDRATE, UART_TIMEOUT_MS)");
+
+      const fastState = { lcdCleared: false };
+      const slowState = { lcdCleared: false };
+      blocks.forEach(block => {
+        if (block.type === "fastloop") emitBlock(block, fast, 0, fastState, "fast");
+        else if (block.type === "api" && block.placement === "fast") fast.push(apiCallLine(block));
+      });
+      blocks.forEach(block => {
+        if (block.type === "fastloop" || block.type === "slowloop") emitBlock(block, slow, 0, slowState, "slow");
+        else if (block.type !== "fastloop") emitBlock(block, slow, 0, slowState, "slow");
+      });
+
+      const lines = [
+        "# -*- coding: utf-8 -*-",
+        "import easy_api as api",
+        "",
+        "# 参数设置",
+        "DISPLAY_CYCLES = " + displayCyclesLiteral(),
+        "BUTTON_POLL_MS = " + inputIntLiteral("buttonPollMs", 20, 1, 60000),
+        "SENSOR_REFRESH_MS = " + inputIntLiteral("sensorRefreshMs", 1000, 1, 600000),
+        "UART_ID = 2                 # fixed UART2 / USART_B, PC COM43",
+        "UART_BAUDRATE = " + inputIntLiteral("uartBaudrate", 115200, 1, 3000000),
+        "UART_TIMEOUT_MS = " + inputIntLiteral("uartTimeout", 1000, 0, 600000),
+        "",
+        "# 启用或关闭模块",
+        ...startup,
+        "",
+        "",
+        "def main():",
+        "    loop = 0",
+        "    sensor_timer = 0",
+        "    key_adc_at_press = {}",
+        ...indent(initializers, 4),
+        "",
+        "    while DISPLAY_CYCLES is None or loop < DISPLAY_CYCLES:",
+        ...indent(fast.length ? fast : ["# 快速轮询区：按键和 GPIO 判断可以放在这里。"], 8),
+        "        sensor_timer += BUTTON_POLL_MS",
+        "",
+        "        if sensor_timer >= SENSOR_REFRESH_MS:",
+        "            sensor_timer = 0",
+        "            loop += 1",
+        ...indent(slow.length ? slow : ["# 慢速刷新区：传感器、LCD 和串口输出可以放在这里。"], 12),
+        "",
+        "        api.delay(BUTTON_POLL_MS)",
+        "",
+        "",
+        "if __name__ == \"__main__\":",
+        "    main()"
+      ];
+      return lines.join("\n") + "\n";
+    }
+
+    function generateAndRender() {
+      byId("codePreview").textContent = generateMainCode();
+      byId("status").textContent = "已根据 " + blockCount() + " 个功能块生成 main.py。";
+    }
+
+    function addReadsTo(target, keys) {
+      keys.forEach(key => target.push(defaultBlock("read", { readKey: key })));
+    }
+
+    function addFormatsTo(target, keys) {
+      keys.forEach(key => target.push(defaultBlock("format", { formatKey: key })));
+    }
+
+    function addReadFormatsTo(target, keys) {
+      keys.forEach(key => {
+        target.push(defaultBlock("read", { readKey: key }));
+        if (key !== "location_data") target.push(defaultBlock("format", { formatKey: key }));
+      });
+    }
+
+    function addLcdItemsTo(target, items) {
+      items.forEach(item => target.push(defaultBlock("lcd", {
+        lcdDisplayKey: item[0],
+        row: String(item[1]),
+        col: String(item[2])
+      })));
+    }
+
+    function addSerialItemsTo(target, keys) {
+      keys.forEach(key => target.push(defaultBlock("serial", { serialDisplayKey: key })));
+    }
+
+    function addReads(keys) { addReadsTo(blocks, keys); }
+    function addFormats(keys) { addFormatsTo(blocks, keys); }
+    function addReadFormats(keys) { addReadFormatsTo(blocks, keys); }
+    function addLcdItems(items) { addLcdItemsTo(blocks, items); }
+    function addSerialItems(keys) { addSerialItemsTo(blocks, keys); }
+
+    function pushTemplateLoops(fastChildren, slowChildren) {
+      const children = (fastChildren || []).slice();
+      children.push(defaultBlock("slowloop", { children: slowChildren || [] }));
+      blocks.push(defaultBlock("fastloop", { children }));
+    }
+
+    function loadTemplate(name) {
+      blocks = [];
+      if (name === "full") {
+        const fastChildren = [
+          defaultBlock("if", { condition: "api.iskey(\"up\")", children: [defaultBlock("button", { actionKey: "red_on" })] }),
+          defaultBlock("if", { condition: "api.iskey(\"down\")", children: [defaultBlock("button", { actionKey: "red_off" })] }),
+          defaultBlock("if", { condition: "api.readgpio(\"D3\") == 1", children: [defaultBlock("button", { actionKey: "green_on" })] }),
+          defaultBlock("while", { condition: "api.iskey(\"center\")", children: [defaultBlock("button", { actionKey: "led_off" })] })
+        ];
+        const slowChildren = [];
+        MODULE_CATEGORIES.flatMap(cat => cat.items).forEach(item => blocks.push(defaultBlock("enable", { module: item[0] })));
+        addReadFormatsTo(slowChildren, ["light","temperature","humidity","axis_x","axis_y","axis_z","uart","lte","ble","location_data","location_source","lat_value","lon_value"]);
+        addLcdItemsTo(slowChildren, [
+          ["label_light",0,0],["light_value_text",0,7],
+          ["label_temp",1,0],["wendu_text",1,3],
+          ["label_humi",2,0],["shidu_text",2,3],
+          ["label_x",3,0],["x_text",3,3],
+          ["label_y",4,0],["y_text",4,3],
+          ["label_z",5,0],["z_text",5,3],
+          ["label_lat",6,0],["lat_value_text",6,5],
+          ["label_lon",7,0],["lon_value_text",7,5]
+        ]);
+        addSerialItemsTo(slowChildren, [
+          "label_light","light_value_text","space",
+          "label_temp","wendu_text","space",
+          "label_humi","shidu_text","space",
+          "label_x","x_text","space",
+          "label_y","y_text","space",
+          "label_z","z_text","space",
+          "label_loc","location_source_text","label_lat","lat_value_text","label_lon","lon_value_text",
+          "label_uart","uart_read_text_text","label_lte","lte_read_text_text","label_ble","ble_read_text_text","newline"
+        ]);
+        pushTemplateLoops(fastChildren, slowChildren);
+      } else if (name === "basic") {
+        const fastChildren = [
+          defaultBlock("if", { condition: "api.iskey(\"center\")", children: [defaultBlock("button", { actionKey: "red_on" })] }),
+          defaultBlock("if", { condition: "api.readgpio(\"D3\") == 1", children: [defaultBlock("button", { actionKey: "green_on" })] })
+        ];
+        const slowChildren = [];
+        ["led","anjian","guangmin","i2c","wenhumi","jiasudu","lcd","uart"].forEach(module => blocks.push(defaultBlock("enable", { module })));
+        addReadFormatsTo(slowChildren, ["light","temperature","humidity","axis_x","axis_y","axis_z"]);
+        addLcdItemsTo(slowChildren, [
+          ["label_light",0,0],["light_value_text",0,7],
+          ["label_temp",1,0],["wendu_text",1,3],
+          ["label_humi",2,0],["shidu_text",2,3],
+          ["label_x",3,0],["x_text",3,3],
+          ["label_y",4,0],["y_text",4,3],
+          ["label_z",5,0],["z_text",5,3]
+        ]);
+        addSerialItemsTo(slowChildren, ["label_light","light_value_text","space","label_temp","wendu_text","space","label_humi","shidu_text","space","label_x","x_text","space","label_y","y_text","space","label_z","z_text","newline"]);
+        pushTemplateLoops(fastChildren, slowChildren);
+      } else if (name === "location") {
+        const fastChildren = [
+          defaultBlock("paramapi", { paramApiKey: "uart_wait", paramOutputVar: "uart_read_text", paramA: "0" })
+        ];
+        const slowChildren = [];
+        ["uart","lcd","lte","ble","gnss","lbs"].forEach(module => blocks.push(defaultBlock("enable", { module })));
+        addReadFormatsTo(slowChildren, ["location_data","location_source","lat_value","lon_value","lte","ble"]);
+        addLcdItemsTo(slowChildren, [
+          ["label_loc",0,0],["location_source_text",0,5],
+          ["label_lat",1,0],["lat_value_text",1,5],
+          ["label_lon",2,0],["lon_value_text",2,5],
+          ["label_lte",3,0],["lte_read_text_text",3,5],
+          ["label_ble",4,0],["ble_read_text_text",4,5]
+        ]);
+        addSerialItemsTo(slowChildren, ["label_loc","location_source_text","label_lat","lat_value_text","label_lon","lon_value_text","label_lte","lte_read_text_text","label_ble","ble_read_text_text","newline"]);
+        pushTemplateLoops(fastChildren, slowChildren);
+      }
+      renderWorkspace();
+      generateAndRender();
+    }
+
+    async function copyCode() {
+      try {
+        await navigator.clipboard.writeText(generateMainCode());
+        byId("status").textContent = "已复制 main.py。";
+      } catch (err) {
+        byId("status").textContent = "复制失败，请手动复制右侧代码。";
+      }
+    }
+
+    function downloadCode() {
+      const blob = new Blob([generateMainCode()], { type: "text/x-python;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "main.py";
+      document.body.appendChild(a);
+      a.click();
+      URL.revokeObjectURL(a.href);
+      a.remove();
+      byId("status").textContent = "已下载 main.py。";
+    }
+
+    function builderInputState() {
+      const result = {};
+      ["displayCycles","buttonPollMs","sensorRefreshMs","defaultDigits","uartId","uartBaudrate","uartTimeout"].forEach(id => {
+        result[id] = byId(id).value;
+      });
+      return result;
+    }
+
+    function collectBuilderState() {
+      return {
+        version: 1,
+        inputs: builderInputState(),
+        blocks: JSON.parse(JSON.stringify(blocks)),
+        nextId,
+        zoneLayout: JSON.parse(JSON.stringify(zoneLayout)),
+        view: { scale: workspaceScale, x: workspaceOffsetX, y: workspaceOffsetY }
+      };
+    }
+
+    function restoreSavedState() {
+      const state = BUILDER_SAVED_STATE;
+      if (!state || !Array.isArray(state.blocks)) return false;
+      Object.keys(state.inputs || {}).forEach(id => {
+        if (byId(id)) byId(id).value = String(state.inputs[id]);
+      });
+      blocks = JSON.parse(JSON.stringify(state.blocks));
+      nextId = Math.max(parseInt(state.nextId, 10) || 1, 1);
+      ["startup","main"].forEach(key => {
+        if (state.zoneLayout && state.zoneLayout[key]) Object.assign(zoneLayout[key], state.zoneLayout[key]);
+      });
+      if (state.view) {
+        workspaceScale = Number(state.view.scale) || 1;
+        workspaceOffsetX = Number(state.view.x) || 0;
+        workspaceOffsetY = Number(state.view.y) || 0;
+      }
+      renderWorkspace();
+      generateAndRender();
+      byId("status").textContent = "已恢复此 HTML 中保存的积木配置。";
+      return true;
+    }
+
+    function downloadConfiguredHtml() {
+      const stateJson = JSON.stringify(collectBuilderState()).replace(/<\//g, "<\\/");
+      let source = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+      source = source.replace(
+        /\/\*__BUILDER_SAVED_STATE__\*\/[\s\S]*?\/\*__END_BUILDER_SAVED_STATE__\*\//,
+        "/*__BUILDER_SAVED_STATE__*/ " + stateJson + " /*__END_BUILDER_SAVED_STATE__*/"
+      );
+      const blob = new Blob([source], { type: "text/html;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "easy_api_main_builder_configured.html";
+      document.body.appendChild(a);
+      a.click();
+      URL.revokeObjectURL(a.href);
+      a.remove();
+      byId("status").textContent = "已下载包含当前积木和参数的 HTML。";
+    }
+
+    function dragPayloadFromElement(el) {
+      if (!el || !el.dataset) return null;
+      const action = el.dataset.action;
+      if (action === "add") return { mode: "add", type: el.dataset.type };
+      if (action === "add-enable") return { mode: "add", type: "enable", extra: { module: el.dataset.module } };
+      if (action === "add-api") return { mode: "add", type: "api", extra: { apiName: el.dataset.api } };
+      if (el.classList && el.classList.contains("block")) return { mode: "move", id: el.dataset.id };
+      return null;
+    }
+
+    function moveBlockBefore(sourceId, beforeId, parentId) {
+      if (!sourceId || sourceId === beforeId || sourceId === parentId || isDescendant(sourceId, parentId)) return;
+      const source = findBlockInfo(sourceId);
+      const targetList = childrenFor(parentId || "root");
+      if (!source || !targetList) return;
+      const item = source.list.splice(source.index, 1)[0];
+      if (!beforeId) targetList.push(item);
+      else {
+        const to = targetList.findIndex(block => block.id === beforeId);
+        if (to >= 0) targetList.splice(to, 0, item);
+        else targetList.push(item);
+      }
+      renderWorkspace();
+      generateAndRender();
+    }
+
+    function clearDropMarkers() {
+      document.querySelectorAll(".block.drop-before").forEach(el => el.classList.remove("drop-before"));
+      document.querySelectorAll("[data-dropzone].drag-over").forEach(el => el.classList.remove("drag-over"));
+      byId("workspace").classList.remove("drag-over");
+    }
+
+
+    function directDropTarget(target, dropzone) {
+      if (!target || !target.closest || !dropzone) return null;
+      const block = target.closest(".block");
+      if (!block) return null;
+      return block.parentElement === dropzone ? block : null;
+    }
+
+    function parseDragPayload(event) {
+      try {
+        const raw = event.dataTransfer && event.dataTransfer.getData("application/json");
+        return raw ? JSON.parse(raw) : null;
+      } catch (err) {
+        return null;
+      }
+    }
+
+    document.addEventListener("click", event => {
+      const start = event.target && event.target.closest ? event.target : event.target.parentElement;
+      const el = start && start.closest("[data-action]");
+      if (!el) return;
+      const action = el.dataset.action;
+      const wrap = el.closest(".block");
+      const info = wrap ? findBlockInfo(wrap.dataset.id) : null;
+      if (action.startsWith("view-")) adjustWorkspaceView(action);
+      else if (action === "add") addBlock(el.dataset.type);
+      else if (action === "standard-structure") addStandardStructure();
+      else if (action === "add-enable") addBlock("enable", { module: el.dataset.module });
+      else if (action === "add-api") addBlock("api", { apiName: el.dataset.api });
+      else if (action === "template") loadTemplate(el.dataset.template);
+      else if (action === "clear") { blocks = []; renderWorkspace(); generateAndRender(); }
+      else if (action === "refresh") generateAndRender();
+      else if (action === "copy") copyCode();
+      else if (action === "download") downloadCode();
+      else if (action === "download-html") downloadConfiguredHtml();
+      else if (action === "remove" && info) { info.list.splice(info.index, 1); renderWorkspace(); generateAndRender(); }
+      else if (action === "move" && info) {
+        const next = info.index + parseInt(el.dataset.dir, 10);
+        if (next >= 0 && next < info.list.length) {
+          const item = info.list.splice(info.index, 1)[0];
+          info.list.splice(next, 0, item);
+          renderWorkspace();
+          generateAndRender();
+        }
+      }
+    });
+
+    document.addEventListener("input", event => {
+      if (event.target.id === "apiSearch") renderApiPalette();
+      if (["displayCycles","buttonPollMs","sensorRefreshMs","defaultDigits","uartId","uartBaudrate","uartTimeout"].includes(event.target.id)) generateAndRender();
+      updateBlockFromField(event.target);
+    });
+    document.addEventListener("change", event => {
+      if (event.target.dataset && event.target.dataset.action === "read-preset") {
+        applyReadPreset(event.target);
+        return;
+      }
+      if (event.target.dataset && event.target.dataset.action === "condition-preset") {
+        applyConditionPreset(event.target);
+        return;
+      }
+      if (event.target.dataset && event.target.dataset.action === "param-api-preset") {
+        const wrap = event.target.closest(".block");
+        const info = wrap ? findBlockInfo(wrap.dataset.id) : null;
+        if (info) { syncParamApiPreset(info.block, event.target.value, false); renderWorkspace(); generateAndRender(); }
+        return;
+      }
+      if (event.target.dataset && event.target.dataset.action === "action-preset") {
+        applyActionPreset(event.target);
+        return;
+      }
+      if (event.target.dataset && event.target.dataset.action === "api-call-preset") {
+        applyApiPreset(event.target);
+        return;
+      }
+      updateBlockFromField(event.target);
+    });
+    document.addEventListener("mousedown", event => {
+      const start = event.target && event.target.closest ? event.target : event.target.parentElement;
+      const viewport = byId("workspaceViewport");
+      const insideWorkspace = !!(start && start.closest && start.closest("#workspaceViewport"));
+      setWorkspaceActive(insideWorkspace);
+      if (!insideWorkspace) return;
+      if (event.button === 1) {
+        event.preventDefault();
+        workspacePan = {
+          startX: event.clientX,
+          startY: event.clientY,
+          originX: workspaceOffsetX,
+          originY: workspaceOffsetY
+        };
+        if (viewport && viewport.classList) viewport.classList.add("is-panning");
+        return;
+      }
+      const header = start && start.closest ? start.closest("[data-zone-drag]") : null;
+      if (event.button === 0 && header) {
+        const key = header.dataset.zoneDrag;
+        const layout = zoneLayout[key];
+        if (!layout) return;
+        event.preventDefault();
+        const zoneEl = header.closest(".workspace-zone");
+        zoneDrag = {
+          key,
+          zoneEl,
+          startX: event.clientX,
+          startY: event.clientY,
+          originX: layout.x,
+          originY: layout.y
+        };
+        if (zoneEl && zoneEl.classList) zoneEl.classList.add("is-dragging");
+      }
+    });
+    document.addEventListener("mousemove", event => {
+      if (workspacePan) {
+        workspaceOffsetX = workspacePan.originX + (event.clientX - workspacePan.startX);
+        workspaceOffsetY = workspacePan.originY + (event.clientY - workspacePan.startY);
+        applyWorkspaceView();
+      }
+      if (zoneDrag) {
+        const layout = zoneLayout[zoneDrag.key];
+        if (!layout) return;
+        layout.x = Math.round(zoneDrag.originX + (event.clientX - zoneDrag.startX) / workspaceScale);
+        layout.y = Math.round(zoneDrag.originY + (event.clientY - zoneDrag.startY) / workspaceScale);
+        if (zoneDrag.zoneEl && zoneDrag.zoneEl.style) zoneDrag.zoneEl.style.cssText = zoneStyle(zoneDrag.key);
+      }
+    });
+    document.addEventListener("mouseup", () => {
+      const viewport = byId("workspaceViewport");
+      if (workspacePan && viewport && viewport.classList) viewport.classList.remove("is-panning");
+      workspacePan = null;
+      if (zoneDrag && zoneDrag.zoneEl && zoneDrag.zoneEl.classList) zoneDrag.zoneEl.classList.remove("is-dragging");
+      zoneDrag = null;
+    });
+    document.addEventListener("auxclick", event => {
+      const start = event.target && event.target.closest ? event.target : event.target.parentElement;
+      if (event.button === 1 && start && start.closest && start.closest("#workspaceViewport")) event.preventDefault();
+    });
+    document.addEventListener("wheel", event => {
+      const start = event.target && event.target.closest ? event.target : event.target.parentElement;
+      if (!(start && start.closest && start.closest("#workspaceViewport"))) return;
+      if (!workspaceActive) return;
+      event.preventDefault();
+      event.stopPropagation();
+      zoomWorkspaceByWheel(event.deltaY);
+    }, { passive: false });
+    document.addEventListener("dragstart", event => {
+      const start = event.target && event.target.closest ? event.target.closest("[draggable='true']") : null;
+      const payload = dragPayloadFromElement(start);
+      if (!payload || !event.dataTransfer) return;
+      event.dataTransfer.effectAllowed = "copyMove";
+      event.dataTransfer.setData("application/json", JSON.stringify(payload));
+      event.dataTransfer.setData("text/plain", payload.mode);
+      if (payload.mode === "move") start.classList.add("dragging");
+    });
+    document.addEventListener("dragend", event => {
+      const start = event.target && event.target.closest ? event.target.closest(".block") : null;
+      if (start) start.classList.remove("dragging");
+      clearDropMarkers();
+    });
+    document.addEventListener("dragover", event => {
+      const dropzone = event.target && event.target.closest ? event.target.closest("[data-dropzone]") : null;
+      if (!dropzone) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      clearDropMarkers();
+      dropzone.classList.add("drag-over");
+      const targetBlock = directDropTarget(event.target, dropzone);
+      const parentId = dropzone.dataset.parentId || "root";
+      if (targetBlock && targetBlock.dataset.id !== parentId) targetBlock.classList.add("drop-before");
+    });
+    document.addEventListener("dragleave", event => {
+      const dropzone = event.target && event.target.closest ? event.target.closest("[data-dropzone]") : null;
+      const next = event.relatedTarget && event.relatedTarget.closest ? event.relatedTarget.closest("[data-dropzone]") : null;
+      if (dropzone && !next) clearDropMarkers();
+    });
+    document.addEventListener("drop", event => {
+      const dropzone = event.target && event.target.closest ? event.target.closest("[data-dropzone]") : null;
+      if (!dropzone) return;
+      event.preventDefault();
+      const payload = parseDragPayload(event);
+      const targetBlock = directDropTarget(event.target, dropzone);
+      const parentId = dropzone.dataset.parentId || "root";
+      const beforeId = targetBlock && targetBlock.dataset.id !== parentId ? targetBlock.dataset.id : null;
+      clearDropMarkers();
+      if (!payload) return;
+      if (payload.mode === "add") insertBlock(payload.type, payload.extra, beforeId, parentId);
+      else if (payload.mode === "move") moveBlockBefore(payload.id, beforeId, parentId);
+    });
+
+    renderModulePalette();
+    renderApiPalette();
+    if (!restoreSavedState()) loadTemplate("full");
+  </script>
+</body>
+</html>

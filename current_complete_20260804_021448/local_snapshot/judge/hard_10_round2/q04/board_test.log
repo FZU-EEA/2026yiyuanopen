@@ -1,0 +1,203 @@
+UPLOAD_PASS bytes=3555 sha256=696056d9b97ed1e36c9d555b3d1b1029108d25cec19432095bcc40fe40a9a882 source=D:\code\quactel\综测代码\uniknect-micropython\competition-offline-kit\judge\hard_10_round2\q04\main.py
+
+MPY: sync filesystems
+MPY: soft reboot
+uart_obj->uart_id = 2, irqn = 5
+BLE initialized
+[0;37m2026-08-04 01:15:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTCFG="dataformat",2.[0m
+[0;37m2026-08-04 01:15:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTPWR=0.[0m
+[0;37m2026-08-04 01:15:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTLERCVM=0.[0m
+[0;37m2026-08-04 01:15:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:10 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTPWR=1.[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTLERCVM=0.[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTNAME=0,"Uniknect_BLE_DEMO".[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATADV=1,128,160,0,1,7,0.[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTADVDATA=26,"0201061209556E696B6E6563745F424C455F44454D4F03031218".[0m
+[0;37m2026-08-04 01:15:11 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTLEADDR?.[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QBTLEADDR: "cae09cb6049c"..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSS=0,1,65520,1.[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSC=0,0,58,1,65521.[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"7265616479".[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCD=0,0,3,1,10498,2,"0000".[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSSC=1,1.[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTADV=1.[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QAUDMOD=2.[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+Audio initialized
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: ATI.[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: Quectel..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: EC200U..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: Revision: EC200UCNAAR03A15M08..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;34m2026-08-04 01:15:12 [INFO ]  [ql_module_compat.c]	[ql_set_module_model():72][4256]	model = EC200U[0m
+Network initialized
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+CPIN?.[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CPIN: READY..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;34m2026-08-04 01:15:12 [INFO ]  [ql_net.c  ]	[ql_net_query_sim_state():100][4256]	SIM card detected successfully[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+CREG?.[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CREG: 0,1..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+CEREG?.[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CEREG: 0,1..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;34m2026-08-04 01:15:12 [INFO ]  [ql_net.c  ]	[ql_net_query_register_status():214][4256]	Network registration successful[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QIACT?.[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QIACT: 1,1,3,"10.128.7.224","2409:8D34:2C:1121:18C8:5A70:7281:3766"..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;34m2026-08-04 01:15:12 [INFO ]  [ql_net.c  ]	[ql_net_query_actice_state():245][4256]	device IP address: 10.128.7.224[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QNTP=1,"ntp.aliyun.com".[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:12 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+CPIN?.[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CPIN: READY..[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;34m2026-08-04 01:15:13 [INFO ]  [ql_net.c  ]	[ql_net_query_sim_state():100][4256]	SIM card detected successfully[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QENG="servingcell".[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QENG: "servingcell","NOCONN","LTE","FDD",460,00,22B9642,20,3590,8,3,3,59C4,-89,-9,-67,78,34..[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q04_gateway.txt",2.[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CME ERROR: 410..[0m
+[0;33m2026-08-04 01:15:13 [WARN ]  [at_client.c]	[at_obj_exec_cmd():414][4256]	execute command (AT+QFOPEN="SD:q04_gateway.txt",2) failed![0m
+[0;31m2026-08-04 01:15:13 [ERR  ]  [ql_file.c ]	[ql_fopen():156][4256]	open SD:q04_gateway.txt failed.[0m
+UART:0 BLE:0
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"554152543A3020424C453A30".[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:13 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:14 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+CPIN?.[0m
+[0;37m2026-08-04 01:15:14 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:14 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CPIN: READY..[0m
+[0;37m2026-08-04 01:15:14 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:14 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;34m2026-08-04 01:15:14 [INFO ]  [ql_net.c  ]	[ql_net_query_sim_state():100][4256]	SIM card detected successfully[0m
+[0;37m2026-08-04 01:15:14 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QENG="servingcell".[0m
+[0;37m2026-08-04 01:15:14 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:14 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QENG: "servingcell","NOCONN","LTE","FDD",460,00,22B9642,20,3590,8,3,3,59C4,-89,-9,-62,79,34..[0m
+[0;37m2026-08-04 01:15:14 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:14 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:15 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q04_gateway.txt",2.[0m
+[0;37m2026-08-04 01:15:15 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:15 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CME ERROR: 410..[0m
+[0;33m2026-08-04 01:15:15 [WARN ]  [at_client.c]	[at_obj_exec_cmd():414][4256]	execute command (AT+QFOPEN="SD:q04_gateway.txt",2) failed![0m
+[0;31m2026-08-04 01:15:15 [ERR  ]  [ql_file.c ]	[ql_fopen():156][4256]	open SD:q04_gateway.txt failed.[0m
+UART:0 BLE:0
+[0;37m2026-08-04 01:15:15 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"554152543A3020424C453A30".[0m
+[0;37m2026-08-04 01:15:15 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:15 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:15 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+CPIN?.[0m
+[0;37m2026-08-04 01:15:15 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CPIN: READY..[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;34m2026-08-04 01:15:16 [INFO ]  [ql_net.c  ]	[ql_net_query_sim_state():100][4256]	SIM card detected successfully[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QENG="servingcell".[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QENG: "servingcell","NOCONN","LTE","FDD",460,00,22B9642,20,3590,8,3,3,59C4,-89,-9,-64,78,34..[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q04_gateway.txt",2.[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CME ERROR: 410..[0m
+[0;33m2026-08-04 01:15:16 [WARN ]  [at_client.c]	[at_obj_exec_cmd():414][4256]	execute command (AT+QFOPEN="SD:q04_gateway.txt",2) failed![0m
+[0;31m2026-08-04 01:15:16 [ERR  ]  [ql_file.c ]	[ql_fopen():156][4256]	open SD:q04_gateway.txt failed.[0m
+UART:0 BLE:0
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"554152543A3020424C453A30".[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:16 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+CPIN?.[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CPIN: READY..[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;34m2026-08-04 01:15:17 [INFO ]  [ql_net.c  ]	[ql_net_query_sim_state():100][4256]	SIM card detected successfully[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QENG="servingcell".[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QENG: "servingcell","NOCONN","LTE","FDD",460,00,22B9642,20,3590,8,3,3,59C4,-89,-9,-64,80,34..[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q04_gateway.txt",2.[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CME ERROR: 410..[0m
+[0;33m2026-08-04 01:15:17 [WARN ]  [at_client.c]	[at_obj_exec_cmd():414][4256]	execute command (AT+QFOPEN="SD:q04_gateway.txt",2) failed![0m
+[0;31m2026-08-04 01:15:17 [ERR  ]  [ql_file.c ]	[ql_fopen():156][4256]	open SD:q04_gateway.txt failed.[0m
+UART:0 BLE:0
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"554152543A3020424C453A30".[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:17 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:18 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+CPIN?.[0m
+[0;37m2026-08-04 01:15:18 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:18 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CPIN: READY..[0m
+[0;37m2026-08-04 01:15:18 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:18 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;34m2026-08-04 01:15:18 [INFO ]  [ql_net.c  ]	[ql_net_query_sim_state():100][4256]	SIM card detected successfully[0m
+[0;37m2026-08-04 01:15:18 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QENG="servingcell".[0m
+[0;37m2026-08-04 01:15:18 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:18 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QENG: "servingcell","NOCONN","LTE","FDD",460,00,22B9642,20,3590,8,3,3,59C4,-89,-9,-64,78,34..[0m
+[0;37m2026-08-04 01:15:18 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:18 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:15:19 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q04_gateway.txt",2.[0m
+[0;37m2026-08-04 01:15:19 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:19 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +CME ERROR: 410..[0m
+[0;37m2026-08-04 01:15:19 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:19 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QNTP: 0,"2026/08/03,17:15:27+32"..[0m
+[0;33m2026-08-04 01:15:27 [WARN ]  [at_client.c]	[at_obj_exec_cmd():414][4256]	execute command (AT+QFOPEN="SD:q04_gateway.txt",2) failed![0m
+[0;31m2026-08-04 01:15:27 [ERR  ]  [ql_file.c ]	[ql_fopen():156][4256]	open SD:q04_gateway.txt failed.[0m
+UART:0 BLE:0
+[0;37m2026-08-04 01:15:27 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"554152543A3020424C453A30".[0m
+[0;37m2026-08-04 01:15:27 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:15:27 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+Traceback (most recent call last):
+  File "main.py", line 104, in <module>
+  File "main.py", line 100, in main
+  File "easy_api.py", line 235, in delay
+  File "lib/kit/compat.py", line 33, in sleep_ms
+KeyboardInterrupt: 
+MicroPython v1.27.0-preview on 2026-07-21; NUCLEO-F413ZH with STM32F413
+Type "help()" for more information.
+>>> 
