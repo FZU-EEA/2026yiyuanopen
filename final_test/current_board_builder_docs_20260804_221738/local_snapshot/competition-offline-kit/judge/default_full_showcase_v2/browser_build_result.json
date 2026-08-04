@@ -1,0 +1,39 @@
+{
+  "result": "DEFAULT_FULL_SHOWCASE_BROWSER_BUILD_PASS",
+  "blockCount": 97,
+  "errors": [],
+  "warnings": [],
+  "status": "已根据 97 个功能块生成 main.py，未发现已知问题。",
+  "modules": [
+    "anjian",
+    "guangmin",
+    "i2c",
+    "wenhumi",
+    "jiasudu",
+    "gpio",
+    "pwm",
+    "lcd",
+    "uart",
+    "cunchu",
+    "yinpin",
+    "ble"
+  ],
+  "code": "# -*- coding: utf-8 -*-\nimport easy_api as api\n\n# 参数设置\nDISPLAY_CYCLES = None\nBUTTON_POLL_MS = 20\nSENSOR_REFRESH_MS = 1000\nUART_ID = 2                 # fixed UART2 / USART_B, PC COM43\nUART_BAUDRATE = 115200\nUART_TIMEOUT_MS = 1000\n\n# 启用或关闭模块\napi.init()                 # initialize easy_api\napi.anjian(1)\napi.guangmin(1)\napi.i2c(1)\napi.wenhumi(1)\napi.jiasudu(1)\napi.gpio(1)\napi.pwm(1)\napi.lcd(1)\napi.uart(1)\napi.cunchu(1)\napi.yinpin(1)\napi.ble(1, \"server\", \"Uniknect_BLE_DEMO\")\napi.startpwm(\"D3\", 1000, 50)\napi.setuart(UART_ID, UART_BAUDRATE, UART_TIMEOUT_MS)\n\n\ndef main():\n    loop = 0\n    sensor_timer = 0\n    key_adc_at_press = {}\n    pwm_duty = 50\n    recording = False\n    play_message = \"Playing...\"\n\n    while DISPLAY_CYCLES is None or loop < DISPLAY_CYCLES:\n        key_event = api.readanjian()\n        key_status = api.keytext(key_event)\n        recording = api.updateaudio()\n        uart_received_text = api.readuarttext()\n        ble_received_text = api.readbledata()\n        row6_message_active = api.lcdrowtempactive(5)\n        api.updatelcdtemp()\n        if key_status is not None:\n            api.clearlcdline(4)\n            api.showlcdcolor(key_status, 4, 0, \"yellow\")\n        if uart_received_text is not None:\n            api.showlcdrowtemp(uart_received_text, 5000, 3, 0, \"cyan\")\n        if ble_received_text is not None:\n            api.showlcdrowtemp(ble_received_text, 5000, 3, 0, \"magenta\")\n        if key_event and key_event[0] == \"user\" and key_event[1] == \"press\":\n            api.clearlcdline(5)\n            api.showlcdcolor(\"Recording...\", 5, 0, \"red\")\n            api.recordtimed(\"SD:competition_test.wav\", 5000)\n            recording = True\n        if key_event and key_event[0] == \"center\" and key_event[1] == \"press\":\n            api.showlcdrowtemp(play_message, 5000, 5, 0, \"green\")\n            api.playfile(\"SD:competition_test.wav\", False)\n        if key_event and key_event[0] == \"left\" and key_event[1] == \"press\":\n            if pwm_duty > 0:\n                pwm_duty += -5\n                api.setpwmduty(pwm_duty)\n        if key_event and key_event[0] == \"left\" and key_event[1] == \"repeat\":\n            if pwm_duty > 0:\n                pwm_duty += -5\n                api.setpwmduty(pwm_duty)\n        if key_event and key_event[0] == \"right\" and key_event[1] == \"press\":\n            if pwm_duty < 100:\n                pwm_duty += 5\n                api.setpwmduty(pwm_duty)\n        if key_event and key_event[0] == \"right\" and key_event[1] == \"repeat\":\n            if pwm_duty < 100:\n                pwm_duty += 5\n                api.setpwmduty(pwm_duty)\n        sensor_timer += BUTTON_POLL_MS\n\n        if sensor_timer >= SENSOR_REFRESH_MS:\n            sensor_timer = 0\n            loop += 1\n            light_value = api.readguangmin()\n            light_value_text = api.baoliuxiaoshu(light_value, 0)\n            light_percent = api.readguangmin_percent()\n            light_percent_text = api.baoliuxiaoshu(light_percent, 0)\n            wendu = api.readwendu()\n            wendu_text = api.baoliuxiaoshu(wendu, 1)\n            shidu = api.readshidu()\n            shidu_text = api.baoliuxiaoshu(shidu, 1)\n            x = api.readx()\n            x_text = api.baoliuxiaoshu(x, 1)\n            y = api.readyaxis()\n            y_text = api.baoliuxiaoshu(y, 1)\n            z = api.readz()\n            z_text = api.baoliuxiaoshu(z, 1)\n            light_lcd_text = api.pin_jie(\"L:\", light_value_text, \" P:\", light_percent_text, \"%\", \"\")\n            api.clearlcdline(0)\n            api.showlcdcolor(\"T:\", 0, 0, \"red\")\n            api.showlcdcolor(wendu_text, 0, 2, \"red\")\n            api.showlcdcolor(\"H:\", 0, 9, \"blue\")\n            api.showlcdcolor(shidu_text, 0, 11, \"blue\")\n            api.clearlcdline(1)\n            api.showlcdcolor(light_lcd_text, 1, 0, \"white\")\n            api.clearlcdline(2)\n            api.showlcdcolor(\"X:\", 2, 0, \"red\")\n            api.showlcdcolor(x_text, 2, 2, \"red\")\n            api.showlcdcolor(\"Y:\", 2, 7, \"green\")\n            api.showlcdcolor(y_text, 2, 9, \"green\")\n            api.showlcdcolor(\"Z:\", 2, 14, \"blue\")\n            api.showlcdcolor(z_text, 2, 16, \"blue\")\n            if recording == False:\n                if row6_message_active == False:\n                    high_pin_text = api.highpins((\"PA3\", \"PC0\", \"PC3\", \"PA5\", \"PA6\", \"PF13\", \"PF14\", \"PF15\"))\n                    api.clearlcdline(5)\n                    api.showlcdcolor(high_pin_text, 5, 0, \"white\")\n            climate_text = api.pin_jie(\"T:\", wendu_text, \" H:\", shidu_text, \"\", \"\")\n            light_text = api.pin_jie(\"L:\", light_value_text, \" P:\", light_percent_text, \"%\", \"\")\n            axis_text = api.pin_jie(\"X:\", x_text, \" Y:\", y_text, \" Z:\", z_text)\n            ble_x_text = api.pin_jie(\"X:\", x_text, \"\", \"\", \"\", \"\")\n            ble_y_text = api.pin_jie(\"Y:\", y_text, \"\", \"\", \"\", \"\")\n            ble_z_text = api.pin_jie(\"Z:\", z_text, \"\", \"\", \"\", \"\")\n            sensor_text = api.pin_jie(climate_text, \" \", light_text, \" \", axis_text, \"\\r\\n\")\n            api.senduart(sensor_text)\n            api.sendble(climate_text)\n            api.sendble(light_text)\n            api.sendble(ble_x_text)\n            api.sendble(ble_y_text)\n            api.sendble(ble_z_text)\n\n        api.delay(BUTTON_POLL_MS)\n\n\nif __name__ == \"__main__\":\n    main()\n",
+  "checks": {
+    "uart2": true,
+    "temperatureRed": true,
+    "humidityBlue": true,
+    "xyzColors": true,
+    "rxRows": true,
+    "keyStatus": true,
+    "recordFiveSeconds": true,
+    "playRecording": true,
+    "playStatus": true,
+    "gpioSummary": true,
+    "pwm": true,
+    "uartSend": true,
+    "bleShortSends": true,
+    "noLongBleSend": true
+  },
+  "mainBytes": 5303
+}

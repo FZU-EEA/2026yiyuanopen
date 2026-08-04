@@ -1,0 +1,27 @@
+﻿{
+  "id": "q07",
+  "title": "GPIO 输出控制",
+  "prompt": "上键使 D3 输出高电平，下键使 D3 输出低电平。",
+  "inputs": { "displayCycles": "None", "buttonPollMs": "20", "sensorRefreshMs": "1000", "defaultDigits": "2", "uartId": "2", "uartBaudrate": "115200", "uartTimeout": "1000" },
+  "manual_steps": [
+    "启用 GPIO、按键、UART 模块。",
+    "拖入快速轮询框。",
+    "if 条件选择 api.iskey(\"up\")，内部用参数接口 setgpio(D3,1)，并串口提示 D3 HIGH。",
+    "if 条件选择 api.iskey(\"down\")，内部用参数接口 setgpio(D3,0)，并串口提示 D3 LOW。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "gpio", "enabled": "1" },
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "fastloop", "children": [
+      { "type": "if", "condition": "api.iskey(\"up\")", "children": [
+        { "type": "paramapi", "paramApiKey": "gpio_write", "paramA": "D3", "paramB": "1" },
+        { "type": "serial", "serialIsVar": false, "serialText": "D3 HIGH\\r\\n" }
+      ] },
+      { "type": "if", "condition": "api.iskey(\"down\")", "children": [
+        { "type": "paramapi", "paramApiKey": "gpio_write", "paramA": "D3", "paramB": "0" },
+        { "type": "serial", "serialIsVar": false, "serialText": "D3 LOW\\r\\n" }
+      ] }
+    ] }
+  ]
+}

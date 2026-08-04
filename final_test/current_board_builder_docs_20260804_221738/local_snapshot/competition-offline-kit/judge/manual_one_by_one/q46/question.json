@@ -1,0 +1,42 @@
+{
+  "id": "q46",
+  "title": "GPIO 与光敏组合输出",
+  "prompt": "同时读取 D3 和光敏值，串口一行输出。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 GPIO、光敏、UART 模块。",
+    "拖入慢速轮询框。",
+    "拖入 GPIO 读取模块，读取 D3 到 gpio_value。",
+    "拖入光敏读取模块，读取到 light_value。",
+    "拖入保留小数模块，将 light_value 保留 2 位到 light_text。",
+    "拖入拼接模块生成 GPIO:D3=<值> 和 Light:<值> 两段文字。",
+    "拖入 UART2 发送模块，一行输出两段文字。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "gpio", "enabled": "1" },
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "paramapi", "paramApiKey": "gpio_read", "paramA": "D3", "paramOutputVar": "gpio_value" },
+        { "type": "read", "readKey": "light", "varName": "light_value" },
+        { "type": "format", "formatKey": "light", "sourceName": "light_value", "targetName": "light_text", "blockDigits": "2" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "GPIO:D3=", "joinMode2": "var", "joinValue2": "gpio_value", "joinMode3": "text", "joinValue3": "", "joinTarget": "gpio_text" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "Light:", "joinMode2": "var", "joinValue2": "light_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "light_line" },
+        { "type": "serial", "serialIsVar": true, "serialText": "gpio_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "light_line" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

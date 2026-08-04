@@ -1,0 +1,234 @@
+[
+  {
+    "action": "add",
+    "type": "enable",
+    "id": "b107"
+  },
+  {
+    "action": "field",
+    "id": "b107",
+    "name": "module",
+    "value": "uart"
+  },
+  {
+    "action": "add",
+    "type": "read",
+    "id": "b108"
+  },
+  {
+    "action": "preset",
+    "id": "b108",
+    "value": "uart_text"
+  },
+  {
+    "action": "field",
+    "id": "b108",
+    "name": "varName",
+    "value": "received_text"
+  },
+  {
+    "action": "drag",
+    "id": "b108",
+    "parentId": "b106"
+  },
+  {
+    "action": "add",
+    "type": "numberop",
+    "id": "b109"
+  },
+  {
+    "action": "field",
+    "id": "b109",
+    "name": "numberTarget",
+    "value": "product"
+  },
+  {
+    "action": "field",
+    "id": "b109",
+    "name": "numberLeftMode",
+    "value": "number"
+  },
+  {
+    "action": "field",
+    "id": "b109",
+    "name": "numberLeft",
+    "value": "7"
+  },
+  {
+    "action": "field",
+    "id": "b109",
+    "name": "numberOperator",
+    "value": "*"
+  },
+  {
+    "action": "field",
+    "id": "b109",
+    "name": "numberRight",
+    "value": "6"
+  },
+  {
+    "action": "drag",
+    "id": "b109",
+    "parentId": "b105"
+  },
+  {
+    "action": "add",
+    "type": "mathop",
+    "id": "b110"
+  },
+  {
+    "action": "field",
+    "id": "b110",
+    "name": "mathTarget",
+    "value": "root_value"
+  },
+  {
+    "action": "field",
+    "id": "b110",
+    "name": "mathOperator",
+    "value": "sqrt"
+  },
+  {
+    "action": "field",
+    "id": "b110",
+    "name": "mathValueMode",
+    "value": "number"
+  },
+  {
+    "action": "field",
+    "id": "b110",
+    "name": "mathValue",
+    "value": "81"
+  },
+  {
+    "action": "drag",
+    "id": "b110",
+    "parentId": "b105"
+  },
+  {
+    "action": "add",
+    "type": "logicop",
+    "id": "b111"
+  },
+  {
+    "action": "field",
+    "id": "b111",
+    "name": "logicTarget",
+    "value": "large_value"
+  },
+  {
+    "action": "field",
+    "id": "b111",
+    "name": "logicOperator",
+    "value": ">"
+  },
+  {
+    "action": "field",
+    "id": "b111",
+    "name": "logicLeftMode",
+    "value": "var"
+  },
+  {
+    "action": "field",
+    "id": "b111",
+    "name": "logicLeft",
+    "value": "product"
+  },
+  {
+    "action": "field",
+    "id": "b111",
+    "name": "logicRightMode",
+    "value": "number"
+  },
+  {
+    "action": "field",
+    "id": "b111",
+    "name": "logicRight",
+    "value": "10"
+  },
+  {
+    "action": "drag",
+    "id": "b111",
+    "parentId": "b105"
+  },
+  {
+    "action": "add",
+    "type": "textop",
+    "id": "b112"
+  },
+  {
+    "action": "field",
+    "id": "b112",
+    "name": "textTarget",
+    "value": "contains_ok"
+  },
+  {
+    "action": "field",
+    "id": "b112",
+    "name": "textOperator",
+    "value": "contains"
+  },
+  {
+    "action": "field",
+    "id": "b112",
+    "name": "textLeftMode",
+    "value": "text"
+  },
+  {
+    "action": "field",
+    "id": "b112",
+    "name": "textLeft",
+    "value": "UniKnect"
+  },
+  {
+    "action": "field",
+    "id": "b112",
+    "name": "textRightMode",
+    "value": "text"
+  },
+  {
+    "action": "field",
+    "id": "b112",
+    "name": "textRight",
+    "value": "knect"
+  },
+  {
+    "action": "drag",
+    "id": "b112",
+    "parentId": "b105"
+  },
+  {
+    "action": "add",
+    "type": "if",
+    "id": "b113"
+  },
+  {
+    "action": "field",
+    "id": "b113",
+    "name": "conditionMode",
+    "value": "compare"
+  },
+  {
+    "action": "field",
+    "id": "b113",
+    "name": "conditionVar",
+    "value": "received_text"
+  },
+  {
+    "action": "field",
+    "id": "b113",
+    "name": "conditionValueMode",
+    "value": "none"
+  },
+  {
+    "action": "field",
+    "id": "b113",
+    "name": "conditionOperator",
+    "value": "!="
+  },
+  {
+    "action": "drag",
+    "id": "b113",
+    "parentId": "b106"
+  }
+]

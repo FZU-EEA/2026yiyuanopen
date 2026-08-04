@@ -1,0 +1,45 @@
+{
+  "id": "tmp_ble_client",
+  "title": "BLE client builder smoke",
+  "blocks": [
+    {
+      "type": "enable",
+      "module": "ble",
+      "enabled": "1",
+      "bleMode": "client",
+      "bleTarget": "Uniknect_BLE_DEMO"
+    },
+    {
+      "type": "enable",
+      "module": "uart",
+      "enabled": "1"
+    },
+    {
+      "type": "slowloop",
+      "children": [
+        {
+          "type": "paramapi",
+          "paramApiKey": "ble_scan",
+          "paramOutputVar": "ble_scan_list",
+          "paramA": "1000",
+          "paramB": "Uniknect_BLE_DEMO"
+        },
+        {
+          "type": "read",
+          "readKey": "ble",
+          "varName": "ble_read_text"
+        },
+        {
+          "type": "serial",
+          "serialIsVar": "true",
+          "serialText": "ble_read_text"
+        },
+        {
+          "type": "serial",
+          "serialIsVar": "false",
+          "serialText": "\\r\\n"
+        }
+      ]
+    }
+  ]
+}

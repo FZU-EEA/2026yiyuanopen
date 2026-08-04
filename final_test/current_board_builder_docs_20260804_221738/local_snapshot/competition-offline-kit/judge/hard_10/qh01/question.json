@@ -1,0 +1,63 @@
+{
+  "id": "qh01",
+  "title": "双阈值按键 ADC 滞回报警",
+  "prompt": "只用常用功能块完成一个快慢分区程序：启动区启用按键、GPIO、PWM、LCD、UART；快速轮询区读取五向键 ADC，高于 2600 时拉高 D3 并启动高占空比 PWM，低于 1800 时关闭 D3 和 PWM；慢速刷新区同页显示 ADC 值并通过 UART2 输出。要求 displayCycles=1，UART_ID=2。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启动区依次启用按键、GPIO、PWM、LCD、UART。",
+    "拖入快速轮询框，读取五向键 ADC 到 key_adc。",
+    "在快速轮询框内放两个如果判断：key_adc > 2600 和 key_adc < 1800。",
+    "高阈值分支内输出 D3=1、启动 D3 PWM 2000Hz/80%，并串口输出 HI。",
+    "低阈值分支内输出 D3=0、停止 PWM，并串口输出 LO。",
+    "拖入慢速刷新框，格式化 key_adc，同页 LCD 显示 ADC 和串口输出 ADC 文本。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "gpio", "enabled": "1" },
+    { "type": "enable", "module": "pwm", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        { "type": "read", "readKey": "button_adc", "varName": "key_adc" },
+        {
+          "type": "if",
+          "condition": "key_adc > 2600",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "gpio_write", "paramA": "D3", "paramB": "1" },
+            { "type": "paramapi", "paramApiKey": "pwm_start", "paramA": "D3", "paramB": "2000", "paramC": "80" },
+            { "type": "serial", "serialIsVar": false, "serialText": "QH01:HI\\r\\n" }
+          ]
+        },
+        {
+          "type": "if",
+          "condition": "key_adc < 1800",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "gpio_write", "paramA": "D3", "paramB": "0" },
+            { "type": "paramapi", "paramApiKey": "pwm_stop" },
+            { "type": "serial", "serialIsVar": false, "serialText": "QH01:LO\\r\\n" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "format", "formatKey": "button_adc", "sourceName": "key_adc", "targetName": "key_adc_text", "blockDigits": "2" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "ADC:", "joinMode2": "var", "joinValue2": "key_adc_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "show_text" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "show_text", "row": "0", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "show_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

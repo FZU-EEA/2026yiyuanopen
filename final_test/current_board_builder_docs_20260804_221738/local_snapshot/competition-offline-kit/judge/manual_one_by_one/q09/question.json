@@ -1,0 +1,29 @@
+﻿{
+  "id": "q09",
+  "title": "蜂鸣器报警阈值",
+  "prompt": "光敏值大于 30000 时蜂鸣器响一下，并输出报警。",
+  "inputs": { "displayCycles": "None", "buttonPollMs": "20", "sensorRefreshMs": "1000", "defaultDigits": "2", "uartId": "2", "uartBaudrate": "115200", "uartTimeout": "1000" },
+  "manual_steps": [
+    "启用光敏、蜂鸣器、UART 模块。",
+    "拖入慢速刷新框。",
+    "读取光敏值到 light_value。",
+    "if 条件填写 light_value > 30000。",
+    "if 内部执行动作选择蜂鸣器响一下，并串口输出 LIGHT ALERT。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "fengmingqi", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "slowloop", "children": [
+      { "type": "read", "readKey": "light", "varName": "light_value" },
+      { "type": "if", "condition": "light_value > 30000", "children": [
+        { "type": "button", "actionKey": "beep" },
+        { "type": "serial", "serialIsVar": false, "serialText": "LIGHT ALERT\\r\\n" }
+      ] },
+      { "type": "format", "formatKey": "light", "sourceName": "light_value", "targetName": "light_text", "blockDigits": "2" },
+      { "type": "serial", "serialIsVar": false, "serialText": "LIGHT:" },
+      { "type": "serial", "serialIsVar": true, "serialText": "light_text" },
+      { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+    ] }
+  ]
+}

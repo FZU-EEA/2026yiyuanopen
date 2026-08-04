@@ -1,0 +1,56 @@
+{
+  "id": "q14",
+  "title": "LCD 同页传感器总览",
+  "prompt": "LCD 同页显示光敏、温度、湿度、X/Y/Z 标题和数据。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用光敏、I2C、温湿度、加速度、LCD 模块。",
+    "拖入慢速刷新框。",
+    "读取光敏、温度、湿度、X、Y、Z 到变量。",
+    "分别拖入保留小数模块，把 6 个读数保留 2 位小数。",
+    "用文字拼接模块组成 4 行 LCD 文本：L/T、H、X/Y、Z。",
+    "拖入 4 个 LCD 显示模块，分别显示到第 0、1、2、3 行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "i2c", "enabled": "1" },
+    { "type": "enable", "module": "wenhumi", "enabled": "1" },
+    { "type": "enable", "module": "jiasudu", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "light", "varName": "light_value" },
+        { "type": "read", "readKey": "temperature", "varName": "wendu" },
+        { "type": "read", "readKey": "humidity", "varName": "shidu" },
+        { "type": "read", "readKey": "axis_x", "varName": "x" },
+        { "type": "read", "readKey": "axis_y", "varName": "y" },
+        { "type": "read", "readKey": "axis_z", "varName": "z" },
+        { "type": "format", "formatKey": "light", "sourceName": "light_value", "targetName": "light_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "temperature", "sourceName": "wendu", "targetName": "wendu_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "humidity", "sourceName": "shidu", "targetName": "shidu_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "axis_x", "sourceName": "x", "targetName": "x_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "axis_y", "sourceName": "y", "targetName": "y_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "axis_z", "sourceName": "z", "targetName": "z_text", "blockDigits": "2" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "L:", "joinMode2": "var", "joinValue2": "light_text", "joinMode3": "text", "joinValue3": " T:", "joinTarget": "lcd_row0_a" },
+        { "type": "join", "joinMode1": "var", "joinValue1": "lcd_row0_a", "joinMode2": "var", "joinValue2": "wendu_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_row0" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "H:", "joinMode2": "var", "joinValue2": "shidu_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_row1" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "X:", "joinMode2": "var", "joinValue2": "x_text", "joinMode3": "text", "joinValue3": " Y:", "joinTarget": "lcd_row2_a" },
+        { "type": "join", "joinMode1": "var", "joinValue1": "lcd_row2_a", "joinMode2": "var", "joinValue2": "y_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_row2" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "Z:", "joinMode2": "var", "joinValue2": "z_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_row3" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_row0", "row": "0", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_row1", "row": "1", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_row2", "row": "2", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_row3", "row": "3", "col": "0" }
+      ]
+    }
+  ]
+}

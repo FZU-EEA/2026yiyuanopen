@@ -1,0 +1,39 @@
+﻿{
+  "id": "q02",
+  "title": "五向按键 ADC 原始值",
+  "prompt": "持续读取五向按键 ADC，LCD 同页显示，UART2 单行输出。",
+  "inputs": {
+    "displayCycles": "None",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用按键、LCD、UART 模块。",
+    "拖入慢速刷新框。",
+    "读取五向键 ADC 到变量 key_adc。",
+    "用 api.baoliuxiaoshu(key_adc, 2) 生成 key_adc_text。",
+    "LCD 第 0 行显示 ADC: 和变量 key_adc_text。",
+    "UART2 单行发送 ADC:、key_adc_text、换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "button_adc", "varName": "key_adc" },
+        { "type": "format", "formatKey": "button_adc", "sourceName": "key_adc", "targetName": "key_adc_text", "blockDigits": "2" },
+        { "type": "lcd", "lcdIsVar": false, "lcdText": "ADC:", "row": "0", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "key_adc_text", "row": "0", "col": "4" },
+        { "type": "serial", "serialIsVar": false, "serialText": "ADC:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "key_adc_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

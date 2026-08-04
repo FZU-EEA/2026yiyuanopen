@@ -1,0 +1,59 @@
+# 50 题生成报告
+
+- 生成方式：Node 读取 easy_api_main_builder.html 内的真实 generateMainCode()，用积木规格模拟拖拽、选择和输入框配置后生成 main.py。
+- 题目数量：50
+- 串口规则：题目通信固定 UART2 / USART_B，电脑 COM43；COM17 只用于 REPL 烧录/调试。
+- 输出目录：competition-offline-kit/judge/generated_50
+
+## 文件清单
+
+- Q01 LED 按键切换测试: GPIO/按键/LED; blocks=4; file=generated_50/q01_main.py
+- Q02 五向按键 ADC 原始值: ADC/按键; blocks=4; file=generated_50/q02_main.py
+- Q03 光敏传感器两位小数显示: 光敏/算法/LCD/UART; blocks=4; file=generated_50/q03_main.py
+- Q04 温湿度同页显示: I2C/温湿度/LCD/UART; blocks=5; file=generated_50/q04_main.py
+- Q05 三轴加速度显示: I2C/加速度/LCD/UART; blocks=5; file=generated_50/q05_main.py
+- Q06 GPIO 输入读取: GPIO/UART; blocks=4; file=generated_50/q06_main.py
+- Q07 GPIO 输出控制: GPIO/按键; blocks=4; file=generated_50/q07_main.py
+- Q08 PWM 启停: PWM/按键; blocks=4; file=generated_50/q08_main.py
+- Q09 蜂鸣器报警阈值: 光敏/蜂鸣器/条件; blocks=4; file=generated_50/q09_main.py
+- Q10 I2C 地址扫描: I2C/LCD/UART; blocks=4; file=generated_50/q10_main.py
+- Q11 SPI 发送: SPI/UART; blocks=3; file=generated_50/q11_main.py
+- Q12 UART2 等待命令: UART2; blocks=2; file=generated_50/q12_main.py
+- Q13 UART2 接收转发: UART2/LED; blocks=3; file=generated_50/q13_main.py
+- Q14 LCD 同页传感器总览: LCD/传感器; blocks=6; file=generated_50/q14_main.py
+- Q15 串口单行总览: UART2/传感器; blocks=6; file=generated_50/q15_main.py
+- Q16 存储卡写入: 存储卡/UART; blocks=3; file=generated_50/q16_main.py
+- Q17 存储卡读取: 存储卡/LCD/UART; blocks=4; file=generated_50/q17_main.py
+- Q18 存储卡删除: 存储卡; blocks=3; file=generated_50/q18_main.py
+- Q19 录音控制: 麦克风/存储卡; blocks=5; file=generated_50/q19_main.py
+- Q20 本地音频播放: 扬声器/存储卡; blocks=5; file=generated_50/q20_main.py
+- Q21 TTS 播报: TTS/扬声器; blocks=4; file=generated_50/q21_main.py
+- Q22 扬声器音量设置: 扬声器; blocks=4; file=generated_50/q22_main.py
+- Q23 BLE 状态读取: BLE/UART; blocks=3; file=generated_50/q23_main.py
+- Q24 BLE 发送: BLE; blocks=4; file=generated_50/q24_main.py
+- Q25 LTE 信息读取: LTE/UART; blocks=3; file=generated_50/q25_main.py
+- Q26 GNSS/LBS 定位回退: GNSS/LBS/LCD/UART; blocks=5; file=generated_50/q26_main.py
+- Q27 数字排序升序: 算法/排序; blocks=3; file=generated_50/q27_main.py
+- Q28 数字排序降序: 算法/排序; blocks=2; file=generated_50/q28_main.py
+- Q29 最大值计算: 算法/统计; blocks=3; file=generated_50/q29_main.py
+- Q30 最小值计算: 算法/统计; blocks=3; file=generated_50/q30_main.py
+- Q31 平均值计算: 算法/统计; blocks=3; file=generated_50/q31_main.py
+- Q32 文字拼接显示: 算法/拼接; blocks=4; file=generated_50/q32_main.py
+- Q33 光敏阈值控制 LED: ADC/LED/条件; blocks=4; file=generated_50/q33_main.py
+- Q34 温度阈值蜂鸣器: 温湿度/蜂鸣器; blocks=5; file=generated_50/q34_main.py
+- Q35 湿度阈值提示: 温湿度/LCD; blocks=4; file=generated_50/q35_main.py
+- Q36 按键动作串口: 按键/UART; blocks=3; file=generated_50/q36_main.py
+- Q37 按键条件蜂鸣器: 按键/条件/蜂鸣器; blocks=4; file=generated_50/q37_main.py
+- Q38 快速慢速轮询组合: 定时器/轮询; blocks=6; file=generated_50/q38_main.py
+- Q39 RS232 发送测试: RS232; blocks=3; file=generated_50/q39_main.py
+- Q40 RS485 发送测试: RS485; blocks=3; file=generated_50/q40_main.py
+- Q41 HMI 菜单入口: HMI/LCD/按键; blocks=5; file=generated_50/q41_main.py
+- Q42 预检测试: 系统; blocks=3; file=generated_50/q42_main.py
+- Q43 全部自测入口: 系统; blocks=24; file=generated_50/q43_main.py
+- Q44 LCD 清屏刷新验证: LCD; blocks=4; file=generated_50/q44_main.py
+- Q45 UART2 接收转 LCD: UART2/LCD; blocks=3; file=generated_50/q45_main.py
+- Q46 GPIO 与光敏组合输出: GPIO/ADC; blocks=4; file=generated_50/q46_main.py
+- Q47 平均值算法: 算法/统计; blocks=3; file=generated_50/q47_main.py
+- Q48 轴数据排序算法: 加速度/算法; blocks=4; file=generated_50/q48_main.py
+- Q49 定位与 BLE 状态同显: GNSS/LBS/BLE; blocks=6; file=generated_50/q49_main.py
+- Q50 综合比赛离线展示: 综合; blocks=24; file=generated_50/q50_main.py

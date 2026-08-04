@@ -1,0 +1,31 @@
+{
+  "id": "q22",
+  "title": "扬声器音量设置",
+  "prompt": "启动后设置扬声器音量为默认值，并通过 UART2 输出提示。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用音频与 UART 模块。",
+    "拖入慢速刷新框。",
+    "拖入参数接口，选择扬声器音量，填写默认值 8。",
+    "拖入串口发送模块，发送 VOLUME_OK 和换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "yinpin", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "paramapi", "paramApiKey": "set_volume", "paramA": "8" },
+        { "type": "serial", "serialIsVar": false, "serialText": "VOLUME_OK\\r\\n" }
+      ]
+    }
+  ]
+}

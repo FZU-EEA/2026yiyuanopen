@@ -1,0 +1,42 @@
+{
+  "id": "q45",
+  "title": "UART2 接收转 LCD",
+  "prompt": "读取 UART2 接收内容并显示到 LCD 第一行。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 UART 和 LCD 模块。",
+    "拖入慢速轮询框。",
+    "拖入 UART2 等待接收模块，等待 10000 ms，保存到 uart_read_text。",
+    "拖入 if 条件框，条件填写 uart_read_text。",
+    "if 内拖入 LCD 显示模块，把 uart_read_text 显示在第 0 行第 0 列。",
+    "if 内拖入 UART2 输出模块，输出 LCD: 和收到的内容，方便电脑侧验证。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "paramapi", "paramApiKey": "uart_wait", "paramA": "10000", "paramOutputVar": "uart_read_text" },
+        {
+          "type": "if",
+          "condition": "uart_read_text",
+          "children": [
+            { "type": "lcd", "lcdIsVar": true, "lcdText": "uart_read_text", "row": "0", "col": "0" },
+            { "type": "serial", "serialIsVar": false, "serialText": "LCD:" },
+            { "type": "serial", "serialIsVar": true, "serialText": "uart_read_text" },
+            { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+          ]
+        }
+      ]
+    }
+  ]
+}

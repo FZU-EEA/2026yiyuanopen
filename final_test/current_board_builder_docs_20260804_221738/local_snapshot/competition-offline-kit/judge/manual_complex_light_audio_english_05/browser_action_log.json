@@ -1,0 +1,22 @@
+[
+  {
+    "action": "恢复配置",
+    "detail": "101 个积木"
+  },
+  {
+    "action": "设置字段",
+    "detail": "b174.setValue=Recording..."
+  },
+  {
+    "action": "设置字段",
+    "detail": "b176.setValue=Playing audio"
+  },
+  {
+    "action": "下载",
+    "detail": "通过 HTML 下载 main.py"
+  },
+  {
+    "action": "下载",
+    "detail": "通过 HTML 下载配置文件"
+  }
+]

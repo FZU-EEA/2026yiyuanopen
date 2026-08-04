@@ -1,0 +1,48 @@
+{
+  "id": "q33",
+  "title": "光敏阈值控制 LED",
+  "prompt": "光敏值小于 10000 打开绿灯，否则关闭绿灯。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用光敏、LED、UART 模块。",
+    "拖入慢速刷新框。",
+    "读取光敏值到 light_value。",
+    "拖入 if 判断框，条件填写 light_value < 10000，内部放绿灯打开和 UART2 输出 GREEN_ON。",
+    "再拖入一个 if 判断框，条件填写 not (light_value < 10000)，内部放绿灯关闭和 UART2 输出 GREEN_OFF。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "led", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "light", "varName": "light_value" },
+        {
+          "type": "if",
+          "condition": "light_value < 10000",
+          "children": [
+            { "type": "button", "actionKey": "green_on" },
+            { "type": "serial", "serialIsVar": false, "serialText": "GREEN_ON\\r\\n" }
+          ]
+        },
+        {
+          "type": "if",
+          "condition": "not (light_value < 10000)",
+          "children": [
+            { "type": "button", "actionKey": "green_off" },
+            { "type": "serial", "serialIsVar": false, "serialText": "GREEN_OFF\\r\\n" }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "id": "q01",
+  "title": "LED 按键切换测试",
+  "prompt": "上键打开红灯，下键关闭红灯，UART2 输出按键事件。",
+  "inputs": {
+    "displayCycles": "None",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 LED、按键、UART 模块。",
+    "拖入快速轮询框。",
+    "在快速轮询框中读取按键事件到 key_event。",
+    "串口发送文字 KEY:，再发送变量 key_event，再发送换行。",
+    "拖入 if 条件：api.iskey(\"up\")，内部动作选择红灯打开。",
+    "拖入 if 条件：api.iskey(\"down\")，内部动作选择红灯关闭。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "led", "enabled": "1" },
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        { "type": "read", "readKey": "button", "varName": "key_event" },
+        { "type": "serial", "serialIsVar": false, "serialText": "KEY:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "key_event" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" },
+        {
+          "type": "if",
+          "condition": "api.iskey(\"up\")",
+          "children": [
+            { "type": "button", "actionKey": "red_on" }
+          ]
+        },
+        {
+          "type": "if",
+          "condition": "api.iskey(\"down\")",
+          "children": [
+            { "type": "button", "actionKey": "red_off" }
+          ]
+        }
+      ]
+    }
+  ]
+}

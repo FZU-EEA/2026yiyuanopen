@@ -1,0 +1,42 @@
+{
+  "id": "q43",
+  "title": "全部自测入口",
+  "prompt": "启动时执行 testall，用于现场快速检查所有可用模块。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 testall 会测试到的模块：LED、光敏、I2C、温湿度、加速度、定时器、LCD、存储、LTE、GNSS、LBS、BLE、UART。",
+    "拖入慢速刷新框。",
+    "拖入 API 调用模块，调用 api.testall()。",
+    "拖入串口发送模块，通过 UART2 输出 TESTALL_DONE 和换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "led", "enabled": "1" },
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "i2c", "enabled": "1" },
+    { "type": "enable", "module": "wenhumi", "enabled": "1" },
+    { "type": "enable", "module": "jiasudu", "enabled": "1" },
+    { "type": "enable", "module": "timer", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "cunchu", "enabled": "1" },
+    { "type": "enable", "module": "lte", "enabled": "1" },
+    { "type": "enable", "module": "gnss", "enabled": "1" },
+    { "type": "enable", "module": "lbs", "enabled": "1" },
+    { "type": "enable", "module": "ble", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "api", "apiKey": "testall", "apiName": "testall", "apiExpr": "api.testall()", "placement": "slow" },
+        { "type": "serial", "serialIsVar": false, "serialText": "TESTALL_DONE\\r\\n" }
+      ]
+    }
+  ]
+}

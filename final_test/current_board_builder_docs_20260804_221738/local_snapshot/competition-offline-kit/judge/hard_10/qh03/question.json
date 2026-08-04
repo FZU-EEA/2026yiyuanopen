@@ -1,0 +1,58 @@
+{
+  "id": "qh03",
+  "title": "SD 卡审计日志写读闭环",
+  "prompt": "只用常用功能块完成 SD 卡写读闭环：启动区启用存储、UART、LCD、光敏、温湿度；慢速刷新区采集光照、温度、湿度，同页显示；同时向 SD:qh03_log.txt 写入固定审计标记 QH03,BOOT,OK，再读回并通过 LCD/UART2 展示。要求手工拖块，不得手写 main.py。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启动区启用存储卡、UART、LCD、光敏、温湿度模块。",
+    "慢速刷新框先读取 light_value、wendu、shidu 并分别保留两位小数。",
+    "向 SD:qh03_log.txt 写入 QH03,BOOT,OK。",
+    "从同一文件读回 file_text。",
+    "LCD 第 0 行显示光照，第 1 行显示温度，第 2 行显示湿度，第 3 行显示读回日志。",
+    "UART2 顺序输出三项传感器值和读回日志。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "cunchu", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "wenhumi", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "light", "varName": "light_value" },
+        { "type": "read", "readKey": "temperature", "varName": "wendu" },
+        { "type": "read", "readKey": "humidity", "varName": "shidu" },
+        { "type": "format", "formatKey": "light", "sourceName": "light_value", "targetName": "light_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "temperature", "sourceName": "wendu", "targetName": "temp_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "humidity", "sourceName": "shidu", "targetName": "humi_text", "blockDigits": "2" },
+        { "type": "paramapi", "paramApiKey": "file_write", "paramA": "SD:qh03_log.txt", "paramB": "QH03,BOOT,OK" },
+        { "type": "paramapi", "paramApiKey": "file_read", "paramOutputVar": "file_text", "paramA": "SD:qh03_log.txt", "paramB": "128" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "L:", "joinMode2": "var", "joinValue2": "light_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_light" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "T:", "joinMode2": "var", "joinValue2": "temp_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_temp" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "H:", "joinMode2": "var", "joinValue2": "humi_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_humi" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "SD:", "joinMode2": "var", "joinValue2": "file_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_sd" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_light", "row": "0", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_temp", "row": "1", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_humi", "row": "2", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_sd", "row": "3", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_light" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_temp" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_humi" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_sd" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

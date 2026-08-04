@@ -1,0 +1,42 @@
+{
+  "id": "q20",
+  "title": "本地音频播放",
+  "prompt": "right 播放 SD:competition_test.wav，并输出 PLAY。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用音频、存储卡、按键、UART 模块。",
+    "拖入快速轮询框。",
+    "读取按键事件到 key_event。",
+    "拖入 if 判断框，条件填写 key_event == (\"right\", \"short\")。",
+    "在 if 内拖入参数接口，选择播放本地音频，路径填写 SD:competition_test.wav。",
+    "在 if 内拖入串口发送模块，发送 PLAY 和换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "yinpin", "enabled": "1" },
+    { "type": "enable", "module": "cunchu", "enabled": "1" },
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        { "type": "read", "readKey": "button", "varName": "key_event" },
+        {
+          "type": "if",
+          "condition": "key_event == (\"right\", \"short\")",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "play_audio", "paramA": "SD:competition_test.wav" },
+            { "type": "serial", "serialIsVar": false, "serialText": "PLAY\\r\\n" }
+          ]
+        }
+      ]
+    }
+  ]
+}

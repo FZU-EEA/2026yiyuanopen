@@ -1,0 +1,33 @@
+{
+  "id": "q25",
+  "title": "LTE 信息读取",
+  "prompt": "读取 LTE 状态信息，并通过 UART2 单行输出。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 LTE 与 UART 模块。",
+    "拖入慢速刷新框。",
+    "拖入读取变量模块，读取 LTE 信息到 lte_read_text。",
+    "拖入串口发送模块，依次发送文字 LTE:、变量 lte_read_text、换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "lte", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "lte", "varName": "lte_read_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "LTE:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "lte_read_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

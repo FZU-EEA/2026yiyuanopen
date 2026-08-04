@@ -1,0 +1,46 @@
+{
+  "id": "q35",
+  "title": "湿度阈值提示",
+  "prompt": "湿度小于 40 时 LCD 显示 DRY，否则显示 HUMI OK。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 I2C、温湿度、LCD 模块。",
+    "拖入慢速刷新框。",
+    "读取湿度到 shidu。",
+    "拖入 if 判断框，条件填写 shidu < 40，内部 LCD 显示 DRY。",
+    "再拖入一个 if 判断框，条件填写 not (shidu < 40)，内部 LCD 显示 HUMI OK。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "i2c", "enabled": "1" },
+    { "type": "enable", "module": "wenhumi", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "humidity", "varName": "shidu" },
+        {
+          "type": "if",
+          "condition": "shidu < 40",
+          "children": [
+            { "type": "lcd", "lcdIsVar": false, "lcdText": "DRY", "row": "0", "col": "0" }
+          ]
+        },
+        {
+          "type": "if",
+          "condition": "not (shidu < 40)",
+          "children": [
+            { "type": "lcd", "lcdIsVar": false, "lcdText": "HUMI OK", "row": "0", "col": "0" }
+          ]
+        }
+      ]
+    }
+  ]
+}

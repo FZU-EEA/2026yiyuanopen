@@ -1,0 +1,39 @@
+﻿{
+  "id": "q03",
+  "title": "光敏传感器两位小数显示",
+  "prompt": "读取光敏 ADC，保留两位小数后显示到 LCD 和 UART2。",
+  "inputs": {
+    "displayCycles": "None",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用光敏、LCD、UART 模块。",
+    "拖入慢速刷新框。",
+    "读取光敏 ADC 到变量 light_value。",
+    "用保留小数积木生成 light_text。",
+    "LCD 第 0 行显示 L: 和 light_text。",
+    "UART2 单行发送 LIGHT:、light_text、换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "light", "varName": "light_value" },
+        { "type": "format", "formatKey": "light", "sourceName": "light_value", "targetName": "light_text", "blockDigits": "2" },
+        { "type": "lcd", "lcdIsVar": false, "lcdText": "L:", "row": "0", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "light_text", "row": "0", "col": "2" },
+        { "type": "serial", "serialIsVar": false, "serialText": "LIGHT:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "light_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

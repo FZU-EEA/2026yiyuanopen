@@ -1,0 +1,2242 @@
+[
+  {
+    "sequence": 1,
+    "action": "清空工作区",
+    "detail": "从原始 HTML 空白状态开始"
+  },
+  {
+    "sequence": 2,
+    "action": "设置参数",
+    "detail": "持续运行，快速20ms，慢速500ms，UART2 115200"
+  },
+  {
+    "sequence": 3,
+    "action": "添加积木",
+    "detail": "启用 led -> b105"
+  },
+  {
+    "sequence": 4,
+    "action": "添加积木",
+    "detail": "启用 anjian -> b106"
+  },
+  {
+    "sequence": 5,
+    "action": "添加积木",
+    "detail": "启用 guangmin -> b107"
+  },
+  {
+    "sequence": 6,
+    "action": "添加积木",
+    "detail": "启用 wenhumi -> b108"
+  },
+  {
+    "sequence": 7,
+    "action": "添加积木",
+    "detail": "启用 jiasudu -> b109"
+  },
+  {
+    "sequence": 8,
+    "action": "添加积木",
+    "detail": "启用 fengmingqi -> b110"
+  },
+  {
+    "sequence": 9,
+    "action": "添加积木",
+    "detail": "启用 lcd -> b111"
+  },
+  {
+    "sequence": 10,
+    "action": "添加积木",
+    "detail": "启用 uart -> b112"
+  },
+  {
+    "sequence": 11,
+    "action": "添加积木",
+    "detail": "启用 ble -> b113"
+  },
+  {
+    "sequence": 12,
+    "action": "添加积木",
+    "detail": "启用 cunchu -> b114"
+  },
+  {
+    "sequence": 13,
+    "action": "添加积木",
+    "detail": "启用 yinpin -> b115"
+  },
+  {
+    "sequence": 14,
+    "action": "添加积木",
+    "detail": "varinit -> b116"
+  },
+  {
+    "sequence": 15,
+    "action": "填写或选择",
+    "detail": "b116.initName=key_event"
+  },
+  {
+    "sequence": 16,
+    "action": "填写或选择",
+    "detail": "b116.initType=none"
+  },
+  {
+    "sequence": 17,
+    "action": "填写或选择",
+    "detail": "b116.initValue="
+  },
+  {
+    "sequence": 18,
+    "action": "添加积木",
+    "detail": "varinit -> b117"
+  },
+  {
+    "sequence": 19,
+    "action": "填写或选择",
+    "detail": "b117.initName=samples"
+  },
+  {
+    "sequence": 20,
+    "action": "填写或选择",
+    "detail": "b117.initType=list"
+  },
+  {
+    "sequence": 21,
+    "action": "填写或选择",
+    "detail": "b117.initValue="
+  },
+  {
+    "sequence": 22,
+    "action": "添加积木",
+    "detail": "varinit -> b118"
+  },
+  {
+    "sequence": 23,
+    "action": "填写或选择",
+    "detail": "b118.initName=sample_count"
+  },
+  {
+    "sequence": 24,
+    "action": "填写或选择",
+    "detail": "b118.initType=number"
+  },
+  {
+    "sequence": 25,
+    "action": "填写或选择",
+    "detail": "b118.initValue=0"
+  },
+  {
+    "sequence": 26,
+    "action": "添加积木",
+    "detail": "varinit -> b119"
+  },
+  {
+    "sequence": 27,
+    "action": "填写或选择",
+    "detail": "b119.initName=alarm"
+  },
+  {
+    "sequence": 28,
+    "action": "填写或选择",
+    "detail": "b119.initType=bool"
+  },
+  {
+    "sequence": 29,
+    "action": "填写或选择",
+    "detail": "b119.initValue=false"
+  },
+  {
+    "sequence": 30,
+    "action": "添加积木",
+    "detail": "varinit -> b120"
+  },
+  {
+    "sequence": 31,
+    "action": "填写或选择",
+    "detail": "b120.initName=saved"
+  },
+  {
+    "sequence": 32,
+    "action": "填写或选择",
+    "detail": "b120.initType=text"
+  },
+  {
+    "sequence": 33,
+    "action": "填写或选择",
+    "detail": "b120.initValue="
+  },
+  {
+    "sequence": 34,
+    "action": "添加积木",
+    "detail": "varinit -> b121"
+  },
+  {
+    "sequence": 35,
+    "action": "填写或选择",
+    "detail": "b121.initName=rx_notice"
+  },
+  {
+    "sequence": 36,
+    "action": "填写或选择",
+    "detail": "b121.initType=text"
+  },
+  {
+    "sequence": 37,
+    "action": "填写或选择",
+    "detail": "b121.initValue="
+  },
+  {
+    "sequence": 38,
+    "action": "添加积木",
+    "detail": "varinit -> b122"
+  },
+  {
+    "sequence": 39,
+    "action": "填写或选择",
+    "detail": "b122.initName=uart_rx"
+  },
+  {
+    "sequence": 40,
+    "action": "填写或选择",
+    "detail": "b122.initType=none"
+  },
+  {
+    "sequence": 41,
+    "action": "填写或选择",
+    "detail": "b122.initValue="
+  },
+  {
+    "sequence": 42,
+    "action": "添加积木",
+    "detail": "varinit -> b123"
+  },
+  {
+    "sequence": 43,
+    "action": "填写或选择",
+    "detail": "b123.initName=ble_rx"
+  },
+  {
+    "sequence": 44,
+    "action": "填写或选择",
+    "detail": "b123.initType=none"
+  },
+  {
+    "sequence": 45,
+    "action": "填写或选择",
+    "detail": "b123.initValue="
+  },
+  {
+    "sequence": 46,
+    "action": "添加积木",
+    "detail": "fastloop -> b124"
+  },
+  {
+    "sequence": 47,
+    "action": "添加积木",
+    "detail": "read -> b125"
+  },
+  {
+    "sequence": 48,
+    "action": "选择预设",
+    "detail": "b125.read-preset=light_percent"
+  },
+  {
+    "sequence": 49,
+    "action": "填写或选择",
+    "detail": "b125.varName=light"
+  },
+  {
+    "sequence": 50,
+    "action": "拖拽嵌套",
+    "detail": "b125 -> b124"
+  },
+  {
+    "sequence": 51,
+    "action": "添加积木",
+    "detail": "read -> b126"
+  },
+  {
+    "sequence": 52,
+    "action": "选择预设",
+    "detail": "b126.read-preset=button"
+  },
+  {
+    "sequence": 53,
+    "action": "填写或选择",
+    "detail": "b126.varName=key_event"
+  },
+  {
+    "sequence": 54,
+    "action": "拖拽嵌套",
+    "detail": "b126 -> b124"
+  },
+  {
+    "sequence": 55,
+    "action": "添加积木",
+    "detail": "api.updateaudio -> b127"
+  },
+  {
+    "sequence": 56,
+    "action": "拖拽嵌套",
+    "detail": "b127 -> b124"
+  },
+  {
+    "sequence": 57,
+    "action": "添加积木",
+    "detail": "read -> b128"
+  },
+  {
+    "sequence": 58,
+    "action": "选择预设",
+    "detail": "b128.read-preset=uart_text"
+  },
+  {
+    "sequence": 59,
+    "action": "填写或选择",
+    "detail": "b128.varName=uart_rx"
+  },
+  {
+    "sequence": 60,
+    "action": "拖拽嵌套",
+    "detail": "b128 -> b124"
+  },
+  {
+    "sequence": 61,
+    "action": "添加积木",
+    "detail": "if -> b129"
+  },
+  {
+    "sequence": 62,
+    "action": "填写或选择",
+    "detail": "b129.conditionMode=compare"
+  },
+  {
+    "sequence": 63,
+    "action": "填写或选择",
+    "detail": "b129.conditionVar=uart_rx"
+  },
+  {
+    "sequence": 64,
+    "action": "填写或选择",
+    "detail": "b129.conditionOperator=!="
+  },
+  {
+    "sequence": 65,
+    "action": "填写或选择",
+    "detail": "b129.conditionValueMode=none"
+  },
+  {
+    "sequence": 66,
+    "action": "添加积木",
+    "detail": "join -> b130"
+  },
+  {
+    "sequence": 67,
+    "action": "填写或选择",
+    "detail": "b130.joinTarget=rx_notice"
+  },
+  {
+    "sequence": 68,
+    "action": "填写或选择",
+    "detail": "b130.joinMode1=text"
+  },
+  {
+    "sequence": 69,
+    "action": "填写或选择",
+    "detail": "b130.joinValue1=UART:"
+  },
+  {
+    "sequence": 70,
+    "action": "填写或选择",
+    "detail": "b130.joinMode2=var"
+  },
+  {
+    "sequence": 71,
+    "action": "填写或选择",
+    "detail": "b130.joinValue2=uart_rx"
+  },
+  {
+    "sequence": 72,
+    "action": "填写或选择",
+    "detail": "b130.joinMode3=text"
+  },
+  {
+    "sequence": 73,
+    "action": "填写或选择",
+    "detail": "b130.joinValue3="
+  },
+  {
+    "sequence": 74,
+    "action": "填写或选择",
+    "detail": "b130.joinMode4=text"
+  },
+  {
+    "sequence": 75,
+    "action": "填写或选择",
+    "detail": "b130.joinValue4="
+  },
+  {
+    "sequence": 76,
+    "action": "填写或选择",
+    "detail": "b130.joinMode5=text"
+  },
+  {
+    "sequence": 77,
+    "action": "填写或选择",
+    "detail": "b130.joinValue5="
+  },
+  {
+    "sequence": 78,
+    "action": "填写或选择",
+    "detail": "b130.joinMode6=text"
+  },
+  {
+    "sequence": 79,
+    "action": "填写或选择",
+    "detail": "b130.joinValue6="
+  },
+  {
+    "sequence": 80,
+    "action": "拖拽嵌套",
+    "detail": "b130 -> b129"
+  },
+  {
+    "sequence": 81,
+    "action": "添加积木",
+    "detail": "paramapi -> b131"
+  },
+  {
+    "sequence": 82,
+    "action": "选择预设",
+    "detail": "b131.param-api-preset=lcd_temp_var"
+  },
+  {
+    "sequence": 83,
+    "action": "填写或选择",
+    "detail": "b131.paramA=rx_notice"
+  },
+  {
+    "sequence": 84,
+    "action": "填写或选择",
+    "detail": "b131.paramB=10000"
+  },
+  {
+    "sequence": 85,
+    "action": "填写或选择",
+    "detail": "b131.paramC=0"
+  },
+  {
+    "sequence": 86,
+    "action": "拖拽嵌套",
+    "detail": "b131 -> b129"
+  },
+  {
+    "sequence": 87,
+    "action": "拖拽嵌套",
+    "detail": "b129 -> b124"
+  },
+  {
+    "sequence": 88,
+    "action": "添加积木",
+    "detail": "read -> b132"
+  },
+  {
+    "sequence": 89,
+    "action": "选择预设",
+    "detail": "b132.read-preset=ble_data"
+  },
+  {
+    "sequence": 90,
+    "action": "填写或选择",
+    "detail": "b132.varName=ble_rx"
+  },
+  {
+    "sequence": 91,
+    "action": "拖拽嵌套",
+    "detail": "b132 -> b124"
+  },
+  {
+    "sequence": 92,
+    "action": "添加积木",
+    "detail": "if -> b133"
+  },
+  {
+    "sequence": 93,
+    "action": "填写或选择",
+    "detail": "b133.conditionMode=compare"
+  },
+  {
+    "sequence": 94,
+    "action": "填写或选择",
+    "detail": "b133.conditionVar=ble_rx"
+  },
+  {
+    "sequence": 95,
+    "action": "填写或选择",
+    "detail": "b133.conditionOperator=!="
+  },
+  {
+    "sequence": 96,
+    "action": "填写或选择",
+    "detail": "b133.conditionValueMode=none"
+  },
+  {
+    "sequence": 97,
+    "action": "添加积木",
+    "detail": "join -> b134"
+  },
+  {
+    "sequence": 98,
+    "action": "填写或选择",
+    "detail": "b134.joinTarget=rx_notice"
+  },
+  {
+    "sequence": 99,
+    "action": "填写或选择",
+    "detail": "b134.joinMode1=text"
+  },
+  {
+    "sequence": 100,
+    "action": "填写或选择",
+    "detail": "b134.joinValue1=BLE:"
+  },
+  {
+    "sequence": 101,
+    "action": "填写或选择",
+    "detail": "b134.joinMode2=var"
+  },
+  {
+    "sequence": 102,
+    "action": "填写或选择",
+    "detail": "b134.joinValue2=ble_rx"
+  },
+  {
+    "sequence": 103,
+    "action": "填写或选择",
+    "detail": "b134.joinMode3=text"
+  },
+  {
+    "sequence": 104,
+    "action": "填写或选择",
+    "detail": "b134.joinValue3="
+  },
+  {
+    "sequence": 105,
+    "action": "填写或选择",
+    "detail": "b134.joinMode4=text"
+  },
+  {
+    "sequence": 106,
+    "action": "填写或选择",
+    "detail": "b134.joinValue4="
+  },
+  {
+    "sequence": 107,
+    "action": "填写或选择",
+    "detail": "b134.joinMode5=text"
+  },
+  {
+    "sequence": 108,
+    "action": "填写或选择",
+    "detail": "b134.joinValue5="
+  },
+  {
+    "sequence": 109,
+    "action": "填写或选择",
+    "detail": "b134.joinMode6=text"
+  },
+  {
+    "sequence": 110,
+    "action": "填写或选择",
+    "detail": "b134.joinValue6="
+  },
+  {
+    "sequence": 111,
+    "action": "拖拽嵌套",
+    "detail": "b134 -> b133"
+  },
+  {
+    "sequence": 112,
+    "action": "添加积木",
+    "detail": "paramapi -> b135"
+  },
+  {
+    "sequence": 113,
+    "action": "选择预设",
+    "detail": "b135.param-api-preset=lcd_temp_var"
+  },
+  {
+    "sequence": 114,
+    "action": "填写或选择",
+    "detail": "b135.paramA=rx_notice"
+  },
+  {
+    "sequence": 115,
+    "action": "填写或选择",
+    "detail": "b135.paramB=10000"
+  },
+  {
+    "sequence": 116,
+    "action": "填写或选择",
+    "detail": "b135.paramC=0"
+  },
+  {
+    "sequence": 117,
+    "action": "拖拽嵌套",
+    "detail": "b135 -> b133"
+  },
+  {
+    "sequence": 118,
+    "action": "拖拽嵌套",
+    "detail": "b133 -> b124"
+  },
+  {
+    "sequence": 119,
+    "action": "接收路径",
+    "detail": "Q01: UART2/BLE 新消息临时显示"
+  },
+  {
+    "sequence": 120,
+    "action": "添加积木",
+    "detail": "if -> b136"
+  },
+  {
+    "sequence": 121,
+    "action": "填写或选择",
+    "detail": "b136.conditionMode=keyevent"
+  },
+  {
+    "sequence": 122,
+    "action": "填写或选择",
+    "detail": "b136.conditionEventVar=key_event"
+  },
+  {
+    "sequence": 123,
+    "action": "填写或选择",
+    "detail": "b136.conditionKey1=user"
+  },
+  {
+    "sequence": 124,
+    "action": "填写或选择",
+    "detail": "b136.conditionEvent=press"
+  },
+  {
+    "sequence": 125,
+    "action": "添加积木",
+    "detail": "listappend -> b137"
+  },
+  {
+    "sequence": 126,
+    "action": "填写或选择",
+    "detail": "b137.appendTarget=samples"
+  },
+  {
+    "sequence": 127,
+    "action": "填写或选择",
+    "detail": "b137.appendValueMode=var"
+  },
+  {
+    "sequence": 128,
+    "action": "填写或选择",
+    "detail": "b137.appendValue=light"
+  },
+  {
+    "sequence": 129,
+    "action": "拖拽嵌套",
+    "detail": "b137 -> b136"
+  },
+  {
+    "sequence": 130,
+    "action": "添加积木",
+    "detail": "changevar -> b138"
+  },
+  {
+    "sequence": 131,
+    "action": "填写或选择",
+    "detail": "b138.changeTarget=sample_count"
+  },
+  {
+    "sequence": 132,
+    "action": "填写或选择",
+    "detail": "b138.changeAmount=1"
+  },
+  {
+    "sequence": 133,
+    "action": "拖拽嵌套",
+    "detail": "b138 -> b136"
+  },
+  {
+    "sequence": 134,
+    "action": "添加积木",
+    "detail": "if -> b139"
+  },
+  {
+    "sequence": 135,
+    "action": "填写或选择",
+    "detail": "b139.conditionMode=compare"
+  },
+  {
+    "sequence": 136,
+    "action": "填写或选择",
+    "detail": "b139.conditionVar=sample_count"
+  },
+  {
+    "sequence": 137,
+    "action": "填写或选择",
+    "detail": "b139.conditionOperator=>="
+  },
+  {
+    "sequence": 138,
+    "action": "填写或选择",
+    "detail": "b139.conditionValueMode=number"
+  },
+  {
+    "sequence": 139,
+    "action": "填写或选择",
+    "detail": "b139.conditionValue=10"
+  },
+  {
+    "sequence": 140,
+    "action": "添加积木",
+    "detail": "sort -> b140"
+  },
+  {
+    "sequence": 141,
+    "action": "填写或选择",
+    "detail": "b140.sortTarget=ordered"
+  },
+  {
+    "sequence": 142,
+    "action": "填写或选择",
+    "detail": "b140.sortSourceMode=var"
+  },
+  {
+    "sequence": 143,
+    "action": "填写或选择",
+    "detail": "b140.sortSource=samples"
+  },
+  {
+    "sequence": 144,
+    "action": "填写或选择",
+    "detail": "b140.sortReverse=false"
+  },
+  {
+    "sequence": 145,
+    "action": "拖拽嵌套",
+    "detail": "b140 -> b139"
+  },
+  {
+    "sequence": 146,
+    "action": "添加积木",
+    "detail": "stat -> b141"
+  },
+  {
+    "sequence": 147,
+    "action": "填写或选择",
+    "detail": "b141.statTarget=minimum"
+  },
+  {
+    "sequence": 148,
+    "action": "填写或选择",
+    "detail": "b141.statFunc=zuixiao"
+  },
+  {
+    "sequence": 149,
+    "action": "填写或选择",
+    "detail": "b141.statSourceMode=var"
+  },
+  {
+    "sequence": 150,
+    "action": "填写或选择",
+    "detail": "b141.statSource=samples"
+  },
+  {
+    "sequence": 151,
+    "action": "拖拽嵌套",
+    "detail": "b141 -> b139"
+  },
+  {
+    "sequence": 152,
+    "action": "添加积木",
+    "detail": "stat -> b142"
+  },
+  {
+    "sequence": 153,
+    "action": "填写或选择",
+    "detail": "b142.statTarget=maximum"
+  },
+  {
+    "sequence": 154,
+    "action": "填写或选择",
+    "detail": "b142.statFunc=zuidazhi"
+  },
+  {
+    "sequence": 155,
+    "action": "填写或选择",
+    "detail": "b142.statSourceMode=var"
+  },
+  {
+    "sequence": 156,
+    "action": "填写或选择",
+    "detail": "b142.statSource=samples"
+  },
+  {
+    "sequence": 157,
+    "action": "拖拽嵌套",
+    "detail": "b142 -> b139"
+  },
+  {
+    "sequence": 158,
+    "action": "添加积木",
+    "detail": "stat -> b143"
+  },
+  {
+    "sequence": 159,
+    "action": "填写或选择",
+    "detail": "b143.statTarget=average"
+  },
+  {
+    "sequence": 160,
+    "action": "填写或选择",
+    "detail": "b143.statFunc=pingjunzhi"
+  },
+  {
+    "sequence": 161,
+    "action": "填写或选择",
+    "detail": "b143.statSourceMode=var"
+  },
+  {
+    "sequence": 162,
+    "action": "填写或选择",
+    "detail": "b143.statSource=samples"
+  },
+  {
+    "sequence": 163,
+    "action": "拖拽嵌套",
+    "detail": "b143 -> b139"
+  },
+  {
+    "sequence": 164,
+    "action": "添加积木",
+    "detail": "format -> b144"
+  },
+  {
+    "sequence": 165,
+    "action": "填写或选择",
+    "detail": "b144.sourceName=minimum"
+  },
+  {
+    "sequence": 166,
+    "action": "填写或选择",
+    "detail": "b144.targetName=min_text"
+  },
+  {
+    "sequence": 167,
+    "action": "填写或选择",
+    "detail": "b144.blockDigits=2"
+  },
+  {
+    "sequence": 168,
+    "action": "拖拽嵌套",
+    "detail": "b144 -> b139"
+  },
+  {
+    "sequence": 169,
+    "action": "添加积木",
+    "detail": "format -> b145"
+  },
+  {
+    "sequence": 170,
+    "action": "填写或选择",
+    "detail": "b145.sourceName=maximum"
+  },
+  {
+    "sequence": 171,
+    "action": "填写或选择",
+    "detail": "b145.targetName=max_text"
+  },
+  {
+    "sequence": 172,
+    "action": "填写或选择",
+    "detail": "b145.blockDigits=2"
+  },
+  {
+    "sequence": 173,
+    "action": "拖拽嵌套",
+    "detail": "b145 -> b139"
+  },
+  {
+    "sequence": 174,
+    "action": "添加积木",
+    "detail": "format -> b146"
+  },
+  {
+    "sequence": 175,
+    "action": "填写或选择",
+    "detail": "b146.sourceName=average"
+  },
+  {
+    "sequence": 176,
+    "action": "填写或选择",
+    "detail": "b146.targetName=avg_text"
+  },
+  {
+    "sequence": 177,
+    "action": "填写或选择",
+    "detail": "b146.blockDigits=2"
+  },
+  {
+    "sequence": 178,
+    "action": "拖拽嵌套",
+    "detail": "b146 -> b139"
+  },
+  {
+    "sequence": 179,
+    "action": "添加积木",
+    "detail": "join -> b147"
+  },
+  {
+    "sequence": 180,
+    "action": "填写或选择",
+    "detail": "b147.joinTarget=saved"
+  },
+  {
+    "sequence": 181,
+    "action": "填写或选择",
+    "detail": "b147.joinMode1=text"
+  },
+  {
+    "sequence": 182,
+    "action": "填写或选择",
+    "detail": "b147.joinValue1=SORT:"
+  },
+  {
+    "sequence": 183,
+    "action": "填写或选择",
+    "detail": "b147.joinMode2=var"
+  },
+  {
+    "sequence": 184,
+    "action": "填写或选择",
+    "detail": "b147.joinValue2=ordered"
+  },
+  {
+    "sequence": 185,
+    "action": "填写或选择",
+    "detail": "b147.joinMode3=text"
+  },
+  {
+    "sequence": 186,
+    "action": "填写或选择",
+    "detail": "b147.joinValue3= MIN:"
+  },
+  {
+    "sequence": 187,
+    "action": "填写或选择",
+    "detail": "b147.joinMode4=var"
+  },
+  {
+    "sequence": 188,
+    "action": "填写或选择",
+    "detail": "b147.joinValue4=min_text"
+  },
+  {
+    "sequence": 189,
+    "action": "填写或选择",
+    "detail": "b147.joinMode5=text"
+  },
+  {
+    "sequence": 190,
+    "action": "填写或选择",
+    "detail": "b147.joinValue5= MAX/AVG:"
+  },
+  {
+    "sequence": 191,
+    "action": "填写或选择",
+    "detail": "b147.joinMode6=var"
+  },
+  {
+    "sequence": 192,
+    "action": "填写或选择",
+    "detail": "b147.joinValue6=max_text"
+  },
+  {
+    "sequence": 193,
+    "action": "拖拽嵌套",
+    "detail": "b147 -> b139"
+  },
+  {
+    "sequence": 194,
+    "action": "添加积木",
+    "detail": "paramapi -> b148"
+  },
+  {
+    "sequence": 195,
+    "action": "选择预设",
+    "detail": "b148.param-api-preset=file_write_var"
+  },
+  {
+    "sequence": 196,
+    "action": "填写或选择",
+    "detail": "b148.paramA=SD:q01_env.txt"
+  },
+  {
+    "sequence": 197,
+    "action": "填写或选择",
+    "detail": "b148.paramB=saved"
+  },
+  {
+    "sequence": 198,
+    "action": "拖拽嵌套",
+    "detail": "b148 -> b139"
+  },
+  {
+    "sequence": 199,
+    "action": "添加积木",
+    "detail": "serial -> b149"
+  },
+  {
+    "sequence": 200,
+    "action": "填写或选择",
+    "detail": "b149.serialIsVar=true"
+  },
+  {
+    "sequence": 201,
+    "action": "填写或选择",
+    "detail": "b149.serialText=saved"
+  },
+  {
+    "sequence": 202,
+    "action": "拖拽嵌套",
+    "detail": "b149 -> b139"
+  },
+  {
+    "sequence": 203,
+    "action": "添加积木",
+    "detail": "serial -> b150"
+  },
+  {
+    "sequence": 204,
+    "action": "填写或选择",
+    "detail": "b150.serialIsVar=false"
+  },
+  {
+    "sequence": 205,
+    "action": "填写或选择",
+    "detail": "b150.serialText=\\r\\n"
+  },
+  {
+    "sequence": 206,
+    "action": "拖拽嵌套",
+    "detail": "b150 -> b139"
+  },
+  {
+    "sequence": 207,
+    "action": "添加积木",
+    "detail": "paramapi -> b151"
+  },
+  {
+    "sequence": 208,
+    "action": "选择预设",
+    "detail": "b151.param-api-preset=ble_send_var"
+  },
+  {
+    "sequence": 209,
+    "action": "填写或选择",
+    "detail": "b151.paramA=saved"
+  },
+  {
+    "sequence": 210,
+    "action": "拖拽嵌套",
+    "detail": "b151 -> b139"
+  },
+  {
+    "sequence": 211,
+    "action": "添加积木",
+    "detail": "setvar -> b152"
+  },
+  {
+    "sequence": 212,
+    "action": "填写或选择",
+    "detail": "b152.setTarget=samples"
+  },
+  {
+    "sequence": 213,
+    "action": "填写或选择",
+    "detail": "b152.setValueMode=list"
+  },
+  {
+    "sequence": 214,
+    "action": "填写或选择",
+    "detail": "b152.setValue="
+  },
+  {
+    "sequence": 215,
+    "action": "拖拽嵌套",
+    "detail": "b152 -> b139"
+  },
+  {
+    "sequence": 216,
+    "action": "添加积木",
+    "detail": "setvar -> b153"
+  },
+  {
+    "sequence": 217,
+    "action": "填写或选择",
+    "detail": "b153.setTarget=sample_count"
+  },
+  {
+    "sequence": 218,
+    "action": "填写或选择",
+    "detail": "b153.setValueMode=number"
+  },
+  {
+    "sequence": 219,
+    "action": "填写或选择",
+    "detail": "b153.setValue=0"
+  },
+  {
+    "sequence": 220,
+    "action": "拖拽嵌套",
+    "detail": "b153 -> b139"
+  },
+  {
+    "sequence": 221,
+    "action": "拖拽嵌套",
+    "detail": "b139 -> b136"
+  },
+  {
+    "sequence": 222,
+    "action": "拖拽嵌套",
+    "detail": "b136 -> b124"
+  },
+  {
+    "sequence": 223,
+    "action": "添加积木",
+    "detail": "if -> b154"
+  },
+  {
+    "sequence": 224,
+    "action": "填写或选择",
+    "detail": "b154.conditionMode=keyevent"
+  },
+  {
+    "sequence": 225,
+    "action": "填写或选择",
+    "detail": "b154.conditionEventVar=key_event"
+  },
+  {
+    "sequence": 226,
+    "action": "填写或选择",
+    "detail": "b154.conditionKey1=center"
+  },
+  {
+    "sequence": 227,
+    "action": "填写或选择",
+    "detail": "b154.conditionEvent=press"
+  },
+  {
+    "sequence": 228,
+    "action": "添加积木",
+    "detail": "paramapi -> b155"
+  },
+  {
+    "sequence": 229,
+    "action": "选择预设",
+    "detail": "b155.param-api-preset=file_read"
+  },
+  {
+    "sequence": 230,
+    "action": "填写或选择",
+    "detail": "b155.paramOutputVar=saved"
+  },
+  {
+    "sequence": 231,
+    "action": "填写或选择",
+    "detail": "b155.paramA=SD:q01_env.txt"
+  },
+  {
+    "sequence": 232,
+    "action": "填写或选择",
+    "detail": "b155.paramB=1024"
+  },
+  {
+    "sequence": 233,
+    "action": "拖拽嵌套",
+    "detail": "b155 -> b154"
+  },
+  {
+    "sequence": 234,
+    "action": "添加积木",
+    "detail": "serial -> b156"
+  },
+  {
+    "sequence": 235,
+    "action": "填写或选择",
+    "detail": "b156.serialIsVar=true"
+  },
+  {
+    "sequence": 236,
+    "action": "填写或选择",
+    "detail": "b156.serialText=saved"
+  },
+  {
+    "sequence": 237,
+    "action": "拖拽嵌套",
+    "detail": "b156 -> b154"
+  },
+  {
+    "sequence": 238,
+    "action": "添加积木",
+    "detail": "serial -> b157"
+  },
+  {
+    "sequence": 239,
+    "action": "填写或选择",
+    "detail": "b157.serialIsVar=false"
+  },
+  {
+    "sequence": 240,
+    "action": "填写或选择",
+    "detail": "b157.serialText=\\r\\n"
+  },
+  {
+    "sequence": 241,
+    "action": "拖拽嵌套",
+    "detail": "b157 -> b154"
+  },
+  {
+    "sequence": 242,
+    "action": "添加积木",
+    "detail": "paramapi -> b158"
+  },
+  {
+    "sequence": 243,
+    "action": "选择预设",
+    "detail": "b158.param-api-preset=ble_send_var"
+  },
+  {
+    "sequence": 244,
+    "action": "填写或选择",
+    "detail": "b158.paramA=saved"
+  },
+  {
+    "sequence": 245,
+    "action": "拖拽嵌套",
+    "detail": "b158 -> b154"
+  },
+  {
+    "sequence": 246,
+    "action": "添加积木",
+    "detail": "paramapi -> b159"
+  },
+  {
+    "sequence": 247,
+    "action": "选择预设",
+    "detail": "b159.param-api-preset=lcd_temp_var"
+  },
+  {
+    "sequence": 248,
+    "action": "填写或选择",
+    "detail": "b159.paramA=saved"
+  },
+  {
+    "sequence": 249,
+    "action": "填写或选择",
+    "detail": "b159.paramB=10000"
+  },
+  {
+    "sequence": 250,
+    "action": "填写或选择",
+    "detail": "b159.paramC=0"
+  },
+  {
+    "sequence": 251,
+    "action": "拖拽嵌套",
+    "detail": "b159 -> b154"
+  },
+  {
+    "sequence": 252,
+    "action": "拖拽嵌套",
+    "detail": "b154 -> b124"
+  },
+  {
+    "sequence": 253,
+    "action": "添加积木",
+    "detail": "if -> b160"
+  },
+  {
+    "sequence": 254,
+    "action": "填写或选择",
+    "detail": "b160.conditionMode=keyeither"
+  },
+  {
+    "sequence": 255,
+    "action": "填写或选择",
+    "detail": "b160.conditionEventVar=key_event"
+  },
+  {
+    "sequence": 256,
+    "action": "填写或选择",
+    "detail": "b160.conditionKey1=left"
+  },
+  {
+    "sequence": 257,
+    "action": "填写或选择",
+    "detail": "b160.conditionKey2=right"
+  },
+  {
+    "sequence": 258,
+    "action": "填写或选择",
+    "detail": "b160.conditionEvent=press"
+  },
+  {
+    "sequence": 259,
+    "action": "添加积木",
+    "detail": "paramapi -> b161"
+  },
+  {
+    "sequence": 260,
+    "action": "选择预设",
+    "detail": "b161.param-api-preset=record_timed"
+  },
+  {
+    "sequence": 261,
+    "action": "填写或选择",
+    "detail": "b161.paramA=SD:q01.wav"
+  },
+  {
+    "sequence": 262,
+    "action": "填写或选择",
+    "detail": "b161.paramB=5000"
+  },
+  {
+    "sequence": 263,
+    "action": "拖拽嵌套",
+    "detail": "b161 -> b160"
+  },
+  {
+    "sequence": 264,
+    "action": "拖拽嵌套",
+    "detail": "b160 -> b124"
+  },
+  {
+    "sequence": 265,
+    "action": "添加积木",
+    "detail": "if -> b162"
+  },
+  {
+    "sequence": 266,
+    "action": "填写或选择",
+    "detail": "b162.conditionMode=keyeither"
+  },
+  {
+    "sequence": 267,
+    "action": "填写或选择",
+    "detail": "b162.conditionEventVar=key_event"
+  },
+  {
+    "sequence": 268,
+    "action": "填写或选择",
+    "detail": "b162.conditionKey1=up"
+  },
+  {
+    "sequence": 269,
+    "action": "填写或选择",
+    "detail": "b162.conditionKey2=down"
+  },
+  {
+    "sequence": 270,
+    "action": "填写或选择",
+    "detail": "b162.conditionEvent=press"
+  },
+  {
+    "sequence": 271,
+    "action": "添加积木",
+    "detail": "paramapi -> b163"
+  },
+  {
+    "sequence": 272,
+    "action": "选择预设",
+    "detail": "b163.param-api-preset=play_audio_nowait"
+  },
+  {
+    "sequence": 273,
+    "action": "填写或选择",
+    "detail": "b163.paramA=SD:q01.wav"
+  },
+  {
+    "sequence": 274,
+    "action": "拖拽嵌套",
+    "detail": "b163 -> b162"
+  },
+  {
+    "sequence": 275,
+    "action": "拖拽嵌套",
+    "detail": "b162 -> b124"
+  },
+  {
+    "sequence": 276,
+    "action": "添加积木",
+    "detail": "slowloop -> b164"
+  },
+  {
+    "sequence": 277,
+    "action": "添加积木",
+    "detail": "read -> b165"
+  },
+  {
+    "sequence": 278,
+    "action": "选择预设",
+    "detail": "b165.read-preset=temperature"
+  },
+  {
+    "sequence": 279,
+    "action": "填写或选择",
+    "detail": "b165.varName=temp"
+  },
+  {
+    "sequence": 280,
+    "action": "拖拽嵌套",
+    "detail": "b165 -> b164"
+  },
+  {
+    "sequence": 281,
+    "action": "添加积木",
+    "detail": "read -> b166"
+  },
+  {
+    "sequence": 282,
+    "action": "选择预设",
+    "detail": "b166.read-preset=humidity"
+  },
+  {
+    "sequence": 283,
+    "action": "填写或选择",
+    "detail": "b166.varName=humi"
+  },
+  {
+    "sequence": 284,
+    "action": "拖拽嵌套",
+    "detail": "b166 -> b164"
+  },
+  {
+    "sequence": 285,
+    "action": "添加积木",
+    "detail": "read -> b167"
+  },
+  {
+    "sequence": 286,
+    "action": "选择预设",
+    "detail": "b167.read-preset=axis_x"
+  },
+  {
+    "sequence": 287,
+    "action": "填写或选择",
+    "detail": "b167.varName=x"
+  },
+  {
+    "sequence": 288,
+    "action": "拖拽嵌套",
+    "detail": "b167 -> b164"
+  },
+  {
+    "sequence": 289,
+    "action": "添加积木",
+    "detail": "read -> b168"
+  },
+  {
+    "sequence": 290,
+    "action": "选择预设",
+    "detail": "b168.read-preset=axis_y"
+  },
+  {
+    "sequence": 291,
+    "action": "填写或选择",
+    "detail": "b168.varName=y"
+  },
+  {
+    "sequence": 292,
+    "action": "拖拽嵌套",
+    "detail": "b168 -> b164"
+  },
+  {
+    "sequence": 293,
+    "action": "添加积木",
+    "detail": "read -> b169"
+  },
+  {
+    "sequence": 294,
+    "action": "选择预设",
+    "detail": "b169.read-preset=axis_z"
+  },
+  {
+    "sequence": 295,
+    "action": "填写或选择",
+    "detail": "b169.varName=z"
+  },
+  {
+    "sequence": 296,
+    "action": "拖拽嵌套",
+    "detail": "b169 -> b164"
+  },
+  {
+    "sequence": 297,
+    "action": "添加积木",
+    "detail": "format -> b170"
+  },
+  {
+    "sequence": 298,
+    "action": "填写或选择",
+    "detail": "b170.sourceName=light"
+  },
+  {
+    "sequence": 299,
+    "action": "填写或选择",
+    "detail": "b170.targetName=light_text"
+  },
+  {
+    "sequence": 300,
+    "action": "填写或选择",
+    "detail": "b170.blockDigits=2"
+  },
+  {
+    "sequence": 301,
+    "action": "拖拽嵌套",
+    "detail": "b170 -> b164"
+  },
+  {
+    "sequence": 302,
+    "action": "添加积木",
+    "detail": "format -> b171"
+  },
+  {
+    "sequence": 303,
+    "action": "填写或选择",
+    "detail": "b171.sourceName=temp"
+  },
+  {
+    "sequence": 304,
+    "action": "填写或选择",
+    "detail": "b171.targetName=temp_text"
+  },
+  {
+    "sequence": 305,
+    "action": "填写或选择",
+    "detail": "b171.blockDigits=2"
+  },
+  {
+    "sequence": 306,
+    "action": "拖拽嵌套",
+    "detail": "b171 -> b164"
+  },
+  {
+    "sequence": 307,
+    "action": "添加积木",
+    "detail": "format -> b172"
+  },
+  {
+    "sequence": 308,
+    "action": "填写或选择",
+    "detail": "b172.sourceName=humi"
+  },
+  {
+    "sequence": 309,
+    "action": "填写或选择",
+    "detail": "b172.targetName=humi_text"
+  },
+  {
+    "sequence": 310,
+    "action": "填写或选择",
+    "detail": "b172.blockDigits=2"
+  },
+  {
+    "sequence": 311,
+    "action": "拖拽嵌套",
+    "detail": "b172 -> b164"
+  },
+  {
+    "sequence": 312,
+    "action": "添加积木",
+    "detail": "format -> b173"
+  },
+  {
+    "sequence": 313,
+    "action": "填写或选择",
+    "detail": "b173.sourceName=x"
+  },
+  {
+    "sequence": 314,
+    "action": "填写或选择",
+    "detail": "b173.targetName=x_text"
+  },
+  {
+    "sequence": 315,
+    "action": "填写或选择",
+    "detail": "b173.blockDigits=2"
+  },
+  {
+    "sequence": 316,
+    "action": "拖拽嵌套",
+    "detail": "b173 -> b164"
+  },
+  {
+    "sequence": 317,
+    "action": "添加积木",
+    "detail": "format -> b174"
+  },
+  {
+    "sequence": 318,
+    "action": "填写或选择",
+    "detail": "b174.sourceName=y"
+  },
+  {
+    "sequence": 319,
+    "action": "填写或选择",
+    "detail": "b174.targetName=y_text"
+  },
+  {
+    "sequence": 320,
+    "action": "填写或选择",
+    "detail": "b174.blockDigits=2"
+  },
+  {
+    "sequence": 321,
+    "action": "拖拽嵌套",
+    "detail": "b174 -> b164"
+  },
+  {
+    "sequence": 322,
+    "action": "添加积木",
+    "detail": "format -> b175"
+  },
+  {
+    "sequence": 323,
+    "action": "填写或选择",
+    "detail": "b175.sourceName=z"
+  },
+  {
+    "sequence": 324,
+    "action": "填写或选择",
+    "detail": "b175.targetName=z_text"
+  },
+  {
+    "sequence": 325,
+    "action": "填写或选择",
+    "detail": "b175.blockDigits=2"
+  },
+  {
+    "sequence": 326,
+    "action": "拖拽嵌套",
+    "detail": "b175 -> b164"
+  },
+  {
+    "sequence": 327,
+    "action": "添加积木",
+    "detail": "join -> b176"
+  },
+  {
+    "sequence": 328,
+    "action": "填写或选择",
+    "detail": "b176.joinTarget=line_env"
+  },
+  {
+    "sequence": 329,
+    "action": "填写或选择",
+    "detail": "b176.joinMode1=text"
+  },
+  {
+    "sequence": 330,
+    "action": "填写或选择",
+    "detail": "b176.joinValue1=L:"
+  },
+  {
+    "sequence": 331,
+    "action": "填写或选择",
+    "detail": "b176.joinMode2=var"
+  },
+  {
+    "sequence": 332,
+    "action": "填写或选择",
+    "detail": "b176.joinValue2=light_text"
+  },
+  {
+    "sequence": 333,
+    "action": "填写或选择",
+    "detail": "b176.joinMode3=text"
+  },
+  {
+    "sequence": 334,
+    "action": "填写或选择",
+    "detail": "b176.joinValue3= T:"
+  },
+  {
+    "sequence": 335,
+    "action": "填写或选择",
+    "detail": "b176.joinMode4=var"
+  },
+  {
+    "sequence": 336,
+    "action": "填写或选择",
+    "detail": "b176.joinValue4=temp_text"
+  },
+  {
+    "sequence": 337,
+    "action": "填写或选择",
+    "detail": "b176.joinMode5=text"
+  },
+  {
+    "sequence": 338,
+    "action": "填写或选择",
+    "detail": "b176.joinValue5= H:"
+  },
+  {
+    "sequence": 339,
+    "action": "填写或选择",
+    "detail": "b176.joinMode6=var"
+  },
+  {
+    "sequence": 340,
+    "action": "填写或选择",
+    "detail": "b176.joinValue6=humi_text"
+  },
+  {
+    "sequence": 341,
+    "action": "拖拽嵌套",
+    "detail": "b176 -> b164"
+  },
+  {
+    "sequence": 342,
+    "action": "添加积木",
+    "detail": "join -> b177"
+  },
+  {
+    "sequence": 343,
+    "action": "填写或选择",
+    "detail": "b177.joinTarget=line_xyz"
+  },
+  {
+    "sequence": 344,
+    "action": "填写或选择",
+    "detail": "b177.joinMode1=text"
+  },
+  {
+    "sequence": 345,
+    "action": "填写或选择",
+    "detail": "b177.joinValue1=X:"
+  },
+  {
+    "sequence": 346,
+    "action": "填写或选择",
+    "detail": "b177.joinMode2=var"
+  },
+  {
+    "sequence": 347,
+    "action": "填写或选择",
+    "detail": "b177.joinValue2=x_text"
+  },
+  {
+    "sequence": 348,
+    "action": "填写或选择",
+    "detail": "b177.joinMode3=text"
+  },
+  {
+    "sequence": 349,
+    "action": "填写或选择",
+    "detail": "b177.joinValue3= Y:"
+  },
+  {
+    "sequence": 350,
+    "action": "填写或选择",
+    "detail": "b177.joinMode4=var"
+  },
+  {
+    "sequence": 351,
+    "action": "填写或选择",
+    "detail": "b177.joinValue4=y_text"
+  },
+  {
+    "sequence": 352,
+    "action": "填写或选择",
+    "detail": "b177.joinMode5=text"
+  },
+  {
+    "sequence": 353,
+    "action": "填写或选择",
+    "detail": "b177.joinValue5= Z:"
+  },
+  {
+    "sequence": 354,
+    "action": "填写或选择",
+    "detail": "b177.joinMode6=var"
+  },
+  {
+    "sequence": 355,
+    "action": "填写或选择",
+    "detail": "b177.joinValue6=z_text"
+  },
+  {
+    "sequence": 356,
+    "action": "拖拽嵌套",
+    "detail": "b177 -> b164"
+  },
+  {
+    "sequence": 357,
+    "action": "添加积木",
+    "detail": "serial -> b178"
+  },
+  {
+    "sequence": 358,
+    "action": "填写或选择",
+    "detail": "b178.serialIsVar=true"
+  },
+  {
+    "sequence": 359,
+    "action": "填写或选择",
+    "detail": "b178.serialText=line_env"
+  },
+  {
+    "sequence": 360,
+    "action": "拖拽嵌套",
+    "detail": "b178 -> b164"
+  },
+  {
+    "sequence": 361,
+    "action": "添加积木",
+    "detail": "serial -> b179"
+  },
+  {
+    "sequence": 362,
+    "action": "填写或选择",
+    "detail": "b179.serialIsVar=false"
+  },
+  {
+    "sequence": 363,
+    "action": "填写或选择",
+    "detail": "b179.serialText=\\r\\n"
+  },
+  {
+    "sequence": 364,
+    "action": "拖拽嵌套",
+    "detail": "b179 -> b164"
+  },
+  {
+    "sequence": 365,
+    "action": "添加积木",
+    "detail": "paramapi -> b180"
+  },
+  {
+    "sequence": 366,
+    "action": "选择预设",
+    "detail": "b180.param-api-preset=ble_send_var"
+  },
+  {
+    "sequence": 367,
+    "action": "填写或选择",
+    "detail": "b180.paramA=line_env"
+  },
+  {
+    "sequence": 368,
+    "action": "拖拽嵌套",
+    "detail": "b180 -> b164"
+  },
+  {
+    "sequence": 369,
+    "action": "添加积木",
+    "detail": "serial -> b181"
+  },
+  {
+    "sequence": 370,
+    "action": "填写或选择",
+    "detail": "b181.serialIsVar=true"
+  },
+  {
+    "sequence": 371,
+    "action": "填写或选择",
+    "detail": "b181.serialText=line_xyz"
+  },
+  {
+    "sequence": 372,
+    "action": "拖拽嵌套",
+    "detail": "b181 -> b164"
+  },
+  {
+    "sequence": 373,
+    "action": "添加积木",
+    "detail": "serial -> b182"
+  },
+  {
+    "sequence": 374,
+    "action": "填写或选择",
+    "detail": "b182.serialIsVar=false"
+  },
+  {
+    "sequence": 375,
+    "action": "填写或选择",
+    "detail": "b182.serialText=\\r\\n"
+  },
+  {
+    "sequence": 376,
+    "action": "拖拽嵌套",
+    "detail": "b182 -> b164"
+  },
+  {
+    "sequence": 377,
+    "action": "添加积木",
+    "detail": "paramapi -> b183"
+  },
+  {
+    "sequence": 378,
+    "action": "选择预设",
+    "detail": "b183.param-api-preset=ble_send_var"
+  },
+  {
+    "sequence": 379,
+    "action": "填写或选择",
+    "detail": "b183.paramA=line_xyz"
+  },
+  {
+    "sequence": 380,
+    "action": "拖拽嵌套",
+    "detail": "b183 -> b164"
+  },
+  {
+    "sequence": 381,
+    "action": "添加积木",
+    "detail": "if -> b184"
+  },
+  {
+    "sequence": 382,
+    "action": "填写或选择",
+    "detail": "b184.conditionMode=compare"
+  },
+  {
+    "sequence": 383,
+    "action": "填写或选择",
+    "detail": "b184.conditionVar=light"
+  },
+  {
+    "sequence": 384,
+    "action": "填写或选择",
+    "detail": "b184.conditionOperator=>"
+  },
+  {
+    "sequence": 385,
+    "action": "填写或选择",
+    "detail": "b184.conditionValueMode=number"
+  },
+  {
+    "sequence": 386,
+    "action": "填写或选择",
+    "detail": "b184.conditionValue=50"
+  },
+  {
+    "sequence": 387,
+    "action": "添加积木",
+    "detail": "if -> b185"
+  },
+  {
+    "sequence": 388,
+    "action": "填写或选择",
+    "detail": "b185.conditionMode=compare"
+  },
+  {
+    "sequence": 389,
+    "action": "填写或选择",
+    "detail": "b185.conditionVar=alarm"
+  },
+  {
+    "sequence": 390,
+    "action": "填写或选择",
+    "detail": "b185.conditionOperator==="
+  },
+  {
+    "sequence": 391,
+    "action": "填写或选择",
+    "detail": "b185.conditionValueMode=bool"
+  },
+  {
+    "sequence": 392,
+    "action": "填写或选择",
+    "detail": "b185.conditionValue=false"
+  },
+  {
+    "sequence": 393,
+    "action": "添加积木",
+    "detail": "button -> b186"
+  },
+  {
+    "sequence": 394,
+    "action": "选择预设",
+    "detail": "b186.action-preset=red_on"
+  },
+  {
+    "sequence": 395,
+    "action": "拖拽嵌套",
+    "detail": "b186 -> b185"
+  },
+  {
+    "sequence": 396,
+    "action": "添加积木",
+    "detail": "button -> b187"
+  },
+  {
+    "sequence": 397,
+    "action": "选择预设",
+    "detail": "b187.action-preset=beep"
+  },
+  {
+    "sequence": 398,
+    "action": "拖拽嵌套",
+    "detail": "b187 -> b185"
+  },
+  {
+    "sequence": 399,
+    "action": "添加积木",
+    "detail": "paramapi -> b188"
+  },
+  {
+    "sequence": 400,
+    "action": "选择预设",
+    "detail": "b188.param-api-preset=tts_say_nowait"
+  },
+  {
+    "sequence": 401,
+    "action": "填写或选择",
+    "detail": "b188.paramA=LIGHT ALARM"
+  },
+  {
+    "sequence": 402,
+    "action": "拖拽嵌套",
+    "detail": "b188 -> b185"
+  },
+  {
+    "sequence": 403,
+    "action": "添加积木",
+    "detail": "setvar -> b189"
+  },
+  {
+    "sequence": 404,
+    "action": "填写或选择",
+    "detail": "b189.setTarget=alarm"
+  },
+  {
+    "sequence": 405,
+    "action": "填写或选择",
+    "detail": "b189.setValueMode=bool"
+  },
+  {
+    "sequence": 406,
+    "action": "填写或选择",
+    "detail": "b189.setValue=true"
+  },
+  {
+    "sequence": 407,
+    "action": "拖拽嵌套",
+    "detail": "b189 -> b185"
+  },
+  {
+    "sequence": 408,
+    "action": "拖拽嵌套",
+    "detail": "b185 -> b184"
+  },
+  {
+    "sequence": 409,
+    "action": "拖拽嵌套",
+    "detail": "b184 -> b164"
+  },
+  {
+    "sequence": 410,
+    "action": "添加积木",
+    "detail": "if -> b190"
+  },
+  {
+    "sequence": 411,
+    "action": "填写或选择",
+    "detail": "b190.conditionMode=compare"
+  },
+  {
+    "sequence": 412,
+    "action": "填写或选择",
+    "detail": "b190.conditionVar=light"
+  },
+  {
+    "sequence": 413,
+    "action": "填写或选择",
+    "detail": "b190.conditionOperator=<="
+  },
+  {
+    "sequence": 414,
+    "action": "填写或选择",
+    "detail": "b190.conditionValueMode=number"
+  },
+  {
+    "sequence": 415,
+    "action": "填写或选择",
+    "detail": "b190.conditionValue=50"
+  },
+  {
+    "sequence": 416,
+    "action": "添加积木",
+    "detail": "button -> b191"
+  },
+  {
+    "sequence": 417,
+    "action": "选择预设",
+    "detail": "b191.action-preset=red_off"
+  },
+  {
+    "sequence": 418,
+    "action": "拖拽嵌套",
+    "detail": "b191 -> b190"
+  },
+  {
+    "sequence": 419,
+    "action": "添加积木",
+    "detail": "setvar -> b192"
+  },
+  {
+    "sequence": 420,
+    "action": "填写或选择",
+    "detail": "b192.setTarget=alarm"
+  },
+  {
+    "sequence": 421,
+    "action": "填写或选择",
+    "detail": "b192.setValueMode=bool"
+  },
+  {
+    "sequence": 422,
+    "action": "填写或选择",
+    "detail": "b192.setValue=false"
+  },
+  {
+    "sequence": 423,
+    "action": "拖拽嵌套",
+    "detail": "b192 -> b190"
+  },
+  {
+    "sequence": 424,
+    "action": "拖拽嵌套",
+    "detail": "b190 -> b164"
+  },
+  {
+    "sequence": 425,
+    "action": "添加积木",
+    "detail": "if -> b193"
+  },
+  {
+    "sequence": 426,
+    "action": "填写或选择",
+    "detail": "b193.conditionMode=lcdinactive"
+  },
+  {
+    "sequence": 427,
+    "action": "添加积木",
+    "detail": "lcd -> b194"
+  },
+  {
+    "sequence": 428,
+    "action": "填写或选择",
+    "detail": "b194.lcdIsVar=true"
+  },
+  {
+    "sequence": 429,
+    "action": "填写或选择",
+    "detail": "b194.lcdText=line_env"
+  },
+  {
+    "sequence": 430,
+    "action": "填写或选择",
+    "detail": "b194.row=0"
+  },
+  {
+    "sequence": 431,
+    "action": "填写或选择",
+    "detail": "b194.col=0"
+  },
+  {
+    "sequence": 432,
+    "action": "拖拽嵌套",
+    "detail": "b194 -> b193"
+  },
+  {
+    "sequence": 433,
+    "action": "添加积木",
+    "detail": "lcd -> b195"
+  },
+  {
+    "sequence": 434,
+    "action": "填写或选择",
+    "detail": "b195.lcdIsVar=true"
+  },
+  {
+    "sequence": 435,
+    "action": "填写或选择",
+    "detail": "b195.lcdText=line_xyz"
+  },
+  {
+    "sequence": 436,
+    "action": "填写或选择",
+    "detail": "b195.row=1"
+  },
+  {
+    "sequence": 437,
+    "action": "填写或选择",
+    "detail": "b195.col=0"
+  },
+  {
+    "sequence": 438,
+    "action": "拖拽嵌套",
+    "detail": "b195 -> b193"
+  },
+  {
+    "sequence": 439,
+    "action": "添加积木",
+    "detail": "lcd -> b196"
+  },
+  {
+    "sequence": 440,
+    "action": "填写或选择",
+    "detail": "b196.lcdIsVar=true"
+  },
+  {
+    "sequence": 441,
+    "action": "填写或选择",
+    "detail": "b196.lcdText=saved"
+  },
+  {
+    "sequence": 442,
+    "action": "填写或选择",
+    "detail": "b196.row=2"
+  },
+  {
+    "sequence": 443,
+    "action": "填写或选择",
+    "detail": "b196.col=0"
+  },
+  {
+    "sequence": 444,
+    "action": "拖拽嵌套",
+    "detail": "b196 -> b193"
+  },
+  {
+    "sequence": 445,
+    "action": "拖拽嵌套",
+    "detail": "b193 -> b164"
+  },
+  {
+    "sequence": 446,
+    "action": "拖拽嵌套",
+    "detail": "b164 -> b124"
+  },
+  {
+    "sequence": 447,
+    "action": "下载",
+    "detail": "main.py"
+  },
+  {
+    "sequence": 448,
+    "action": "下载",
+    "detail": "easy_api_main_builder_configured.html"
+  }
+]

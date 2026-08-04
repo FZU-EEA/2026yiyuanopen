@@ -1,0 +1,76 @@
+{
+  "id": "qh06",
+  "title": "光温湿加速度融合风控",
+  "prompt": "用功能块完成多传感器融合：启动区启用光敏、温湿度、加速度、GPIO、PWM、LCD、UART；慢速刷新区读取光照、温度、湿度、X/Y/Z，加工成文本并同页显示；若光照>100 且温度>30 且湿度>70，则 D3 输出高电平并启动 500Hz/60% PWM，否则串口持续输出融合摘要。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启动区启用光敏、温湿度、加速度、GPIO、PWM、LCD、UART。",
+    "慢速刷新框读取 light_value、wendu、shidu、x、y、z。",
+    "六个读取值全部保留两位小数。",
+    "拼接 L/T/H/X/Y/Z 多行摘要并在 LCD 同页显示。",
+    "添加如果判断：light_value > 100 and wendu > 30 and shidu > 70。",
+    "满足条件时 D3 高电平、D3 PWM 500Hz/60%，并发送 FUSION:ALARM。",
+    "常规路径输出传感器摘要到 UART2。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "wenhumi", "enabled": "1" },
+    { "type": "enable", "module": "jiasudu", "enabled": "1" },
+    { "type": "enable", "module": "gpio", "enabled": "1" },
+    { "type": "enable", "module": "pwm", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "light", "varName": "light_value" },
+        { "type": "read", "readKey": "temperature", "varName": "wendu" },
+        { "type": "read", "readKey": "humidity", "varName": "shidu" },
+        { "type": "read", "readKey": "axis_x", "varName": "x" },
+        { "type": "read", "readKey": "axis_y", "varName": "y" },
+        { "type": "read", "readKey": "axis_z", "varName": "z" },
+        { "type": "format", "formatKey": "light", "sourceName": "light_value", "targetName": "light_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "temperature", "sourceName": "wendu", "targetName": "temp_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "humidity", "sourceName": "shidu", "targetName": "humi_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "axis_x", "sourceName": "x", "targetName": "x_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "axis_y", "sourceName": "y", "targetName": "y_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "axis_z", "sourceName": "z", "targetName": "z_text", "blockDigits": "2" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "L:", "joinMode2": "var", "joinValue2": "light_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_l" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "T:", "joinMode2": "var", "joinValue2": "temp_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_t" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "H:", "joinMode2": "var", "joinValue2": "humi_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_h" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "X:", "joinMode2": "var", "joinValue2": "x_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_x" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "Y:", "joinMode2": "var", "joinValue2": "y_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_y" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "Z:", "joinMode2": "var", "joinValue2": "z_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_z" },
+        {
+          "type": "if",
+          "condition": "light_value > 100 and wendu > 30 and shidu > 70",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "gpio_write", "paramA": "D3", "paramB": "1" },
+            { "type": "paramapi", "paramApiKey": "pwm_start", "paramA": "D3", "paramB": "500", "paramC": "60" },
+            { "type": "serial", "serialIsVar": false, "serialText": "FUSION:ALARM\\r\\n" }
+          ]
+        },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_l", "row": "0", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_t", "row": "1", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_h", "row": "2", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_x", "row": "3", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_y", "row": "4", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_z", "row": "5", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_l" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_t" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_h" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

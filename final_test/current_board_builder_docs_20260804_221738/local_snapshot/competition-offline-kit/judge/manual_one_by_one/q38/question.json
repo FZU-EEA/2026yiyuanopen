@@ -1,0 +1,51 @@
+{
+  "id": "q38",
+  "title": "快速慢速轮询组合",
+  "prompt": "快速轮询按键，慢速刷新光敏数据显示。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用按键、光敏、LCD、UART 模块。",
+    "快速轮询框中读取按键事件，有事件就通过 UART2 输出 KEY。",
+    "慢速刷新框中读取光敏值，保留两位小数，拼接 Light: 后显示到 LCD 并通过 UART2 输出。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        { "type": "read", "readKey": "button", "varName": "key_event" },
+        {
+          "type": "if",
+          "condition": "key_event",
+          "children": [
+            { "type": "serial", "serialIsVar": false, "serialText": "KEY:" },
+            { "type": "serial", "serialIsVar": true, "serialText": "key_event" },
+            { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "light", "varName": "light_value" },
+        { "type": "format", "formatKey": "light", "sourceName": "light_value", "targetName": "light_text", "blockDigits": "2" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "Light:", "joinMode2": "var", "joinValue2": "light_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "show_text" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "show_text", "row": "0", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "show_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

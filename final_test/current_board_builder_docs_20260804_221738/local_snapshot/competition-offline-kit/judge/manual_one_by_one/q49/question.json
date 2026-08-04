@@ -1,0 +1,57 @@
+{
+  "id": "q49",
+  "title": "定位与 BLE 状态同显",
+  "prompt": "LCD 显示定位来源、Lat、Lon、BLE 信息，UART2 同步输出。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 GNSS、LBS、BLE、LCD、UART 模块。",
+    "拖入慢速轮询框。",
+    "拖入定位读取模块，读取 location_data、location_source、lat_value、lon_value。",
+    "拖入 BLE 信息读取模块，保存到 ble_read_text。",
+    "拖入拼接模块生成 LCD 四行：SRC、Lat、Lon、BLE。",
+    "拖入 LCD 显示模块，同页显示四行。",
+    "拖入 UART2 发送模块，单行同步输出定位和 BLE 信息。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "gnss", "enabled": "1" },
+    { "type": "enable", "module": "lbs", "enabled": "1" },
+    { "type": "enable", "module": "ble", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "location_data", "varName": "location_data" },
+        { "type": "read", "readKey": "location_source", "varName": "location_source" },
+        { "type": "read", "readKey": "lat_value", "varName": "lat_value" },
+        { "type": "read", "readKey": "lon_value", "varName": "lon_value" },
+        { "type": "read", "readKey": "ble", "varName": "ble_read_text" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "SRC:", "joinMode2": "var", "joinValue2": "location_source", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_row0" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "Lat:", "joinMode2": "var", "joinValue2": "lat_value", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_row1" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "Lon:", "joinMode2": "var", "joinValue2": "lon_value", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_row2" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "BLE:", "joinMode2": "var", "joinValue2": "ble_read_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_row3" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_row0", "row": "0", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_row1", "row": "1", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_row2", "row": "2", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_row3", "row": "3", "col": "0" },
+        { "type": "serial", "serialIsVar": false, "serialText": "SRC:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "location_source" },
+        { "type": "serial", "serialIsVar": false, "serialText": " Lat:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "lat_value" },
+        { "type": "serial", "serialIsVar": false, "serialText": " Lon:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "lon_value" },
+        { "type": "serial", "serialIsVar": false, "serialText": " BLE:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "ble_read_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

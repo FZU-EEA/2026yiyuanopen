@@ -1,0 +1,50 @@
+{
+  "id": "q15",
+  "title": "串口单行总览",
+  "prompt": "UART2 每秒单行输出光敏、温度、湿度和按键 ADC。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用光敏、I2C、温湿度、按键、UART 模块。",
+    "拖入慢速刷新框。",
+    "读取光敏、温度、湿度、按键 ADC 到变量。",
+    "分别拖入保留小数模块，统一保留 2 位小数。",
+    "拖入多个串口发送模块，按一行发送 L、T、H、ADC 标题和值，最后发送换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "i2c", "enabled": "1" },
+    { "type": "enable", "module": "wenhumi", "enabled": "1" },
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "light", "varName": "light_value" },
+        { "type": "read", "readKey": "temperature", "varName": "wendu" },
+        { "type": "read", "readKey": "humidity", "varName": "shidu" },
+        { "type": "read", "readKey": "button_adc", "varName": "key_adc" },
+        { "type": "format", "formatKey": "light", "sourceName": "light_value", "targetName": "light_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "temperature", "sourceName": "wendu", "targetName": "wendu_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "humidity", "sourceName": "shidu", "targetName": "shidu_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "button_adc", "sourceName": "key_adc", "targetName": "key_adc_text", "blockDigits": "2" },
+        { "type": "serial", "serialIsVar": false, "serialText": "L:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "light_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": " T:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "wendu_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": " H:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "shidu_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": " ADC:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "key_adc_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

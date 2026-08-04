@@ -1,0 +1,38 @@
+{
+  "id": "q32",
+  "title": "文字拼接显示",
+  "prompt": "拼接 Light: 和光敏两位小数值，LCD 与 UART2 输出完整文本。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用光敏、LCD、UART 模块。",
+    "拖入慢速刷新框。",
+    "读取光敏值到 light_value。",
+    "拖入保留小数模块，把 light_value 保留 2 位到 light_text。",
+    "拖入文字拼接模块，把 Light: 与 light_text 拼接成 show_text。",
+    "LCD 显示 show_text，并通过 UART2 输出 show_text。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "light", "varName": "light_value" },
+        { "type": "format", "formatKey": "light", "sourceName": "light_value", "targetName": "light_text", "blockDigits": "2" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "Light:", "joinMode2": "var", "joinValue2": "light_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "show_text" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "show_text", "row": "0", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "show_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

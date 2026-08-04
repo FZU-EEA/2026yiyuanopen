@@ -1,0 +1,78 @@
+{
+  "id": "qh04",
+  "title": "按键驱动 TTS 录放音状态机",
+  "prompt": "用常用功能块做音频状态机：启动区启用按键、音频、存储、LCD、UART；快速轮询区上键短按设置音量并播报 TTS，中心键长按录音到 SD，下降键短按播放该音频，右键短按停止播放；慢速刷新区显示最后一次按键事件。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启动区启用按键、音频、存储卡、LCD、UART。",
+    "快速轮询框读取按键事件到 key_event。",
+    "上键短按分支设置音量 10，TTS 播报 QH04 START，并串口输出 TTS。",
+    "中心键长按分支录音到 SD:qh04.wav，时长 2500ms，并串口输出 REC。",
+    "下键短按分支播放 SD:qh04.wav，并串口输出 PLAY。",
+    "右键短按分支停止播放，并串口输出 STOP。",
+    "慢速刷新框把 key_event 拼接成 KEY:xxx 显示在 LCD 第 0 行并回传 UART2。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "yinpin", "enabled": "1" },
+    { "type": "enable", "module": "cunchu", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        { "type": "read", "readKey": "button", "varName": "key_event" },
+        {
+          "type": "if",
+          "condition": "key_event and key_event[0] == \"up\" and key_event[1] == \"short\"",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "set_volume", "paramA": "10" },
+            { "type": "paramapi", "paramApiKey": "tts_say", "paramA": "QH04 START" },
+            { "type": "serial", "serialIsVar": false, "serialText": "QH04:TTS\\r\\n" }
+          ]
+        },
+        {
+          "type": "if",
+          "condition": "key_event and key_event[0] == \"center\" and key_event[1] == \"long\"",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "record_audio", "paramA": "SD:qh04.wav", "paramB": "2500" },
+            { "type": "serial", "serialIsVar": false, "serialText": "QH04:REC\\r\\n" }
+          ]
+        },
+        {
+          "type": "if",
+          "condition": "key_event and key_event[0] == \"down\" and key_event[1] == \"short\"",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "play_audio", "paramA": "SD:qh04.wav" },
+            { "type": "serial", "serialIsVar": false, "serialText": "QH04:PLAY\\r\\n" }
+          ]
+        },
+        {
+          "type": "if",
+          "condition": "key_event and key_event[0] == \"right\" and key_event[1] == \"short\"",
+          "children": [
+            { "type": "button", "actionKey": "stop_play" },
+            { "type": "serial", "serialIsVar": false, "serialText": "QH04:STOP\\r\\n" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "join", "joinMode1": "text", "joinValue1": "KEY:", "joinMode2": "var", "joinValue2": "key_event", "joinMode3": "text", "joinValue3": "", "joinTarget": "key_text" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "key_text", "row": "0", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "key_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

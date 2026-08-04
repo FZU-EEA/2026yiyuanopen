@@ -1,0 +1,68 @@
+{
+  "id": "qh09",
+  "title": "GPIO/PWM/SPI/I2C 总线联动",
+  "prompt": "只用功能块完成总线联动：启动区启用 GPIO、PWM、SPI、I2C、UART、LCD；快速轮询区读取 D3，D3 高时启动 D2 PWM 并 SPI 发送 FAST_H，D3 低时停止 PWM；慢速刷新区扫描 I2C、SPI 发送 SLOW_PING，把两项结果同页显示并通过 UART2 输出。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启动区启用 GPIO、PWM、SPI、I2C、UART、LCD。",
+    "快速轮询框读取 D3 到 gpio_value。",
+    "D3 为高时启动 D2 的 1000Hz/50% PWM，SPI 发送 FAST_H，并串口输出 GPIO:H。",
+    "D3 为低时停止 PWM，并串口输出 GPIO:L。",
+    "慢速刷新框扫描 I2C 到 i2c_addrs，并 SPI 发送 SLOW_PING 到 spi_result。",
+    "LCD 同页显示 I2C 和 SPI 两行，UART2 输出两项结果。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "gpio", "enabled": "1" },
+    { "type": "enable", "module": "pwm", "enabled": "1" },
+    { "type": "enable", "module": "spi", "enabled": "1" },
+    { "type": "enable", "module": "i2c", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        { "type": "paramapi", "paramApiKey": "gpio_read", "paramOutputVar": "gpio_value", "paramA": "D3" },
+        {
+          "type": "if",
+          "condition": "gpio_value == 1",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "pwm_start", "paramA": "D2", "paramB": "1000", "paramC": "50" },
+            { "type": "paramapi", "paramApiKey": "spi_send", "paramOutputVar": "spi_fast", "paramA": "FAST_H" },
+            { "type": "serial", "serialIsVar": false, "serialText": "GPIO:H\\r\\n" }
+          ]
+        },
+        {
+          "type": "if",
+          "condition": "gpio_value == 0",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "pwm_stop" },
+            { "type": "serial", "serialIsVar": false, "serialText": "GPIO:L\\r\\n" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "paramapi", "paramApiKey": "i2c_scan", "paramOutputVar": "i2c_addrs" },
+        { "type": "paramapi", "paramApiKey": "spi_send", "paramOutputVar": "spi_result", "paramA": "SLOW_PING" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "I2C:", "joinMode2": "var", "joinValue2": "i2c_addrs", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_i2c" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "SPI:", "joinMode2": "var", "joinValue2": "spi_result", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_spi" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_i2c", "row": "0", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_spi", "row": "1", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_i2c" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_spi" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

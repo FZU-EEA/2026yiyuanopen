@@ -1,0 +1,36 @@
+{
+  "id": "q27",
+  "title": "数字排序升序",
+  "prompt": "把 3,1,2,9,5 升序排序，LCD 和 UART2 输出结果。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 LCD 与 UART 模块。",
+    "拖入慢速刷新框。",
+    "拖入排序模块，直接输入数字 3,1,2,9,5，方向选择从小到大，输出变量 sorted_values。",
+    "拖入文字拼接模块，把 SORT: 与变量 sorted_values 拼接成 show_text。",
+    "拖入 LCD 显示变量 show_text。",
+    "拖入串口发送变量 show_text 和换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "sort", "sortSourceMode": "text", "sortSource": "3,1,2,9,5", "sortTarget": "sorted_values", "sortReverse": "false" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "SORT:", "joinMode2": "var", "joinValue2": "sorted_values", "joinMode3": "text", "joinValue3": "", "joinTarget": "show_text" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "show_text", "row": "0", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "show_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+﻿{
+  "id": "q06",
+  "title": "GPIO 输入读取",
+  "prompt": "读取 D3 电平，LCD 显示 GPIO 值，UART2 输出 GPIO:D3=value。",
+  "inputs": { "displayCycles": "None", "buttonPollMs": "20", "sensorRefreshMs": "1000", "defaultDigits": "2", "uartId": "2", "uartBaudrate": "115200", "uartTimeout": "1000" },
+  "manual_steps": [
+    "启用 GPIO、LCD、UART 模块。",
+    "拖入慢速刷新框。",
+    "用参数接口读取 GPIO D3 到 gpio_value。",
+    "用保留小数积木把 gpio_value 转成 gpio_text。",
+    "LCD 显示 D3: 和 gpio_text。",
+    "UART2 输出 GPIO:D3= 和 gpio_text。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "gpio", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "slowloop", "children": [
+      { "type": "paramapi", "paramApiKey": "gpio_read", "paramA": "D3", "paramOutputVar": "gpio_value" },
+      { "type": "format", "formatKey": "light", "sourceName": "gpio_value", "targetName": "gpio_text", "blockDigits": "0" },
+      { "type": "lcd", "lcdIsVar": false, "lcdText": "D3:", "row": "0", "col": "0" },
+      { "type": "lcd", "lcdIsVar": true, "lcdText": "gpio_text", "row": "0", "col": "3" },
+      { "type": "serial", "serialIsVar": false, "serialText": "GPIO:D3=" },
+      { "type": "serial", "serialIsVar": true, "serialText": "gpio_text" },
+      { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+    ] }
+  ]
+}

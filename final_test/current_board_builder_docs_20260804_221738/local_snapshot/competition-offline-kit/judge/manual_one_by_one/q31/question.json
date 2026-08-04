@@ -1,0 +1,37 @@
+{
+  "id": "q31",
+  "title": "平均值计算",
+  "prompt": "计算 10,2,8,4 平均值，保留两位小数后输出。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 LCD 与 UART 模块。",
+    "拖入慢速刷新框。",
+    "拖入统计模块，算法选择平均值，数字列表填写 10,2,8,4，输出变量 stat_value。",
+    "拖入保留小数模块，把 stat_value 保留 2 位到 stat_text。",
+    "拖入文字拼接模块，把 AVG: 与变量 stat_text 拼接成 show_text。",
+    "LCD 显示 show_text，并通过 UART2 输出 show_text。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "stat", "statFunc": "pingjunzhi", "statSourceMode": "text", "statSource": "10,2,8,4", "statTarget": "stat_value" },
+        { "type": "format", "formatKey": "light", "sourceName": "stat_value", "targetName": "stat_text", "blockDigits": "2" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "AVG:", "joinMode2": "var", "joinValue2": "stat_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "show_text" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "show_text", "row": "0", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "show_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

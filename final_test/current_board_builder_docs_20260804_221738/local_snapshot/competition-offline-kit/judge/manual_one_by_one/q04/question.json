@@ -1,0 +1,35 @@
+﻿{
+  "id": "q04",
+  "title": "温湿度同页显示",
+  "prompt": "温度和湿度各保留两位小数，LCD 同页显示，UART2 单行输出。",
+  "inputs": { "displayCycles": "None", "buttonPollMs": "20", "sensorRefreshMs": "1000", "defaultDigits": "2", "uartId": "2", "uartBaudrate": "115200", "uartTimeout": "1000" },
+  "manual_steps": [
+    "启用 I2C、温湿度、LCD、UART 模块。",
+    "拖入慢速刷新框。",
+    "读取温度到 temp、湿度到 humi。",
+    "分别用保留小数积木生成 temp_text 和 humi_text。",
+    "LCD 第 0 行显示 T，第 1 行显示 H。",
+    "UART2 单行发送 T/H 数据。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "i2c", "enabled": "1" },
+    { "type": "enable", "module": "wenhumi", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "slowloop", "children": [
+      { "type": "read", "readKey": "temperature", "varName": "temp" },
+      { "type": "format", "formatKey": "temperature", "sourceName": "temp", "targetName": "temp_text", "blockDigits": "2" },
+      { "type": "read", "readKey": "humidity", "varName": "humi" },
+      { "type": "format", "formatKey": "humidity", "sourceName": "humi", "targetName": "humi_text", "blockDigits": "2" },
+      { "type": "lcd", "lcdIsVar": false, "lcdText": "T:", "row": "0", "col": "0" },
+      { "type": "lcd", "lcdIsVar": true, "lcdText": "temp_text", "row": "0", "col": "2" },
+      { "type": "lcd", "lcdIsVar": false, "lcdText": "H:", "row": "1", "col": "0" },
+      { "type": "lcd", "lcdIsVar": true, "lcdText": "humi_text", "row": "1", "col": "2" },
+      { "type": "serial", "serialIsVar": false, "serialText": "T:" },
+      { "type": "serial", "serialIsVar": true, "serialText": "temp_text" },
+      { "type": "serial", "serialIsVar": false, "serialText": " H:" },
+      { "type": "serial", "serialIsVar": true, "serialText": "humi_text" },
+      { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+    ] }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "id": "q18",
+  "title": "存储卡删除",
+  "prompt": "删除 SD:test.txt 并通过 UART2 输出 REMOVE_OK。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用存储卡与 UART 模块。",
+    "拖入慢速刷新框。",
+    "拖入参数接口，选择存储卡删除文件，路径填写 SD:test.txt。",
+    "拖入串口发送模块，发送 REMOVE_OK 和换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "cunchu", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "paramapi", "paramApiKey": "file_remove", "paramA": "SD:test.txt" },
+        { "type": "serial", "serialIsVar": false, "serialText": "REMOVE_OK\\r\\n" }
+      ]
+    }
+  ]
+}

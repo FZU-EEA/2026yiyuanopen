@@ -1,0 +1,54 @@
+{
+  "id": "qh07",
+  "title": "离线评分排序与三统计量",
+  "prompt": "用常用功能块实现离线裁判评分：启动区启用 LCD、UART；慢速刷新区对 93,88,70,99,87,95,91,76,84,100 从大到小排序，同时计算最大值、最小值、平均值，所有数值保留两位小数后同页显示并通过 UART2 输出。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启动区启用 LCD、UART。",
+    "慢速刷新框添加数字排序，输入 93,88,70,99,87,95,91,76,84,100，方向选择从大到小，输出 sorted_scores。",
+    "添加最大值、最小值、平均值三个统计模块，输入同一数字列表。",
+    "三个统计值分别保留两位小数。",
+    "拼接 MAX、MIN、AVG 三行，LCD 同页显示。",
+    "UART2 输出排序结果和三个统计量。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "sort", "sortSourceMode": "text", "sortSource": "93,88,70,99,87,95,91,76,84,100", "sortTarget": "sorted_scores", "sortReverse": "true" },
+        { "type": "stat", "statFunc": "zuidazhi", "statSourceMode": "text", "statSource": "93,88,70,99,87,95,91,76,84,100", "statTarget": "max_score" },
+        { "type": "stat", "statFunc": "zuixiao", "statSourceMode": "text", "statSource": "93,88,70,99,87,95,91,76,84,100", "statTarget": "min_score" },
+        { "type": "stat", "statFunc": "pingjunzhi", "statSourceMode": "text", "statSource": "93,88,70,99,87,95,91,76,84,100", "statTarget": "avg_score" },
+        { "type": "format", "formatKey": "light", "sourceName": "max_score", "targetName": "max_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "light", "sourceName": "min_score", "targetName": "min_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "light", "sourceName": "avg_score", "targetName": "avg_text", "blockDigits": "2" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "MAX:", "joinMode2": "var", "joinValue2": "max_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_max" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "MIN:", "joinMode2": "var", "joinValue2": "min_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_min" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "AVG:", "joinMode2": "var", "joinValue2": "avg_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_avg" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "SORT:", "joinMode2": "var", "joinValue2": "sorted_scores", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_sort" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_max", "row": "0", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_min", "row": "1", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_avg", "row": "2", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_sort", "row": "3", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_sort" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_max" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_min" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_avg" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

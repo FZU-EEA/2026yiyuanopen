@@ -1,0 +1,32 @@
+{
+  "id": "q41",
+  "title": "HMI 菜单入口",
+  "prompt": "启用 HMI 菜单并通过 UART2 输出 HMI_READY。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 HMI、LCD、按键、UART 模块。",
+    "拖入慢速刷新框。",
+    "拖入串口发送模块，输出 HMI_READY 和换行。",
+    "说明：本题验证菜单入口初始化，不进入 30 秒阻塞菜单循环。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "hmi", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "serial", "serialIsVar": false, "serialText": "HMI_READY\\r\\n" }
+      ]
+    }
+  ]
+}

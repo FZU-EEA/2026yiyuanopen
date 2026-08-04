@@ -1,0 +1,110 @@
+{
+  "id": "q50",
+  "title": "综合比赛离线展示",
+  "prompt": "启用所有范围模块；快速轮询按键，慢速读取传感器、定位、LTE、BLE；LCD 同页显示关键数据，UART2 单行输出全部可展示信息。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 LED、按键、定时器、光敏、I2C、温湿度、加速度、GPIO、PWM、蜂鸣器、LCD、SPI、UART、RS232、RS485、存储、音频、LTE、BLE、GNSS、LBS 模块。",
+    "拖入快速轮询框，读取按键事件；有按键动作时通过 UART2 输出 KEY。",
+    "拖入慢速轮询框，读取光敏、温度、湿度、X/Y/Z、按键 ADC、LTE、BLE、GNSS/LBS 定位数据。",
+    "对除 Lat/Lon 以外的数字使用保留两位小数模块。",
+    "拼接 LCD 四行：传感器概览、三轴概览、定位概览、LTE/BLE 概览。",
+    "拖入 LCD 显示模块，同页显示四行。",
+    "拖入 UART2 发送模块，单行输出所有可展示信息。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "led", "enabled": "1" },
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "timer", "enabled": "1" },
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "i2c", "enabled": "1" },
+    { "type": "enable", "module": "wenhumi", "enabled": "1" },
+    { "type": "enable", "module": "jiasudu", "enabled": "1" },
+    { "type": "enable", "module": "gpio", "enabled": "1" },
+    { "type": "enable", "module": "pwm", "enabled": "1" },
+    { "type": "enable", "module": "fengmingqi", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "spi", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "enable", "module": "rs232", "enabled": "1" },
+    { "type": "enable", "module": "rs485", "enabled": "1" },
+    { "type": "enable", "module": "cunchu", "enabled": "1" },
+    { "type": "enable", "module": "yinpin", "enabled": "1" },
+    { "type": "enable", "module": "lte", "enabled": "1" },
+    { "type": "enable", "module": "ble", "enabled": "1" },
+    { "type": "enable", "module": "gnss", "enabled": "1" },
+    { "type": "enable", "module": "lbs", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        { "type": "read", "readKey": "button", "varName": "key_event" },
+        {
+          "type": "if",
+          "condition": "key_event",
+          "children": [
+            { "type": "serial", "serialIsVar": false, "serialText": "KEY:" },
+            { "type": "serial", "serialIsVar": true, "serialText": "key_event" },
+            { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "light", "varName": "light_value" },
+        { "type": "format", "formatKey": "light", "sourceName": "light_value", "targetName": "light_text", "blockDigits": "2" },
+        { "type": "read", "readKey": "temperature", "varName": "wendu" },
+        { "type": "format", "formatKey": "temperature", "sourceName": "wendu", "targetName": "wendu_text", "blockDigits": "2" },
+        { "type": "read", "readKey": "humidity", "varName": "shidu" },
+        { "type": "format", "formatKey": "humidity", "sourceName": "shidu", "targetName": "shidu_text", "blockDigits": "2" },
+        { "type": "read", "readKey": "axis_x", "varName": "x" },
+        { "type": "format", "formatKey": "axis_x", "sourceName": "x", "targetName": "x_text", "blockDigits": "2" },
+        { "type": "read", "readKey": "axis_y", "varName": "y" },
+        { "type": "format", "formatKey": "axis_y", "sourceName": "y", "targetName": "y_text", "blockDigits": "2" },
+        { "type": "read", "readKey": "axis_z", "varName": "z" },
+        { "type": "format", "formatKey": "axis_z", "sourceName": "z", "targetName": "z_text", "blockDigits": "2" },
+        { "type": "read", "readKey": "button_adc", "varName": "key_adc" },
+        { "type": "format", "formatKey": "button_adc", "sourceName": "key_adc", "targetName": "key_adc_text", "blockDigits": "2" },
+        { "type": "read", "readKey": "lte", "varName": "lte_read_text" },
+        { "type": "read", "readKey": "ble", "varName": "ble_read_text" },
+        { "type": "read", "readKey": "location_data", "varName": "location_data" },
+        { "type": "read", "readKey": "location_source", "varName": "location_source" },
+        { "type": "read", "readKey": "lat_value", "varName": "lat_value" },
+        { "type": "read", "readKey": "lon_value", "varName": "lon_value" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "L:", "joinMode2": "var", "joinValue2": "light_text", "joinMode3": "text", "joinValue3": " T:", "joinTarget": "lcd_row0a" },
+        { "type": "join", "joinMode1": "var", "joinValue1": "lcd_row0a", "joinMode2": "var", "joinValue2": "wendu_text", "joinMode3": "text", "joinValue3": " H:", "joinTarget": "lcd_row0b" },
+        { "type": "join", "joinMode1": "var", "joinValue1": "lcd_row0b", "joinMode2": "var", "joinValue2": "shidu_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_row0" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "X:", "joinMode2": "var", "joinValue2": "x_text", "joinMode3": "text", "joinValue3": " Y:", "joinTarget": "lcd_row1a" },
+        { "type": "join", "joinMode1": "var", "joinValue1": "lcd_row1a", "joinMode2": "var", "joinValue2": "y_text", "joinMode3": "text", "joinValue3": " Z:", "joinTarget": "lcd_row1b" },
+        { "type": "join", "joinMode1": "var", "joinValue1": "lcd_row1b", "joinMode2": "var", "joinValue2": "z_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_row1" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "SRC:", "joinMode2": "var", "joinValue2": "location_source", "joinMode3": "text", "joinValue3": " Lat:", "joinTarget": "lcd_row2a" },
+        { "type": "join", "joinMode1": "var", "joinValue1": "lcd_row2a", "joinMode2": "var", "joinValue2": "lat_value", "joinMode3": "text", "joinValue3": " Lon:", "joinTarget": "lcd_row2b" },
+        { "type": "join", "joinMode1": "var", "joinValue1": "lcd_row2b", "joinMode2": "var", "joinValue2": "lon_value", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_row2" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "ADC:", "joinMode2": "var", "joinValue2": "key_adc_text", "joinMode3": "text", "joinValue3": " LTE:", "joinTarget": "lcd_row3a" },
+        { "type": "join", "joinMode1": "var", "joinValue1": "lcd_row3a", "joinMode2": "var", "joinValue2": "lte_read_text", "joinMode3": "text", "joinValue3": " BLE:", "joinTarget": "lcd_row3b" },
+        { "type": "join", "joinMode1": "var", "joinValue1": "lcd_row3b", "joinMode2": "var", "joinValue2": "ble_read_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_row3" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_row0", "row": "0", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_row1", "row": "1", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_row2", "row": "2", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_row3", "row": "3", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "lcd_row0" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "lcd_row1" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "lcd_row2" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "lcd_row3" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

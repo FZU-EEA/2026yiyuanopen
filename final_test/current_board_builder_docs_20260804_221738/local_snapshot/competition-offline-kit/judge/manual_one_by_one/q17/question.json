@@ -1,0 +1,37 @@
+{
+  "id": "q17",
+  "title": "存储卡读取",
+  "prompt": "读取 SD:test.txt 前 128 字节，显示到 LCD 和 UART2。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用存储卡、LCD、UART 模块。",
+    "拖入慢速刷新框。",
+    "拖入参数接口，选择存储卡读文件到变量，路径填写 SD:test.txt，读取长度填写 128，输出变量名填写 file_text。",
+    "拖入文字拼接模块，把 FILE: 与变量 file_text 拼接成 lcd_text。",
+    "拖入 LCD 显示变量 lcd_text。",
+    "拖入串口发送模块，发送变量 lcd_text 和换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "cunchu", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "paramapi", "paramApiKey": "file_read", "paramA": "SD:test.txt", "paramB": "128", "paramOutputVar": "file_text" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "FILE:", "joinMode2": "var", "joinValue2": "file_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "lcd_text" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "lcd_text", "row": "0", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "lcd_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

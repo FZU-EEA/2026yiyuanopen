@@ -1,0 +1,732 @@
+[
+  {
+    "id": "q01",
+    "title": "LED 按键切换测试",
+    "category": "GPIO/按键/LED",
+    "prompt": "上键打开红灯，下键关闭红灯，UART2 输出按键事件。",
+    "modules": [
+      "led",
+      "anjian",
+      "uart"
+    ],
+    "generated_main": "generated_50/q01_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q02",
+    "title": "五向按键 ADC 原始值",
+    "category": "ADC/按键",
+    "prompt": "持续读取五向按键 ADC，LCD 同页显示，UART2 单行输出。",
+    "modules": [
+      "anjian",
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q02_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q03",
+    "title": "光敏传感器两位小数显示",
+    "category": "光敏/算法/LCD/UART",
+    "prompt": "读取光敏 ADC，保留两位小数后显示到 LCD 和 UART2。",
+    "modules": [
+      "guangmin",
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q03_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q04",
+    "title": "温湿度同页显示",
+    "category": "I2C/温湿度/LCD/UART",
+    "prompt": "温度和湿度各保留两位小数，LCD 同页显示，UART2 单行输出。",
+    "modules": [
+      "i2c",
+      "wenhumi",
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q04_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q05",
+    "title": "三轴加速度显示",
+    "category": "I2C/加速度/LCD/UART",
+    "prompt": "读取 X/Y/Z 三轴，保留两位小数，LCD 三行显示，UART2 单行输出。",
+    "modules": [
+      "i2c",
+      "jiasudu",
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q05_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q06",
+    "title": "GPIO 输入读取",
+    "category": "GPIO/UART",
+    "prompt": "读取 D3 电平，LCD 显示 GPIO 值，UART2 输出 GPIO:D3=value。",
+    "modules": [
+      "gpio",
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q06_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q07",
+    "title": "GPIO 输出控制",
+    "category": "GPIO/按键",
+    "prompt": "上键使 D3 输出高电平，下键使 D3 输出低电平。",
+    "modules": [
+      "gpio",
+      "anjian",
+      "uart"
+    ],
+    "generated_main": "generated_50/q07_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q08",
+    "title": "PWM 启停",
+    "category": "PWM/按键",
+    "prompt": "center 启动 D3 PWM 1kHz 50%，left 停止 PWM。",
+    "modules": [
+      "pwm",
+      "anjian",
+      "uart"
+    ],
+    "generated_main": "generated_50/q08_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q09",
+    "title": "蜂鸣器报警阈值",
+    "category": "光敏/蜂鸣器/条件",
+    "prompt": "光敏值大于 30000 时蜂鸣器响一下，并输出报警。",
+    "modules": [
+      "guangmin",
+      "fengmingqi",
+      "uart"
+    ],
+    "generated_main": "generated_50/q09_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q10",
+    "title": "I2C 地址扫描",
+    "category": "I2C/LCD/UART",
+    "prompt": "扫描 I2C 地址列表，并显示到 LCD 与 UART2。",
+    "modules": [
+      "i2c",
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q10_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q11",
+    "title": "SPI 发送",
+    "category": "SPI/UART",
+    "prompt": "通过 SPI 发送 TEST，并把返回结果通过 UART2 输出。",
+    "modules": [
+      "spi",
+      "uart"
+    ],
+    "generated_main": "generated_50/q11_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q12",
+    "title": "UART2 等待命令",
+    "category": "UART2",
+    "prompt": "等待 UART2 输入，收到内容后回显到 UART2。",
+    "modules": [
+      "uart"
+    ],
+    "generated_main": "generated_50/q12_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q13",
+    "title": "UART2 接收转发",
+    "category": "UART2/LED",
+    "prompt": "读取 UART2 文本并回显；不使用 USART_A。",
+    "modules": [
+      "uart",
+      "led"
+    ],
+    "generated_main": "generated_50/q13_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q14",
+    "title": "LCD 同页传感器总览",
+    "category": "LCD/传感器",
+    "prompt": "LCD 同页显示光敏、温度、湿度、X/Y/Z 标题和数据。",
+    "modules": [
+      "guangmin",
+      "i2c",
+      "wenhumi",
+      "jiasudu",
+      "lcd"
+    ],
+    "generated_main": "generated_50/q14_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q15",
+    "title": "串口单行总览",
+    "category": "UART2/传感器",
+    "prompt": "UART2 每秒单行输出光敏、温度、湿度和按键 ADC。",
+    "modules": [
+      "guangmin",
+      "i2c",
+      "wenhumi",
+      "anjian",
+      "uart"
+    ],
+    "generated_main": "generated_50/q15_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q16",
+    "title": "存储卡写入",
+    "category": "存储卡/UART",
+    "prompt": "向 SD:test.txt 写入 hello，并通过 UART2 输出 WRITE_OK。",
+    "modules": [
+      "cunchu",
+      "uart"
+    ],
+    "generated_main": "generated_50/q16_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q17",
+    "title": "存储卡读取",
+    "category": "存储卡/LCD/UART",
+    "prompt": "读取 SD:test.txt 前 128 字节，显示到 LCD 和 UART2。",
+    "modules": [
+      "cunchu",
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q17_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q18",
+    "title": "存储卡删除",
+    "category": "存储卡",
+    "prompt": "删除 SD:test.txt 并通过 UART2 输出 REMOVE_OK。",
+    "modules": [
+      "cunchu",
+      "uart"
+    ],
+    "generated_main": "generated_50/q18_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q19",
+    "title": "录音控制",
+    "category": "麦克风/存储卡",
+    "prompt": "center 录音 1.5 秒到 SD:competition_test.wav，并输出 RECORD_OK。",
+    "modules": [
+      "yinpin",
+      "cunchu",
+      "anjian",
+      "uart"
+    ],
+    "generated_main": "generated_50/q19_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q20",
+    "title": "本地音频播放",
+    "category": "扬声器/存储卡",
+    "prompt": "right 播放 SD:competition_test.wav，并输出 PLAY。",
+    "modules": [
+      "yinpin",
+      "cunchu",
+      "anjian",
+      "uart"
+    ],
+    "generated_main": "generated_50/q20_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q21",
+    "title": "TTS 播报",
+    "category": "TTS/扬声器",
+    "prompt": "up 播放 TTS 文本 Quectel test，并输出 TTS。",
+    "modules": [
+      "yinpin",
+      "anjian",
+      "uart"
+    ],
+    "generated_main": "generated_50/q21_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q22",
+    "title": "扬声器音量设置",
+    "category": "扬声器",
+    "prompt": "启动后设置扬声器音量为默认值，并通过 UART2 输出提示。",
+    "modules": [
+      "yinpin",
+      "uart"
+    ],
+    "generated_main": "generated_50/q22_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q23",
+    "title": "BLE 状态读取",
+    "category": "BLE/UART",
+    "prompt": "启用 BLE，周期读取 BLE 状态并通过 UART2 输出。",
+    "modules": [
+      "ble",
+      "uart"
+    ],
+    "generated_main": "generated_50/q23_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q24",
+    "title": "BLE 发送",
+    "category": "BLE",
+    "prompt": "center 通过 BLE 发送 BLE TEST，并通过 UART2 提示。",
+    "modules": [
+      "ble",
+      "anjian",
+      "uart"
+    ],
+    "generated_main": "generated_50/q24_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q25",
+    "title": "LTE 信息读取",
+    "category": "LTE/UART",
+    "prompt": "读取 LTE 状态信息，并通过 UART2 单行输出。",
+    "modules": [
+      "lte",
+      "uart"
+    ],
+    "generated_main": "generated_50/q25_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q26",
+    "title": "GNSS/LBS 定位回退",
+    "category": "GNSS/LBS/LCD/UART",
+    "prompt": "优先读 GNSS；GNSS 无值时读 LBS。Lat/Lon 保留完整值。",
+    "modules": [
+      "gnss",
+      "lbs",
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q26_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q27",
+    "title": "数字排序升序",
+    "category": "算法/排序",
+    "prompt": "把 3,1,2,9,5 升序排序，LCD 和 UART2 输出结果。",
+    "modules": [
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q27_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q28",
+    "title": "数字排序降序",
+    "category": "算法/排序",
+    "prompt": "把 3,1,2,9,5 降序排序，UART2 输出。",
+    "modules": [
+      "uart"
+    ],
+    "generated_main": "generated_50/q28_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q29",
+    "title": "最大值计算",
+    "category": "算法/统计",
+    "prompt": "计算 10,2,8,4 最大值，保留两位小数后输出。",
+    "modules": [
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q29_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q30",
+    "title": "最小值计算",
+    "category": "算法/统计",
+    "prompt": "计算 10,2,8,4 最小值，保留两位小数后输出。",
+    "modules": [
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q30_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q31",
+    "title": "平均值计算",
+    "category": "算法/统计",
+    "prompt": "计算 10,2,8,4 平均值，保留两位小数后输出。",
+    "modules": [
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q31_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q32",
+    "title": "文字拼接显示",
+    "category": "算法/拼接",
+    "prompt": "拼接 Light: 和光敏两位小数值，LCD 与 UART2 输出完整文本。",
+    "modules": [
+      "guangmin",
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q32_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q33",
+    "title": "光敏阈值控制 LED",
+    "category": "ADC/LED/条件",
+    "prompt": "光敏值小于 10000 打开绿灯，否则关闭绿灯。",
+    "modules": [
+      "guangmin",
+      "led",
+      "uart"
+    ],
+    "generated_main": "generated_50/q33_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q34",
+    "title": "温度阈值蜂鸣器",
+    "category": "温湿度/蜂鸣器",
+    "prompt": "温度大于 30 时蜂鸣器响一下，并输出 TEMP_HIGH。",
+    "modules": [
+      "i2c",
+      "wenhumi",
+      "fengmingqi",
+      "uart"
+    ],
+    "generated_main": "generated_50/q34_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q35",
+    "title": "湿度阈值提示",
+    "category": "温湿度/LCD",
+    "prompt": "湿度小于 40 时 LCD 显示 DRY，否则显示 HUMI OK。",
+    "modules": [
+      "i2c",
+      "wenhumi",
+      "lcd"
+    ],
+    "generated_main": "generated_50/q35_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q36",
+    "title": "按键动作串口",
+    "category": "按键/UART",
+    "prompt": "快速轮询按键动作，有任何按键事件都通过 UART2 输出。",
+    "modules": [
+      "anjian",
+      "uart"
+    ],
+    "generated_main": "generated_50/q36_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q37",
+    "title": "按键条件蜂鸣器",
+    "category": "按键/条件/蜂鸣器",
+    "prompt": "条件判断检测 center 是否按住，按住时蜂鸣器响。",
+    "modules": [
+      "anjian",
+      "fengmingqi",
+      "uart"
+    ],
+    "generated_main": "generated_50/q37_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q38",
+    "title": "快速慢速轮询组合",
+    "category": "定时器/轮询",
+    "prompt": "快速轮询按键，慢速刷新光敏数据显示。",
+    "modules": [
+      "anjian",
+      "guangmin",
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q38_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q39",
+    "title": "RS232 发送测试",
+    "category": "RS232",
+    "prompt": "调用 RS232 发送接口，并通过 UART2 输出状态。",
+    "modules": [
+      "rs232",
+      "uart"
+    ],
+    "generated_main": "generated_50/q39_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q40",
+    "title": "RS485 发送测试",
+    "category": "RS485",
+    "prompt": "调用 RS485 发送接口，并通过 UART2 输出状态。",
+    "modules": [
+      "rs485",
+      "uart"
+    ],
+    "generated_main": "generated_50/q40_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q41",
+    "title": "HMI 菜单入口",
+    "category": "HMI/LCD/按键",
+    "prompt": "启用 HMI 菜单并通过 UART2 输出 HMI_READY。",
+    "modules": [
+      "hmi",
+      "lcd",
+      "anjian",
+      "uart"
+    ],
+    "generated_main": "generated_50/q41_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q42",
+    "title": "预检测试",
+    "category": "系统",
+    "prompt": "运行 preflight 预检并通过 UART2 输出完成提示。",
+    "modules": [
+      "uart"
+    ],
+    "generated_main": "generated_50/q42_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q43",
+    "title": "全部自测入口",
+    "category": "系统",
+    "prompt": "启动时执行 testall，用于现场快速检查所有可用模块。",
+    "modules": [
+      "led",
+      "anjian",
+      "timer",
+      "hmi",
+      "guangmin",
+      "i2c",
+      "wenhumi",
+      "jiasudu",
+      "gpio",
+      "pwm",
+      "fengmingqi",
+      "lcd",
+      "spi",
+      "uart",
+      "rs232",
+      "rs485",
+      "cunchu",
+      "yinpin",
+      "lte",
+      "ble",
+      "gnss",
+      "lbs"
+    ],
+    "generated_main": "generated_50/q43_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q44",
+    "title": "LCD 清屏刷新验证",
+    "category": "LCD",
+    "prompt": "每次慢速刷新前清屏，然后显示 COUNT 和光敏值。",
+    "modules": [
+      "lcd",
+      "guangmin",
+      "uart"
+    ],
+    "generated_main": "generated_50/q44_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q45",
+    "title": "UART2 接收转 LCD",
+    "category": "UART2/LCD",
+    "prompt": "读取 UART2 接收内容并显示到 LCD 第一行。",
+    "modules": [
+      "uart",
+      "lcd"
+    ],
+    "generated_main": "generated_50/q45_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q46",
+    "title": "GPIO 与光敏组合输出",
+    "category": "GPIO/ADC",
+    "prompt": "同时读取 D3 和光敏值，串口一行输出。",
+    "modules": [
+      "gpio",
+      "guangmin",
+      "uart"
+    ],
+    "generated_main": "generated_50/q46_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q47",
+    "title": "平均值算法",
+    "category": "算法/统计",
+    "prompt": "计算 20,40,60 的平均值，保留两位小数后 LCD 和 UART2 输出。",
+    "modules": [
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q47_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q48",
+    "title": "轴数据排序算法",
+    "category": "加速度/算法",
+    "prompt": "读取三轴同时演示排序算法，UART2 输出静态排序结果和实时 X/Y/Z。",
+    "modules": [
+      "i2c",
+      "jiasudu",
+      "uart"
+    ],
+    "generated_main": "generated_50/q48_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q49",
+    "title": "定位与 BLE 状态同显",
+    "category": "GNSS/LBS/BLE",
+    "prompt": "LCD 显示定位来源、Lat、Lon、BLE 信息，UART2 同步输出。",
+    "modules": [
+      "gnss",
+      "lbs",
+      "ble",
+      "lcd",
+      "uart"
+    ],
+    "generated_main": "generated_50/q49_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  },
+  {
+    "id": "q50",
+    "title": "综合比赛离线展示",
+    "category": "综合",
+    "prompt": "启用所有范围模块；快速轮询按键，慢速读取传感器、定位、LTE、BLE；LCD 同页显示关键数据，UART2 单行输出全部可展示信息。",
+    "modules": [
+      "led",
+      "anjian",
+      "timer",
+      "hmi",
+      "guangmin",
+      "i2c",
+      "wenhumi",
+      "jiasudu",
+      "gpio",
+      "pwm",
+      "fengmingqi",
+      "lcd",
+      "spi",
+      "uart",
+      "rs232",
+      "rs485",
+      "cunchu",
+      "yinpin",
+      "lte",
+      "ble",
+      "gnss",
+      "lbs"
+    ],
+    "generated_main": "generated_50/q50_main.py",
+    "uart_rule": "题目通信只使用 UART2 / USART_B；电脑侧连接 COM43。",
+    "repl_rule": "COM17 只用于 REPL 烧录和调试。"
+  }
+]

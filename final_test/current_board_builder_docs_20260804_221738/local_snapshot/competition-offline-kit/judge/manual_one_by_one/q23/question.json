@@ -1,0 +1,33 @@
+{
+  "id": "q23",
+  "title": "BLE 状态读取",
+  "prompt": "启用 BLE，周期读取 BLE 状态并通过 UART2 输出。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 BLE 与 UART 模块。",
+    "拖入慢速刷新框。",
+    "拖入读取变量模块，读取 BLE 信息到 ble_read_text。",
+    "拖入串口发送模块，依次发送文字 BLE:、变量 ble_read_text、换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "ble", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "ble", "varName": "ble_read_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "BLE:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "ble_read_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

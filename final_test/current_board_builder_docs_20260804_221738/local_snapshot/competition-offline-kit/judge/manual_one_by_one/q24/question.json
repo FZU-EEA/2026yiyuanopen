@@ -1,0 +1,41 @@
+{
+  "id": "q24",
+  "title": "BLE 发送",
+  "prompt": "center 通过 BLE 发送 BLE TEST，并通过 UART2 提示。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 BLE、按键、UART 模块。",
+    "拖入快速轮询框。",
+    "读取按键事件到 key_event。",
+    "拖入 if 判断框，条件填写 key_event and key_event[0] == \"center\" and key_event[1] == \"short\"。",
+    "在 if 内拖入参数接口，选择 BLE 发送文字，内容填写 BLE TEST。",
+    "在 if 内拖入串口发送模块，发送 BLE_SEND 和换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "ble", "enabled": "1" },
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        { "type": "read", "readKey": "button", "varName": "key_event" },
+        {
+          "type": "if",
+          "condition": "key_event and key_event[0] == \"center\" and key_event[1] == \"short\"",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "ble_send", "paramA": "BLE TEST" },
+            { "type": "serial", "serialIsVar": false, "serialText": "BLE_SEND\\r\\n" }
+          ]
+        }
+      ]
+    }
+  ]
+}

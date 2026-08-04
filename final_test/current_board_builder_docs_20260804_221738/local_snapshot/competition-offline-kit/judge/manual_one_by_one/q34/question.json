@@ -1,0 +1,41 @@
+{
+  "id": "q34",
+  "title": "温度阈值蜂鸣器",
+  "prompt": "温度大于 30 时蜂鸣器响一下，并输出 TEMP_HIGH。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 I2C、温湿度、蜂鸣器、UART 模块。",
+    "拖入慢速刷新框。",
+    "读取温度到 wendu。",
+    "拖入 if 判断框，条件填写 wendu > 30。",
+    "在 if 内拖入蜂鸣器响一下动作，并通过 UART2 输出 TEMP_HIGH。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "i2c", "enabled": "1" },
+    { "type": "enable", "module": "wenhumi", "enabled": "1" },
+    { "type": "enable", "module": "fengmingqi", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "temperature", "varName": "wendu" },
+        {
+          "type": "if",
+          "condition": "wendu > 30",
+          "children": [
+            { "type": "button", "actionKey": "beep" },
+            { "type": "serial", "serialIsVar": false, "serialText": "TEMP_HIGH\\r\\n" }
+          ]
+        }
+      ]
+    }
+  ]
+}

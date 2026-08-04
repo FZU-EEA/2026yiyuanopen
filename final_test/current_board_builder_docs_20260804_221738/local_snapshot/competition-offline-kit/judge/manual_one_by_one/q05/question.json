@@ -1,0 +1,41 @@
+﻿{
+  "id": "q05",
+  "title": "三轴加速度显示",
+  "prompt": "读取 X/Y/Z 三轴，保留两位小数，LCD 三行显示，UART2 单行输出。",
+  "inputs": { "displayCycles": "None", "buttonPollMs": "20", "sensorRefreshMs": "1000", "defaultDigits": "2", "uartId": "2", "uartBaudrate": "115200", "uartTimeout": "1000" },
+  "manual_steps": [
+    "启用 I2C、加速度、LCD、UART 模块。",
+    "拖入慢速刷新框。",
+    "读取 X/Y/Z 三轴到 x、y、z。",
+    "分别保留两位小数到 x_text、y_text、z_text。",
+    "LCD 三行显示 X/Y/Z。",
+    "UART2 单行输出 X/Y/Z。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "i2c", "enabled": "1" },
+    { "type": "enable", "module": "jiasudu", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "slowloop", "children": [
+      { "type": "read", "readKey": "axis_x", "varName": "x" },
+      { "type": "format", "formatKey": "axis_x", "sourceName": "x", "targetName": "x_text", "blockDigits": "2" },
+      { "type": "read", "readKey": "axis_y", "varName": "y" },
+      { "type": "format", "formatKey": "axis_y", "sourceName": "y", "targetName": "y_text", "blockDigits": "2" },
+      { "type": "read", "readKey": "axis_z", "varName": "z" },
+      { "type": "format", "formatKey": "axis_z", "sourceName": "z", "targetName": "z_text", "blockDigits": "2" },
+      { "type": "lcd", "lcdIsVar": false, "lcdText": "X:", "row": "0", "col": "0" },
+      { "type": "lcd", "lcdIsVar": true, "lcdText": "x_text", "row": "0", "col": "2" },
+      { "type": "lcd", "lcdIsVar": false, "lcdText": "Y:", "row": "1", "col": "0" },
+      { "type": "lcd", "lcdIsVar": true, "lcdText": "y_text", "row": "1", "col": "2" },
+      { "type": "lcd", "lcdIsVar": false, "lcdText": "Z:", "row": "2", "col": "0" },
+      { "type": "lcd", "lcdIsVar": true, "lcdText": "z_text", "row": "2", "col": "2" },
+      { "type": "serial", "serialIsVar": false, "serialText": "X:" },
+      { "type": "serial", "serialIsVar": true, "serialText": "x_text" },
+      { "type": "serial", "serialIsVar": false, "serialText": " Y:" },
+      { "type": "serial", "serialIsVar": true, "serialText": "y_text" },
+      { "type": "serial", "serialIsVar": false, "serialText": " Z:" },
+      { "type": "serial", "serialIsVar": true, "serialText": "z_text" },
+      { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+    ] }
+  ]
+}

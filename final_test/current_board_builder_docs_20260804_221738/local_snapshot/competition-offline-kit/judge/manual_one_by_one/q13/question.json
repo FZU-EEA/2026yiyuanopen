@@ -1,0 +1,49 @@
+{
+  "id": "q13",
+  "title": "UART2 接收转发",
+  "prompt": "读取 UART2 文本并回显；不使用 USART_A。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 UART 与 LED 模块。",
+    "拖入慢速刷新框。",
+    "拖入参数接口，选择 UART2 等待接收到变量，等待时间填写 10000，输出变量名填写 uart_read_text。",
+    "拖入 if 判断框，条件填写 uart_read_text。",
+    "在 if 内拖入绿灯打开动作，并串口发送文字 RX:、变量 uart_read_text、换行。",
+    "在慢速刷新框最后拖入 if 判断框，条件填写 not uart_read_text，在内部拖入绿灯关闭动作。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "enable", "module": "led", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "paramapi", "paramApiKey": "uart_wait", "paramA": "10000", "paramOutputVar": "uart_read_text" },
+        {
+          "type": "if",
+          "condition": "uart_read_text",
+          "children": [
+            { "type": "button", "actionKey": "green_on" },
+            { "type": "serial", "serialIsVar": false, "serialText": "RX:" },
+            { "type": "serial", "serialIsVar": true, "serialText": "uart_read_text" },
+            { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+          ]
+        },
+        {
+          "type": "if",
+          "condition": "not uart_read_text",
+          "children": [
+            { "type": "button", "actionKey": "green_off" }
+          ]
+        }
+      ]
+    }
+  ]
+}

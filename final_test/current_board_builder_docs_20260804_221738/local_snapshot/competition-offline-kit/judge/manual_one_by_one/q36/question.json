@@ -1,0 +1,40 @@
+{
+  "id": "q36",
+  "title": "按键动作串口",
+  "prompt": "快速轮询按键动作，有任何按键事件都通过 UART2 输出。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用按键与 UART 模块。",
+    "拖入快速轮询框。",
+    "读取按键事件到 key_event。",
+    "拖入 if 判断框，条件填写 key_event。",
+    "在 if 内通过 UART2 输出文字 KEY:、变量 key_event、换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        { "type": "read", "readKey": "button", "varName": "key_event" },
+        {
+          "type": "if",
+          "condition": "key_event",
+          "children": [
+            { "type": "serial", "serialIsVar": false, "serialText": "KEY:" },
+            { "type": "serial", "serialIsVar": true, "serialText": "key_event" },
+            { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+          ]
+        }
+      ]
+    }
+  ]
+}

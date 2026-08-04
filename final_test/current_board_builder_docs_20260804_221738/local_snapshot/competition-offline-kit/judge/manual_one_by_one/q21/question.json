@@ -1,0 +1,41 @@
+{
+  "id": "q21",
+  "title": "TTS 播报",
+  "prompt": "up 播放 TTS 文本 Quectel test，并输出 TTS。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用音频、按键、UART 模块。",
+    "拖入快速轮询框。",
+    "读取按键事件到 key_event。",
+    "拖入 if 判断框，条件填写 key_event and key_event[0] == \"up\" and key_event[1] == \"short\"。",
+    "在 if 内拖入参数接口，选择 TTS 播放文字，文本填写 Quectel test。",
+    "在 if 内拖入串口发送模块，发送 TTS 和换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "yinpin", "enabled": "1" },
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        { "type": "read", "readKey": "button", "varName": "key_event" },
+        {
+          "type": "if",
+          "condition": "key_event and key_event[0] == \"up\" and key_event[1] == \"short\"",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "tts_say", "paramA": "Quectel test" },
+            { "type": "serial", "serialIsVar": false, "serialText": "TTS\\r\\n" }
+          ]
+        }
+      ]
+    }
+  ]
+}

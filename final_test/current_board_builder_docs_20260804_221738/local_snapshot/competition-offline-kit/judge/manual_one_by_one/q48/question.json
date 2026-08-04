@@ -1,0 +1,48 @@
+{
+  "id": "q48",
+  "title": "轴数据排序算法",
+  "prompt": "读取三轴同时演示排序算法，UART2 输出静态排序结果和实时 X/Y/Z。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 I2C、加速度、UART 模块。",
+    "拖入慢速轮询框。",
+    "拖入排序模块，数字列表填写 3,1,2,9,5，输出变量 sorted_values。",
+    "拖入 X/Y/Z 三个读取变量模块。",
+    "分别拖入保留小数模块，把 x、y、z 转成 x_text、y_text、z_text。",
+    "拖入 UART2 发送模块，单行输出 SORT、X、Y、Z。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "i2c", "enabled": "1" },
+    { "type": "enable", "module": "jiasudu", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "sort", "sortSourceMode": "text", "sortSource": "3,1,2,9,5", "sortTarget": "sorted_values", "sortReverse": "false" },
+        { "type": "read", "readKey": "axis_x", "varName": "x" },
+        { "type": "format", "formatKey": "axis_x", "sourceName": "x", "targetName": "x_text", "blockDigits": "2" },
+        { "type": "read", "readKey": "axis_y", "varName": "y" },
+        { "type": "format", "formatKey": "axis_y", "sourceName": "y", "targetName": "y_text", "blockDigits": "2" },
+        { "type": "read", "readKey": "axis_z", "varName": "z" },
+        { "type": "format", "formatKey": "axis_z", "sourceName": "z", "targetName": "z_text", "blockDigits": "2" },
+        { "type": "serial", "serialIsVar": false, "serialText": "SORT:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "sorted_values" },
+        { "type": "serial", "serialIsVar": false, "serialText": " X:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "x_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": " Y:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "y_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": " Z:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "z_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

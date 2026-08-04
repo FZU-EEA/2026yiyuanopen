@@ -1,0 +1,72 @@
+{
+  "id": "qh02",
+  "title": "UART2 指令分派与输出互锁",
+  "prompt": "只用 HTML 常用功能块实现 UART2 命令分派：启动区启用 UART、LED、GPIO、蜂鸣器、音频、LCD；快速轮询区等待 UART2 指令，收到 ARM 时绿灯亮且 D2 输出高电平，收到 BEEP 时蜂鸣器响，收到 SILENCE 时停止播放并关闭红灯；慢速刷新区在同一 LCD 页面显示最近指令并回传 UART2。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启动区启用 UART、LED、GPIO、蜂鸣器、音频、LCD。",
+    "快速轮询框内使用 UART2 等待接收到变量 uart_cmd，等待时间填 50。",
+    "添加三个如果判断，分别检查 ARM、BEEP、SILENCE 是否出现在 str(uart_cmd).upper()。",
+    "ARM 分支执行绿灯亮、D2 高电平，并发送 ACK:ARM。",
+    "BEEP 分支执行蜂鸣器动作，并发送 ACK:BEEP。",
+    "SILENCE 分支停止播放、红灯关闭，并发送 ACK:SILENCE。",
+    "慢速刷新框把 uart_cmd 拼接为 CMD:xxx，同页 LCD 显示并 UART2 回显。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "enable", "module": "led", "enabled": "1" },
+    { "type": "enable", "module": "gpio", "enabled": "1" },
+    { "type": "enable", "module": "fengmingqi", "enabled": "1" },
+    { "type": "enable", "module": "yinpin", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        { "type": "paramapi", "paramApiKey": "uart_wait", "paramOutputVar": "uart_cmd", "paramA": "50" },
+        {
+          "type": "if",
+          "condition": "\"ARM\" in str(uart_cmd).upper()",
+          "children": [
+            { "type": "button", "actionKey": "green_on" },
+            { "type": "paramapi", "paramApiKey": "gpio_write", "paramA": "D2", "paramB": "1" },
+            { "type": "serial", "serialIsVar": false, "serialText": "ACK:ARM\\r\\n" }
+          ]
+        },
+        {
+          "type": "if",
+          "condition": "\"BEEP\" in str(uart_cmd).upper()",
+          "children": [
+            { "type": "button", "actionKey": "beep" },
+            { "type": "serial", "serialIsVar": false, "serialText": "ACK:BEEP\\r\\n" }
+          ]
+        },
+        {
+          "type": "if",
+          "condition": "\"SILENCE\" in str(uart_cmd).upper()",
+          "children": [
+            { "type": "button", "actionKey": "stop_play" },
+            { "type": "button", "actionKey": "red_off" },
+            { "type": "serial", "serialIsVar": false, "serialText": "ACK:SILENCE\\r\\n" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "join", "joinMode1": "text", "joinValue1": "CMD:", "joinMode2": "var", "joinValue2": "uart_cmd", "joinMode3": "text", "joinValue3": "", "joinTarget": "cmd_text" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "cmd_text", "row": "0", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "cmd_text" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

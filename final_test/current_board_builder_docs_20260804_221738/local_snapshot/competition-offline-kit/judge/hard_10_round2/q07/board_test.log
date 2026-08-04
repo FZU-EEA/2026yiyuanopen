@@ -1,0 +1,252 @@
+UPLOAD_PASS bytes=3484 sha256=eeed0be5076e2f1a0842cbacc8c1f6f5f5852f551405d77a4faee06422b4862d source=D:\code\quactel\综测代码\uniknect-micropython\competition-offline-kit\judge\hard_10_round2\q07\main.py
+
+MPY: sync filesystems
+MPY: soft reboot
+uart_obj->uart_id = 2, irqn = 5
+BLE initialized
+[0;37m2026-08-04 01:26:27 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTCFG="dataformat",2.[0m
+[0;37m2026-08-04 01:26:27 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:27 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:27 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTPWR=0.[0m
+[0;37m2026-08-04 01:26:27 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:27 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:27 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTLERCVM=0.[0m
+[0;37m2026-08-04 01:26:27 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:27 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTPWR=1.[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTLERCVM=0.[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTNAME=0,"Uniknect_BLE_DEMO".[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATADV=1,128,160,0,1,7,0.[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTADVDATA=26,"0201061209556E696B6E6563745F424C455F44454D4F03031218".[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:28 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTLEADDR?.[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QBTLEADDR: "cae09cb6049c"..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSS=0,1,65520,1.[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSC=0,0,58,1,65521.[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"7265616479".[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCD=0,0,3,1,10498,2,"0000".[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSSC=1,1.[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTADV=1.[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q07_adc.txt",1.[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QFOPEN: 4099..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [0]: [0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [1]: +QFOPEN: 4099[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFWRITE=4099,70.[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:29 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: CONNECT..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: +QFWRITE: 70,70..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: ..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: OK..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFCLOSE=4099.[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q07_adc.txt",1.[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QFOPEN: 4099..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [0]: [0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [1]: +QFOPEN: 4099[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFWRITE=4099,70.[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: CONNECT..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: +QFWRITE: 70,70..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: ..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: OK..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFCLOSE=4099.[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:30 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q07_adc.txt",1.[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QFOPEN: 4099..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [0]: [0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [1]: +QFOPEN: 4099[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFWRITE=4099,70.[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: CONNECT..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: +QFWRITE: 70,70..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: ..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: OK..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFCLOSE=4099.[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q07_adc.txt",1.[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QFOPEN: 4099..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [0]: [0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [1]: +QFOPEN: 4099[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFWRITE=4099,70.[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: CONNECT..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: +QFWRITE: 70,70..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: ..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: OK..[0m
+[0;37m2026-08-04 01:26:31 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFCLOSE=4099.[0m
+[0;37m2026-08-04 01:26:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+GPIO:0 ADC:65535.00 I2C:[25, 56]
+[0;37m2026-08-04 01:26:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"4750494F3A30204144433A36353533352E3030204932433A5B32352C2035365D"[0m
+[0;37m2026-08-04 01:26:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: .[0m
+[0;37m2026-08-04 01:26:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+SPI:b'\x00\x00\x00\x00\x00\x00\x00'
+[0;37m2026-08-04 01:26:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"5350493A62275C7830305C7830305C7830305C7830305C7830305C7830305C783[0m
+[0;37m2026-08-04 01:26:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: 03027".[0m
+[0;37m2026-08-04 01:26:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:32 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q07_adc.txt",1.[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QFOPEN: 4099..[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [0]: [0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [1]: +QFOPEN: 4099[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFWRITE=4099,70.[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: CONNECT..[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: +QFWRITE: 70,70..[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: ..[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: OK..[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFCLOSE=4099.[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:33 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q07_adc.txt",1.[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QFOPEN: 4099..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [0]: [0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [1]: +QFOPEN: 4099[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFWRITE=4099,70.[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: CONNECT..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: +QFWRITE: 70,70..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: ..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: OK..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFCLOSE=4099.[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q07_adc.txt",1.[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QFOPEN: 4099..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [0]: [0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [1]: +QFOPEN: 4099[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFWRITE=4099,70.[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: CONNECT..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: +QFWRITE: 70,70..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: ..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: OK..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFCLOSE=4099.[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:34 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q07_adc.txt",1.[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QFOPEN: 4099..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [0]: [0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [1]: +QFOPEN: 4099[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFWRITE=4099,70.[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: CONNECT..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: +QFWRITE: 70,70..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: ..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: OK..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFCLOSE=4099.[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+GPIO:0 ADC:65535.00 I2C:[25, 56]
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"4750494F3A30204144433A36353533352E3030204932433A5B32352C2035365D"[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: .[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+SPI:b'\x00\x00\x00\x00\x00\x00\x00'
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QBTGATSCV=0,0,3,1,65521,32,"5350493A62275C7830305C7830305C7830305C7830305C7830305C7830305C783[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: 03027".[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:35 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q07_adc.txt",1.[0m
+[0;37m2026-08-04 01:26:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QFOPEN: 4099..[0m
+[0;37m2026-08-04 01:26:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:36 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [0]: [0m
+[0;37m2026-08-04 01:26:36 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [1]: +QFOPEN: 4099[0m
+[0;37m2026-08-04 01:26:36 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFWRITE=4099,70.[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: CONNECT..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: +QFWRITE: 70,70..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: ..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: OK..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFCLOSE=4099.[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q07_adc.txt",1.[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QFOPEN: 4099..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [0]: [0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [1]: +QFOPEN: 4099[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFWRITE=4099,70.[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: CONNECT..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: +QFWRITE: 70,70..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: ..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		self_recv: OK..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFCLOSE=4099.[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:37 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFOPEN="SD:q07_adc.txt",1.[0m
+[0;37m2026-08-04 01:26:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: +QFOPEN: 4099..[0m
+[0;37m2026-08-04 01:26:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+[0;37m2026-08-04 01:26:38 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [0]: [0m
+[0;37m2026-08-04 01:26:38 [DEBUG]  [ql_file.c ]	[ql_fopen():165][4256]	resp line [1]: +QFOPEN: 4099[0m
+[0;37m2026-08-04 01:26:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][4256]		sendline: AT+QFCLOSE=4099.[0m
+[0;37m2026-08-04 01:26:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: ..[0m
+[0;37m2026-08-04 01:26:38 [DEBUG]  [at_utils.c]	[at_print_raw_cmd():51][2760]		recvline: OK..[0m
+Traceback (most recent call last):
+  File "main.py", line 105, in <module>
+  File "main.py", line 75, in main
+  File "easy_api.py", line 1596, in writefile
+  File "easy_api.py", line 188, in _payload
+KeyboardInterrupt: 
+MicroPython v1.27.0-preview on 2026-07-21; NUCLEO-F413ZH with STM32F413
+Type "help()" for more information.
+>>> 

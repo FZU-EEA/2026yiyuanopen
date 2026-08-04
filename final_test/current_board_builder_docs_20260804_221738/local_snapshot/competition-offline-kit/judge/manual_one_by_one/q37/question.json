@@ -1,0 +1,38 @@
+{
+  "id": "q37",
+  "title": "按键条件蜂鸣器",
+  "prompt": "条件判断检测 center 是否按住，按住时蜂鸣器响。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用按键、蜂鸣器、UART 模块。",
+    "拖入快速轮询框。",
+    "拖入 if 判断框，条件填写 api.iskey(\"center\")。",
+    "在 if 内拖入蜂鸣器响一下动作，并通过 UART2 输出 CENTER_HOLD。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "fengmingqi", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        {
+          "type": "if",
+          "condition": "api.iskey(\"center\")",
+          "children": [
+            { "type": "button", "actionKey": "beep" },
+            { "type": "serial", "serialIsVar": false, "serialText": "CENTER_HOLD\\r\\n" }
+          ]
+        }
+      ]
+    }
+  ]
+}

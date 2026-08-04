@@ -1,0 +1,129 @@
+{
+  "id": "qh10",
+  "title": "国测式全栈综合压轴题",
+  "prompt": "用常用功能块完成综合压轴：启动区启用按键、UART、LCD、存储、音频、LTE、BLE、GNSS、LBS、光敏、温湿度、GPIO、PWM、SPI、I2C；快速轮询区同时响应按键和 UART2 命令；慢速刷新区完成定位、网络、传感器、SD 读回、排序统计、LCD 同页展示和 UART2 汇总输出。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启动区启用题目要求的全部模块。",
+    "快速轮询框读取 key_event，并 UART2 等待 uart_cmd 50ms。",
+    "右键短按时删除 SD:qh10.txt、TTS 播报 RESET，并串口输出 RESET。",
+    "uart_cmd 包含 UPLOAD 时写入 SD:qh10.txt=UPLOAD,OK，BLE 发送 QH10_UPLOAD，D3 输出高电平。",
+    "慢速刷新框读取定位、LTE、BLE、光照、温度、湿度，并读取 SD:qh10.txt。",
+    "慢速刷新框执行 I2C 扫描、SPI 发送 QH10_SPI、排序和平均值统计。",
+    "LCD 同页显示定位来源、经纬度、LTE/BLE、传感器摘要、SD 内容、排序/平均。",
+    "UART2 输出完整汇总行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "enable", "module": "lcd", "enabled": "1" },
+    { "type": "enable", "module": "cunchu", "enabled": "1" },
+    { "type": "enable", "module": "yinpin", "enabled": "1" },
+    { "type": "enable", "module": "lte", "enabled": "1" },
+    { "type": "enable", "module": "ble", "enabled": "1" },
+    { "type": "enable", "module": "gnss", "enabled": "1" },
+    { "type": "enable", "module": "lbs", "enabled": "1" },
+    { "type": "enable", "module": "guangmin", "enabled": "1" },
+    { "type": "enable", "module": "wenhumi", "enabled": "1" },
+    { "type": "enable", "module": "gpio", "enabled": "1" },
+    { "type": "enable", "module": "pwm", "enabled": "1" },
+    { "type": "enable", "module": "spi", "enabled": "1" },
+    { "type": "enable", "module": "i2c", "enabled": "1" },
+    {
+      "type": "fastloop",
+      "children": [
+        { "type": "read", "readKey": "button", "varName": "key_event" },
+        { "type": "paramapi", "paramApiKey": "uart_wait", "paramOutputVar": "uart_cmd", "paramA": "50" },
+        {
+          "type": "if",
+          "condition": "key_event and key_event[0] == \"right\" and key_event[1] == \"short\"",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "file_remove", "paramA": "SD:qh10.txt" },
+            { "type": "paramapi", "paramApiKey": "tts_say", "paramA": "RESET" },
+            { "type": "serial", "serialIsVar": false, "serialText": "QH10:RESET\\r\\n" }
+          ]
+        },
+        {
+          "type": "if",
+          "condition": "\"UPLOAD\" in str(uart_cmd).upper()",
+          "children": [
+            { "type": "paramapi", "paramApiKey": "file_write", "paramA": "SD:qh10.txt", "paramB": "UPLOAD,OK" },
+            { "type": "paramapi", "paramApiKey": "ble_send", "paramA": "QH10_UPLOAD" },
+            { "type": "paramapi", "paramApiKey": "gpio_write", "paramA": "D3", "paramB": "1" },
+            { "type": "serial", "serialIsVar": false, "serialText": "QH10:UPLOAD\\r\\n" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "read", "readKey": "location_data", "varName": "location_data" },
+        { "type": "read", "readKey": "location_source", "varName": "location_source" },
+        { "type": "read", "readKey": "lat_value", "varName": "lat_value" },
+        { "type": "read", "readKey": "lon_value", "varName": "lon_value" },
+        { "type": "read", "readKey": "lte", "varName": "lte_read_text" },
+        { "type": "read", "readKey": "ble", "varName": "ble_read_text" },
+        { "type": "read", "readKey": "light", "varName": "light_value" },
+        { "type": "read", "readKey": "temperature", "varName": "wendu" },
+        { "type": "read", "readKey": "humidity", "varName": "shidu" },
+        { "type": "format", "formatKey": "location_source", "sourceName": "location_source", "targetName": "source_text" },
+        { "type": "format", "formatKey": "lat_value", "sourceName": "lat_value", "targetName": "lat_text" },
+        { "type": "format", "formatKey": "lon_value", "sourceName": "lon_value", "targetName": "lon_text" },
+        { "type": "format", "formatKey": "lte", "sourceName": "lte_read_text", "targetName": "lte_text" },
+        { "type": "format", "formatKey": "ble", "sourceName": "ble_read_text", "targetName": "ble_text" },
+        { "type": "format", "formatKey": "light", "sourceName": "light_value", "targetName": "light_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "temperature", "sourceName": "wendu", "targetName": "temp_text", "blockDigits": "2" },
+        { "type": "format", "formatKey": "humidity", "sourceName": "shidu", "targetName": "humi_text", "blockDigits": "2" },
+        { "type": "paramapi", "paramApiKey": "file_read", "paramOutputVar": "file_text", "paramA": "SD:qh10.txt", "paramB": "128" },
+        { "type": "paramapi", "paramApiKey": "i2c_scan", "paramOutputVar": "i2c_addrs" },
+        { "type": "paramapi", "paramApiKey": "spi_send", "paramOutputVar": "spi_result", "paramA": "QH10_SPI" },
+        { "type": "sort", "sortSourceMode": "text", "sortSource": "12,5,18,7,30,11", "sortTarget": "sorted_values", "sortReverse": "true" },
+        { "type": "stat", "statFunc": "pingjunzhi", "statSourceMode": "text", "statSource": "12,5,18,7,30,11", "statTarget": "avg_value" },
+        { "type": "format", "formatKey": "light", "sourceName": "avg_value", "targetName": "avg_text", "blockDigits": "2" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "SRC:", "joinMode2": "var", "joinValue2": "source_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_src" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "LAT:", "joinMode2": "var", "joinValue2": "lat_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_lat" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "LON:", "joinMode2": "var", "joinValue2": "lon_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_lon" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "LTE:", "joinMode2": "var", "joinValue2": "lte_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_lte" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "BLE:", "joinMode2": "var", "joinValue2": "ble_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_ble" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "ENV:", "joinMode2": "var", "joinValue2": "light_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_env_a" },
+        { "type": "join", "joinMode1": "var", "joinValue1": "line_env_a", "joinMode2": "var", "joinValue2": "temp_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_env_b" },
+        { "type": "join", "joinMode1": "var", "joinValue1": "line_env_b", "joinMode2": "var", "joinValue2": "humi_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_env" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "SD:", "joinMode2": "var", "joinValue2": "file_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_sd" },
+        { "type": "join", "joinMode1": "text", "joinValue1": "AVG:", "joinMode2": "var", "joinValue2": "avg_text", "joinMode3": "text", "joinValue3": "", "joinTarget": "line_avg" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_src", "row": "0", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_lat", "row": "1", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_lon", "row": "2", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_lte", "row": "3", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_ble", "row": "4", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_env", "row": "5", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_sd", "row": "6", "col": "0" },
+        { "type": "lcd", "lcdIsVar": true, "lcdText": "line_avg", "row": "7", "col": "0" },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_src" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_lat" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_lon" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_lte" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_ble" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_env" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_sd" },
+        { "type": "serial", "serialIsVar": false, "serialText": " " },
+        { "type": "serial", "serialIsVar": true, "serialText": "line_avg" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

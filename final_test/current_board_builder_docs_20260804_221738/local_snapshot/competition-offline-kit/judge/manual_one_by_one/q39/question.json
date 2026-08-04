@@ -1,0 +1,31 @@
+{
+  "id": "q39",
+  "title": "RS232 发送测试",
+  "prompt": "调用 RS232 发送接口，并通过 UART2 输出状态。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 RS232 与 UART 模块。",
+    "拖入慢速刷新框。",
+    "拖入参数接口，选择 RS232 发送文字，内容填写 RS232_SEND。",
+    "拖入串口发送模块，通过 UART2 输出 RS232_OK 和换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "rs232", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "paramapi", "paramApiKey": "rs232_send", "paramA": "RS232_SEND" },
+        { "type": "serial", "serialIsVar": false, "serialText": "RS232_OK\\r\\n" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "id": "q11",
+  "title": "SPI 发送",
+  "prompt": "通过 SPI 发送 TEST，并把返回结果通过 UART2 输出。",
+  "inputs": {
+    "displayCycles": "1",
+    "buttonPollMs": "20",
+    "sensorRefreshMs": "1000",
+    "defaultDigits": "2",
+    "uartId": "2",
+    "uartBaudrate": "115200",
+    "uartTimeout": "1000"
+  },
+  "manual_steps": [
+    "启用 SPI 与 UART 模块。",
+    "拖入慢速刷新框。",
+    "拖入参数接口，选择 SPI 发送到变量，发送内容填写 TEST，输出变量名填写 spi_result。",
+    "拖入串口发送模块，先发送文字 SPI:，再发送变量 spi_result，最后发送换行。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "spi", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    {
+      "type": "slowloop",
+      "children": [
+        { "type": "paramapi", "paramApiKey": "spi_send", "paramA": "TEST", "paramOutputVar": "spi_result" },
+        { "type": "serial", "serialIsVar": false, "serialText": "SPI:" },
+        { "type": "serial", "serialIsVar": true, "serialText": "spi_result" },
+        { "type": "serial", "serialIsVar": false, "serialText": "\\r\\n" }
+      ]
+    }
+  ]
+}

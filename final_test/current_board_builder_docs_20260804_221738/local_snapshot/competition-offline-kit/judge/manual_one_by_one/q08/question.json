@@ -1,0 +1,28 @@
+﻿{
+  "id": "q08",
+  "title": "PWM 启停",
+  "prompt": "center 启动 D3 PWM 1kHz 50%，left 停止 PWM。",
+  "inputs": { "displayCycles": "None", "buttonPollMs": "20", "sensorRefreshMs": "1000", "defaultDigits": "2", "uartId": "2", "uartBaudrate": "115200", "uartTimeout": "1000" },
+  "manual_steps": [
+    "启用 PWM、按键、UART 模块。",
+    "拖入快速轮询框。",
+    "if center 按住，参数接口选择 PWM 启动：D3、1000Hz、50%。",
+    "if left 按住，参数接口选择 PWM 停止。",
+    "两条路径分别通过 UART2 输出 PWM ON / PWM OFF。"
+  ],
+  "blocks": [
+    { "type": "enable", "module": "pwm", "enabled": "1" },
+    { "type": "enable", "module": "anjian", "enabled": "1" },
+    { "type": "enable", "module": "uart", "enabled": "1" },
+    { "type": "fastloop", "children": [
+      { "type": "if", "condition": "api.iskey(\"center\")", "children": [
+        { "type": "paramapi", "paramApiKey": "pwm_start", "paramA": "D3", "paramB": "1000", "paramC": "50" },
+        { "type": "serial", "serialIsVar": false, "serialText": "PWM ON\\r\\n" }
+      ] },
+      { "type": "if", "condition": "api.iskey(\"left\")", "children": [
+        { "type": "paramapi", "paramApiKey": "pwm_stop" },
+        { "type": "serial", "serialIsVar": false, "serialText": "PWM OFF\\r\\n" }
+      ] }
+    ] }
+  ]
+}
