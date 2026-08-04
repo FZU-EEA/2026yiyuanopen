@@ -1,0 +1,32 @@
+[
+  {
+    "step": 1,
+    "action": "清除浏览器旧自动保存",
+    "detail": "确保首次打开载入当前全功能展示默认模板"
+  },
+  {
+    "step": 2,
+    "action": "检查默认积木",
+    "detail": "97 个积木，0 错误，0 警告"
+  },
+  {
+    "step": 3,
+    "action": "点击下载 main.py",
+    "detail": "main.py"
+  },
+  {
+    "step": 4,
+    "action": "点击下载已配置 HTML",
+    "detail": "easy_api_main_builder_configured.html"
+  },
+  {
+    "step": 5,
+    "action": "逐字节核对",
+    "detail": "下载 main.py 与页面预览完全一致"
+  },
+  {
+    "step": 6,
+    "action": "重新打开已配置 HTML",
+    "detail": "97 个积木恢复成功，生成代码保持一致"
+  }
+]
