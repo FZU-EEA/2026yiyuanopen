@@ -13,7 +13,7 @@ import json
 import os
 from pathlib import Path
 
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -114,34 +114,33 @@ presence = presence_mod.driver_from_env()
 async def lifespan(app: FastAPI):
     # Start the background telemetry simulator that drifts sensor
     # readings on a tick and broadcasts telemetry_update frames.
-    store.start_simulator()
-    # Bring up every Phase 8 driver.  `_broadcast` is a single-underscore
-    # "subclass helper" rather than a strict private — passing it as
-    # the broadcast callback is the cleanest hand-off without duplicating
-    # the subscriber list here.
-    broadcast = store._broadcast  # noqa: SLF001
-    await dslamp.start(broadcast)
-    await xiaomi.start(broadcast)
-    await wifi.start(broadcast)
-    await bluetooth.start(broadcast)
-    await dslamp_ble.start(broadcast)
-    await ec200u.start(broadcast)
-    await radar.start(broadcast)
-    await presence.start(broadcast)
-    await real_weather.start(store)
-    try:
+    async with AsyncExitStack() as cleanup:
+        store.start_simulator()
+        cleanup.push_async_callback(store.stop_simulator)
+        # Bring up every Phase 8 driver.  `_broadcast` is a single-underscore
+        # "subclass helper" rather than a strict private — passing it as
+        # the broadcast callback is the cleanest hand-off without duplicating
+        # the subscriber list here.
+        broadcast = store._broadcast  # noqa: SLF001
+        await dslamp.start(broadcast)
+        cleanup.push_async_callback(dslamp.stop)
+        await xiaomi.start(broadcast)
+        cleanup.push_async_callback(xiaomi.stop)
+        await wifi.start(broadcast)
+        cleanup.push_async_callback(wifi.stop)
+        await bluetooth.start(broadcast)
+        cleanup.push_async_callback(bluetooth.stop)
+        await dslamp_ble.start(broadcast)
+        cleanup.push_async_callback(dslamp_ble.stop)
+        await ec200u.start(broadcast)
+        cleanup.push_async_callback(ec200u.stop)
+        await radar.start(broadcast)
+        cleanup.push_async_callback(radar.stop)
+        await presence.start(broadcast)
+        cleanup.push_async_callback(presence.stop)
+        await real_weather.start(store)
+        cleanup.push_async_callback(real_weather.stop)
         yield
-    finally:
-        await real_weather.stop()
-        await presence.stop()
-        await radar.stop()
-        await ec200u.stop()
-        await dslamp_ble.stop()
-        await bluetooth.stop()
-        await wifi.stop()
-        await xiaomi.stop()
-        await dslamp.stop()
-        await store.stop_simulator()
 
 
 app = FastAPI(
